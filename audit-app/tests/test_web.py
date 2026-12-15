@@ -898,7 +898,8 @@ def main():
               "generate test examples starts")
         for _ in range(50):
             _s, _st = call("GET", "/api/status")
-            if _st["demo_count"] == 1 and not _st["demo_generating"]:
+            if ((data_dir / "demo-videos" / "demo-data.json").exists()
+                    and _st["demo_count"] == 1 and not _st["demo_generating"]):
                 break
             _t2.sleep(0.1)
         check(_st["demo_count"] == 1,
