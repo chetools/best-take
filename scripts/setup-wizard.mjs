@@ -33,11 +33,32 @@ const BOOTSTRAP_PROMPT =
   "Register the grading-poll hook on ~/hooks/scripts/grading-poll.sh at a 15-second " +
   "interval, dry-run it, then enable it. Never print or commit any token or config contents.";
 
+const PROGRESS_STEPS = [
+  "Checking account", "Creating database", "Setting up tables",
+  "Deploying grading server", "Locking secrets", "Testing connection",
+  "Saving Muse files", "Deploying webapp",
+];
+let progress = { current: null, completed: [], done: false, error: null };
+function setProgress(label) {
+  if (progress.current && !progress.completed.includes(progress.current)) {
+    progress.completed.push(progress.current);
+  }
+  progress.current = label;
+}
+function finishProgress(error = null) {
+  if (!error && progress.current && !progress.completed.includes(progress.current)) {
+    progress.completed.push(progress.current);
+  }
+  progress.current = null;
+  progress.done = !error;
+  progress.error = error;
+}
+
 function wranglerCommand() {
   if (process.env.SETUP_WIZARD_WRANGLER) {
     return { cmd: process.env.SETUP_WIZARD_WRANGLER, prefix: [] };
   }
-  return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", prefix: ["wrangler"] };
+  return { cmd: process.platform === "win32" ? "npx.cmd" : "npx", prefix: ["-y", "wrangler"] };
 }
 
 // Run wrangler capturing output. Output is never logged or returned to the
@@ -121,6 +142,8 @@ async function setSecret(name, value, configPath) {
 
 async function runSetup({ deployPages }) {
   const steps = [];
+  progress = { current: null, completed: [], done: false, error: null };
+  setProgress("Checking account");
   if (!(await signedIn())) throw new Error("not signed in to Cloudflare");
   steps.push("signed-in");
 
@@ -140,11 +163,14 @@ async function runSetup({ deployPages }) {
     }
     const adminToken = randomBytes(32).toString("hex");
     const gradingToken = randomBytes(32).toString("hex");
+    setProgress("Locking secrets");
     await setSecret("ADMIN_TOKEN", adminToken, localTomlPath);
     await setSecret("GRADING_TOKEN", gradingToken, localTomlPath);
     steps.push("tokens-rotated");
+    setProgress("Testing connection");
     await smokeTest(pkg.worker, adminToken, gradingToken);
     steps.push("smoke-test");
+    setProgress("Saving Muse files");
     writeSecretFile(
       "pkg-config.json",
       JSON.stringify({ ...pkg, adminToken }, null, 2) + "\n",
@@ -177,6 +203,7 @@ async function runSetup({ deployPages }) {
   const gradingToken = randomBytes(32).toString("hex");
   const signingSecret = randomBytes(32).toString("hex");
 
+  setProgress("Creating database");
   // D1 database: create, or look up the id if it already exists.
   let databaseId = null;
   const created = await runWrangler(["d1", "create", "hw-grading"]);
@@ -209,6 +236,7 @@ async function runSetup({ deployPages }) {
   );
   steps.push("local-config-written");
 
+  setProgress("Setting up tables");
   const schema = await runWrangler([
     "d1", "execute", "hw-grading", "--remote",
     "--file=" + join(repoRoot, "worker", "schema.sql"),
@@ -217,6 +245,7 @@ async function runSetup({ deployPages }) {
   if (!schema.ok) throw new Error("applying worker/schema.sql");
   steps.push("schema-applied");
 
+  setProgress("Deploying grading server");
   const deploy = await runWrangler(["deploy", "--config", localTomlPath]);
   if (!deploy.ok) throw new Error("deploying Worker");
   const workerUrl =
@@ -226,31 +255,20 @@ async function runSetup({ deployPages }) {
   if (!workerUrl) throw new Error("deploying Worker (no URL reported)");
   steps.push("worker-deployed");
 
+  setProgress("Locking secrets");
   await setSecret("ADMIN_TOKEN", adminToken, localTomlPath);
   await setSecret("GRADING_TOKEN", gradingToken, localTomlPath);
   await setSecret("SIGNING_SECRET", signingSecret, localTomlPath);
   steps.push("secrets-set");
 
+  setProgress("Testing connection");
   await smokeTest(workerUrl, adminToken, gradingToken);
   steps.push("smoke-test");
 
-  let pagesUrl = null;
-  if (deployPages) {
-    await runWrangler([
-      "pages", "project", "create", "best-take",
-      "--production-branch", "main",
-    ]); // ignore "already exists"
-    const pages = await runWrangler([
-      "pages", "deploy", join(repoRoot, "webapp"),
-      "--project-name", "best-take", "--commit-dirty=true",
-    ]);
-    if (!pages.ok) throw new Error("deploying webapp to Cloudflare Pages");
-    pagesUrl =
-      (pages.stdout + pages.stderr).match(/https:\/\/[A-Za-z0-9.-]+\.pages\.dev/)?.[0] ||
-      "https://best-take.pages.dev";
-    steps.push("pages-deployed");
-  }
-
+  // Save Muse files immediately after the smoke test, BEFORE any optional
+  // Pages deploy, so a Pages error can never leave a deployed Worker
+  // without local configs (partial-failure lockout).
+  setProgress("Saving Muse files");
   writeSecretFile(
     "pkg-config.json",
     JSON.stringify({ worker: workerUrl, adminToken }, null, 2) + "\n",
@@ -261,7 +279,35 @@ async function runSetup({ deployPages }) {
   );
   steps.push("configs-written");
 
-  return { steps, worker: workerUrl, pagesUrl, rotated: false };
+  let pagesUrl = null;
+  let pagesError = null;
+  if (deployPages) {
+    setProgress("Deploying webapp");
+    // Unique project name: bare "best-take" is a global pages.dev name that
+    // will collide for every professor after the first.
+    const projectName = "best-take-" + randomBytes(3).toString("hex");
+    await runWrangler([
+      "pages", "project", "create", projectName,
+      "--production-branch", "main",
+    ]); // ignore "already exists"
+    const pages = await runWrangler([
+      "pages", "deploy", join(repoRoot, "webapp"),
+      "--project-name", projectName, "--commit-dirty=true",
+    ]);
+    if (!pages.ok) {
+      pagesError =
+        "Your grading server and Muse files are ready, but deploying your " +
+        "own copy of the student webapp to Cloudflare Pages failed. You can " +
+        "use the shared student app instead; it works with your private server.";
+    } else {
+      pagesUrl =
+        (pages.stdout + pages.stderr).match(/https:\/\/[A-Za-z0-9.-]+\.pages\.dev/)?.[0] ||
+        `https://${projectName}.pages.dev`;
+      steps.push("pages-deployed");
+    }
+  }
+
+  return { steps, worker: workerUrl, pagesUrl, pagesError, rotated: false };
 }
 
 function pageHtml() {
@@ -286,11 +332,13 @@ see or handle any secret values.</p>
 ${rotateTokensOnly ? "<p><strong>Rotate-tokens-only mode:</strong> only the admin and grading tokens will be refreshed. Your signing secret is never touched.</p>" : ""}
 <section><h2>Step 1 — Sign in to Cloudflare</h2>
 <p id="signin-status">Checking…</p>
-<button id="login">Sign in to Cloudflare</button></section>
+<button id="login">Sign in to Cloudflare</button>
+<p>First run downloads Cloudflare's tool, ~30 s — that pause is normal.</p></section>
 <section><h2>Step 2 — Build &amp; Secure My Server</h2>
-<label><input type="checkbox" id="pages" checked> Also deploy the student webapp to Cloudflare Pages</label>
+<label><input type="checkbox" id="pages"> Also deploy my own copy of the student webapp to Cloudflare Pages (optional)</label>
+<p>Most professors leave this off: the shared static app at <code>https://best-take.pages.dev/</code> works with any professor's private Worker via the <code>?w=</code> link Muse generates, so your students use that and only your grading server is private.</p>
 <p><button id="setup">Build &amp; Secure My Server</button></p>
-<p id="setup-status"></p></section>
+<p id="setup-status"></p><ul id="progress"></ul></section>
 <section><h2>Step 3 — Get My 2 Muse Files</h2>
 <p>Your files are in <code>${secretsDir}</code>:
 <code>pkg-config.json</code> and <code>grade-config.json</code>.</p>
@@ -298,6 +346,12 @@ ${rotateTokensOnly ? "<p><strong>Rotate-tokens-only mode:</strong> only the admi
 <p>Attach both files in Muse, then paste this prompt:</p>
 <textarea id="prompt" readonly>${BOOTSTRAP_PROMPT}</textarea>
 <p><button id="copy">Copy Muse prompt</button> <span id="copied"></span></p></section>
+<section><h2>Your First 15 Minutes</h2>
+<ol>
+<li>Attach both files in Muse and paste the prompt above.</li>
+<li>Tell Muse "Build my first homework package", then share the student link it gives you. Students record in-browser with BestTake Record — zero installs.</li>
+<li>Review submissions in the Teacher Audit app (<code>audit-app/</code>).</li>
+</ol></section>
 <script>
 const csrf = ${JSON.stringify(csrfToken)};
 async function post(path, body) {
@@ -331,13 +385,24 @@ document.getElementById("setup").onclick = async (e) => {
   e.target.disabled = true;
   const el = document.getElementById("setup-status");
   el.textContent = "Building your server… this can take a minute.";
+  const poll = setInterval(async () => {
+    try {
+      const d = await (await fetch("/api/progress")).json();
+      document.getElementById("progress").innerHTML =
+        d.completed.map(s => '<li><span class="check">✓</span> ' + s + "</li>").join("") +
+        (d.current ? "<li>… " + d.current + "</li>" : "");
+    } catch {}
+  }, 1000);
   try {
     const d = await post("/api/setup",
       {deployPages: document.getElementById("pages").checked});
+    clearInterval(poll);
     el.innerHTML = '<span class="check">✓ Done.</span> Server: <code>' + d.worker +
       "</code>" + (d.pagesUrl ? '<br>Student webapp: <code>' + d.pagesUrl + "</code>" : "") +
+      (d.pagesError ? '<br><span class="err">' + d.pagesError + "</span>" : "") +
       "<br>Now do Step 3 below.";
   } catch (err) {
+    clearInterval(poll);
     el.innerHTML = '<span class="err">' + err.message + "</span>";
     e.target.disabled = false;
   }
@@ -386,6 +451,10 @@ const server = createServer(async (req, res) => {
       res.end(pageHtml());
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/progress") {
+      sendJson(res, 200, { ...progress, steps: PROGRESS_STEPS });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/status") {
       sendJson(res, 200, { signedIn: await signedIn(), rotateTokensOnly });
       return;
@@ -403,8 +472,14 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (url.pathname === "/api/setup") {
-        const result = await runSetup({ deployPages: body.deployPages !== false });
-        sendJson(res, 200, result);
+        try {
+          const result = await runSetup({ deployPages: body.deployPages === true });
+          finishProgress();
+          sendJson(res, 200, result);
+        } catch (err) {
+          finishProgress(String(err.message || err));
+          throw err;
+        }
         return;
       }
       if (url.pathname === "/api/open-folder") {

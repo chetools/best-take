@@ -64,7 +64,9 @@ process.stdin.on("end", () => {
   }
   if (joined.startsWith("pages project create")) { console.log("Created."); return; }
   if (joined.startsWith("pages deploy")) {
-    console.log("Deployed https://best-take.pages.dev"); return;
+    if (state.pagesFail) { console.error("pages boom"); process.exitCode = 1; return; }
+    const proj = args[args.indexOf("--project-name") + 1] || "best-take";
+    console.log("Deployed https://" + proj + ".pages.dev"); return;
   }
   console.error("mock: unhandled " + joined); process.exitCode = 1;
 });
@@ -151,7 +153,11 @@ const setup = await post(wiz1, "/api/setup", { deployPages: true }, wiz1.csrf);
 check("mocked setup succeeds", setup.status === 200);
 const setupData = JSON.parse(setup.text);
 check("setup reports worker URL", setupData.worker === mockWorkerUrl);
-check("setup reports pages URL", setupData.pagesUrl === "https://best-take.pages.dev");
+check("opted-in pages uses unique project name",
+  /https:\/\/best-take-[0-9a-f]{6}\.pages\.dev/.test(setupData.pagesUrl || ""));
+check("pages project create uses unique name, never bare best-take",
+  /pages project create best-take-[0-9a-f]{6}/.test(wiz1.calls()) &&
+  !/pages (project create|deploy).*--project-name best-take(\s|$)/.test(wiz1.calls()));
 
 const pkg = JSON.parse(readFileSync(join(secrets1, "pkg-config.json"), "utf8"));
 const grade = JSON.parse(readFileSync(join(secrets1, "grade-config.json"), "utf8"));
@@ -207,7 +213,51 @@ check("rotate updated config token", pkgAfter.adminToken === wiz3.captured("ADMI
 check("rotated secrets absent from responses/output",
   !rotated.text.includes(wiz3.captured("ADMIN_TOKEN")) &&
   !wiz3.output().includes(wiz3.captured("ADMIN_TOKEN")));
+
+
+// --- Regression guards: seam bugs + professor UX ---
+const wizardSource = readFileSync(join(repoRoot, "scripts", "setup-wizard.mjs"), "utf8");
+check("default npx args include -y (no interactive hang)",
+  /prefix:\s*\["-y",\s*"wrangler"\]/.test(wizardSource));
+check("pages checkbox defaults unchecked with shared-app explanation",
+  !/id="pages" checked/.test(wiz3.page) && /best-take\.pages\.dev/.test(wiz3.page));
+check("first-run download note shown", /First run downloads/.test(wiz3.page));
+check("Your First 15 Minutes card shown",
+  /Your First 15 Minutes/.test(wiz3.page) && /Build my first homework package/.test(wiz3.page) &&
+  /Teacher Audit/.test(wiz3.page));
+
+const progressRes = await fetch(wiz3.base + "/api/progress");
+const progressText = await progressRes.text();
+check("progress endpoint 200 with milestones",
+  progressRes.status === 200 && /Checking account/.test(progressText) &&
+  /Saving Muse files/.test(progressText));
+check("progress contains no secrets",
+  ![admin, grading, signing].some((s) => progressText.includes(s)));
 wiz3.child.kill();
+
+// Default setup (no deployPages field) must skip Pages entirely.
+const secrets4 = join(workDir, "secrets4");
+const wiz4 = await startWizard({ secretsDir: secrets4, state: { existingWorker: false } });
+const defaultSetup = await post(wiz4, "/api/setup", {}, wiz4.csrf);
+check("default setup succeeds without pages", defaultSetup.status === 200);
+check("default setup skips pages deploy", !/pages deploy/.test(wiz4.calls()));
+check("default setup still writes configs",
+  existsSync(join(secrets4, "pkg-config.json")) && existsSync(join(secrets4, "grade-config.json")));
+wiz4.child.kill();
+
+// Pages failure must not lock out: configs already written before Pages.
+const secrets5 = join(workDir, "secrets5");
+const wiz5 = await startWizard({
+  secretsDir: secrets5, state: { existingWorker: false, pagesFail: true },
+});
+const pagesFailSetup = await post(wiz5, "/api/setup", { deployPages: true }, wiz5.csrf);
+check("pages failure still returns success with warning",
+  pagesFailSetup.status === 200 && /pages/i.test(pagesFailSetup.text));
+check("configs exist despite pages failure",
+  existsSync(join(secrets5, "pkg-config.json")) && existsSync(join(secrets5, "grade-config.json")));
+check("configs mode 0600 despite pages failure",
+  (statSync(join(secrets5, "pkg-config.json")).mode & 0o777) === 0o600);
+wiz5.child.kill();
 
 // --- Tracked config untouched ---
 const afterHash = createHash("sha256")

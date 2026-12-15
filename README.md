@@ -52,7 +52,13 @@ Resubmission follows from the critique. A student whose explanation misses a ste
 
 ## For teachers: set up your own Best Take (1-click)
 
-New instructors: use the **Setup Wizard** — double-click `Start-Setup.bat` (Windows) or `Start-Setup.command` (macOS) in this repository (Node.js 18+ required). It runs only on your computer, signs you in to your own Cloudflare account, builds and secures your grading server, and writes the two Muse config files for you, with no manual secret handling. Details: [OPERATIONS.md](OPERATIONS.md).
+New instructors: use the **Setup Wizard**. It runs only on your computer, signs you in to your own Cloudflare account, builds and secures your grading server, and writes the two Muse config files for you, with no manual secret handling. Details: [OPERATIONS.md](OPERATIONS.md).
+
+**Before you start** (no Git knowledge needed):
+
+1. Create a free Cloudflare account at [dash.cloudflare.com](https://dash.cloudflare.com) — no credit card required. This is where your private grading server will live.
+2. On this GitHub page, click the green **Code** button, choose **Download ZIP**, and unzip the downloaded file.
+3. In the unzipped folder, double-click `Start-Setup.bat` (Windows) or `Start-Setup.command` (macOS). Node.js 18+ is required; the launcher tells you where to get it if it is missing. If Windows SmartScreen appears, click *More info*, then *Run anyway*. On macOS, right-click `Start-Setup.command` and choose *Open* the first time.
 
 ## For teachers: homework packages
 
