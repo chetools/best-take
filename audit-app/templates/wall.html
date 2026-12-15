@@ -4,102 +4,257 @@
 <title>Video Wall — Teacher Audit</title>
 <script>try{if(localStorage.getItem("ta-privacy-v1")==="1")document.documentElement.classList.add("privacy-on")}catch(e){}</script>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#14181d;color:#eceff1}
-header{background:#243b53;color:#fff;padding:10px 18px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.wh-left{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
-header h1{font-size:18px;margin:0} header a{color:#cde0f5;text-decoration:none;font-size:13.5px}
-header a:hover{text-decoration:underline}
-header .appver{font-size:12px;font-weight:400;color:#b8c7d4}
-main{padding:14px 16px 120px;max-width:none;margin:0}
+:root{
+  --bg:#0e0f12;
+  --surface:#16181d;
+  --surface-2:#1e2127;
+  --surface-hover:#262a32;
+  --border:#2b2f38;
+  --border-strong:#3f4552;
+  --ink:#f1f3f5;
+  --ink-2:#a3aab5;
+  --ink-3:#7c8390;
+  --brand:#e00122;
+  --brand-btn:#c8081f;
+  --brand-btn-hi:#e00122;
+  --accent:#3b82c4;
+  --accent-hi:#64a8e8;
+  --accent-soft:rgba(100,168,232,.16);
+  --ok-bg:rgba(46,160,97,.18);
+  --ok-fg:#7ee2a8;
+  --ok-bd:rgba(46,160,97,.38);
+  --warn-bg:rgba(230,159,0,.18);
+  --warn-fg:#f6c453;
+  --warn-bd:rgba(230,159,0,.40);
+  --bad-bg:rgba(224,1,34,.22);
+  --bad-fg:#ff9ea8;
+  --bad-bd:rgba(255,92,114,.50);
+  --demo-bg:rgba(168,132,76,.20);
+  --demo-fg:#e6c78c;
+  --demo-bd:rgba(168,132,76,.40);
+  --radius:6px;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+header{background:#141518;border-top:3px solid var(--brand);border-bottom:1px solid var(--border);color:#fff;padding:7px 18px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;min-height:48px}
+.wh-left{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:16px;font-weight:650;letter-spacing:-.01em;margin:0}
+header a.back-dash{display:inline-flex;align-items:center;gap:5px;color:#e5e8ec;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:var(--radius);padding:4px 10px;text-decoration:none;font-size:13px;font-weight:500;transition:background .12s,border-color .12s}
+header a.back-dash:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.30);text-decoration:none}
+header .appver{font-size:12px;font-weight:400;color:var(--ink-2)}
+main{padding:10px 16px 96px;max-width:none;margin:0}
+.num{font-variant-numeric:tabular-nums}
 .grid{display:grid;gap:12px}
-.tile{background:#1e242c;border:1px solid #39424e;border-radius:8px;padding:8px;cursor:pointer}
-.tile video{width:100%;aspect-ratio:16/9;background:#000;border-radius:5px;display:block}
-.tile .nm{font-weight:600;font-size:14px;margin:7px 0 2px}
-.badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;background:#39424e;color:#dfe6ec;margin-right:4px}
-.demo{background:#7a5a2e}.ok{background:#2e5e3a}.bad{background:#8f2d2d}.warn{background:#7a642e}
-.mut{color:#9fb0bd;font-size:12px}.err{color:#ff9d9d;white-space:pre-wrap}
-#master{position:fixed;left:0;right:0;bottom:0;background:#20262e;border-top:1px solid #39424e;padding:10px 16px;z-index:5}
-#master input[type=range]{width:100%;height:28px}
-#master .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-button{background:#33506e;color:#fff;border:0;border-radius:5px;padding:8px 13px;font-size:14px;cursor:pointer}
-button.secondary{background:#39424e}
-button:disabled{opacity:.45}
-select{background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px}
-.wall-topbar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 16px;margin:4px 0 10px}
-#viewctl{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:end;margin:0}
-#viewctl label{font-size:12px;color:#b8c7d4}
-#viewctl select,#viewctl input{display:block;margin-top:3px;background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px;color-scheme:dark}
-#viewctl button{margin:0}
-.wall-hints{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#1d242d;border:1px solid #354150;border-radius:7px;padding:6px 10px;font-size:12px;color:#dce6ef}
-.wall-hints .wh-chip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.wall-hints kbd{background:#2d3846;border:1px solid #4d5d70;border-radius:4px;padding:1px 5px;font-family:inherit;font-size:11.5px;font-weight:600;color:#fff}
-.wall-hints .wh-sep{color:#5d6e82}
-.ghead{grid-column:1/-1;background:#20262e;border:1px solid #39424e;border-radius:6px;padding:7px 12px;font-weight:600;font-size:14px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:8px;cursor:pointer;transition:border-color .14s,background .14s}
+.tile:hover{border-color:var(--border-strong);background:var(--surface-2)}
+.tile.sel{border-color:var(--accent-hi);box-shadow:inset 0 0 0 1px var(--accent-hi);background:var(--surface-2)}
+.tile.audible .audio-tag{display:inline-flex}
+.audio-tag{display:none;align-items:center;gap:3px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;background:var(--accent-soft);color:#cce3fa;border:1px solid rgba(91,160,224,.45)}
+.tile video{width:100%;aspect-ratio:16/9;background:#070a0d;border-radius:4px;display:block;border:1px solid rgba(255,255,255,.05)}
+.tile-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:7px 0 3px}
+.tile .nm{font-weight:600;font-size:13.5px;margin:0;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile-meta{font-size:11.5px;color:var(--ink-2);line-height:1.35;margin-bottom:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-top:4px}
+.tile-badges{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tile-right{display:flex;align-items:center;gap:6px;margin-left:auto}
+.badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:4px;font-size:11.5px;font-weight:500;line-height:1.3;background:var(--surface-2);color:#d7e1eb;border:1px solid var(--border);font-variant-numeric:tabular-nums}
+.badge.demo{background:var(--demo-bg);color:var(--demo-fg);border-color:var(--demo-bd)}
+.badge.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}
+.badge.bad{background:var(--bad-bg);color:var(--bad-fg);border-color:var(--bad-bd)}
+.badge.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:var(--warn-bd)}
+.badge.grade-pill{background:var(--accent-soft);color:#cce3fa;border-color:rgba(91,160,224,.35);font-weight:600;white-space:nowrap;flex-shrink:0}
+.badge.pct{background:transparent;border-color:transparent;color:var(--ink-2);padding:1px 0;font-size:11.5px}
+.mut{color:var(--ink-2);font-size:12px}.err{color:var(--bad-fg);white-space:pre-wrap;margin:4px 0}
+a{color:#8bc0f2}
+button{background:var(--brand-btn);color:#fff;border:1px solid transparent;border-radius:var(--radius);padding:6px 12px;font-size:13px;font-weight:550;cursor:pointer;line-height:1.3;min-height:32px;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .12s,border-color .12s}
+button:hover:not(:disabled){background:var(--brand-btn-hi)}
+button.secondary{background:var(--surface-2);color:var(--ink);border-color:var(--border-strong)}
+button.secondary:hover:not(:disabled){background:var(--surface-hover);border-color:#576070}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent-hi);outline-offset:1px}
+select,input[type=text],input[type=date],input[type=number]{background:var(--surface-2);color:var(--ink);border:1px solid var(--border-strong);border-radius:var(--radius);padding:5px 8px;font-size:13px;min-height:32px;color-scheme:dark;font-family:inherit}
+select:hover,input[type=text]:hover,input[type=date]:hover,input[type=number]:hover{border-color:#56697d}
+input::placeholder{color:var(--ink-3)}
+input[type=range]{accent-color:var(--accent-hi);cursor:pointer}
+
+/* ---- Top Filter & View Toolbar ---- */
+.wall-topbar{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;margin:0 0 8px}
+#viewctl{display:flex;flex-direction:column;gap:8px;margin:0}
+.vctl-primary{display:flex;gap:8px 10px;flex-wrap:wrap;align-items:flex-end}
+.vctl-more{display:none;gap:8px 10px;flex-wrap:wrap;align-items:flex-end;padding-top:8px;border-top:1px solid var(--border)}
+.vctl-more.open{display:flex}
+#viewctl label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:500;color:var(--ink-2)}
+#viewctl select,#viewctl input{margin:0}
+#viewctl #fstudent{width:175px}
+.vctl-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
+#morefilters-btn .mf-dot{display:none;background:var(--accent-hi);color:#0b1520;font-size:11px;font-weight:700;padding:0 5px;border-radius:10px;line-height:1.45}
+#morefilters-btn .mf-dot.on{display:inline-block}
+
+/* ---- Secondary Control Strip (Tile size, Pager, Export) ---- */
+.wall-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:0 0 10px;padding:2px 2px}
+.wc-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wc-group label.zoom-ctl{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);font-weight:500}
+#tilesize{width:150px;margin:0}
+#pageinfo{font-size:13px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;padding:0 2px}
+
+.ghead{grid-column:1/-1;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:6px 12px;font-weight:600;font-size:13.5px;color:var(--ink)}
+
+/* ---- Master Bottom Playback Dock ---- */
+#master{position:fixed;left:0;right:0;bottom:0;background:rgba(18,20,24,.97);backdrop-filter:blur(8px);border-top:1px solid var(--border-strong);padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px));z-index:10}
+#master .m-main{display:flex;gap:10px;align-items:center}
+#master .m-scrub-wrap{flex:1;min-width:120px;display:flex;align-items:center;gap:10px}
+#master input[type=range]{flex:1;height:22px;margin:0}
+#pctlabel{min-width:36px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink)}
+#master .m-speed{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);white-space:nowrap}
+#master .m-speed select{min-height:30px;padding:3px 6px;font-size:12.5px}
+#master .m-sub{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;font-size:11.5px;color:var(--ink-3);flex-wrap:wrap}
+.m-hints{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.m-hints kbd{background:var(--surface-2);border:1px solid var(--border-strong);border-radius:3px;padding:0 4px;font-family:inherit;font-size:11px;font-weight:600;color:#d6e2ee}
+
+/* ---- Zoom View ---- */
 #zoom{display:none}
-#zoomwrap{display:flex;gap:0;flex-wrap:nowrap;height:calc(100vh - 140px);min-height:430px;align-items:stretch}
-#zoomvid{flex:1 1 0;min-width:320px;height:100%;min-height:0;display:flex;flex-direction:column;background:#000;border-radius:8px;overflow:hidden}
+.zoom-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:7px 12px;margin:0 0 10px}
+.zoom-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.zoom-nav-sep{width:1px;height:20px;background:var(--border-strong);margin:0 2px}
+.zoom-who{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+#zoomtitle{font-size:15.5px;color:var(--ink)}
+.zoom-hints{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-2)}
+.zoom-hints kbd{background:var(--surface-2);border:1px solid var(--border-strong);border-radius:3px;padding:1px 5px;font-family:inherit;font-size:11px;font-weight:600;color:#e2ecf5}
+#zoomwrap{display:flex;gap:0;flex-wrap:nowrap;height:calc(100dvh - 126px);min-height:430px;align-items:stretch}
+#zoomvid{flex:1 1 0;min-width:320px;height:100%;min-height:0;display:flex;flex-direction:column;background:#070a0d;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
 #zvwrap{flex:1;min-height:0;position:relative}
-#zvwrap video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
-#zbar{flex:none;display:flex;gap:10px;align-items:center;background:#20262e;padding:8px 10px}
-#zbar input[type=range]{flex:1;height:24px}
-#zbar button{padding:5px 10px}
+#zvwrap video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#070a0d}
+#zbar{flex:none;display:flex;gap:10px;align-items:center;background:var(--surface);border-top:1px solid var(--border);padding:7px 12px}
+#zbar input[type=range]{flex:1;height:22px}
+#zbar button{padding:5px 10px;min-width:34px;min-height:32px}
+#ztime{font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 #zoominfo{flex:0 0 460px;width:460px;min-width:260px;height:100%;display:flex;flex-direction:column;gap:0;min-height:0}
-#studentcard{background:#1e242c;border:1px solid #39424e;border-radius:8px;padding:10px 14px;flex:0 0 auto;min-height:60px;overflow-y:auto;box-sizing:border-box}
-#studentcard input.fin2{background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px;width:64px}
-#studentcard input.fin2.diff{background:#f7ecd2;color:#1c1c1a}
-.panel{background:#1e242c;border:1px solid #39424e;border-radius:8px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-sizing:border-box}
+#studentcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px 14px;flex:0 0 auto;min-height:60px;overflow-y:auto}
+.sc-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sc-grades{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+.sc-grade-box{display:flex;align-items:center;gap:6px;font-size:13px}
+#studentcard input.fin2{background:#0f1419;color:#fff;border:1px solid #566b82;border-radius:var(--radius);padding:5px 8px;width:68px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;text-align:center}
+#studentcard input.fin2::placeholder{color:#8da3b8}
+#studentcard input.fin2.diff{background:#f7ecd2;color:#1c1c1a;border-color:#d4a72c}
+#zgrademsg{color:var(--ok-fg);font-weight:500}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .panel[data-state="collapsed"] .panel-body{display:none}
-.panel-head{flex:none;display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid #39424e;cursor:pointer}
-.panel-head h3{margin:0;font-size:15px}
-.pbtn{background:#39424e;padding:2px 9px;font-size:13px;margin-left:5px}
-.panel-body{overflow-y:auto;padding:8px 12px 10px;min-height:0;position:relative;flex:1}
+.panel-head{flex:none;display:flex;justify-content:space-between;align-items:center;padding:6px 10px 6px 12px;background:rgba(255,255,255,.02);border-bottom:1px solid var(--border);cursor:pointer;min-height:36px}
+.panel-head h3{margin:0;font-size:13px;font-weight:650;letter-spacing:.01em;color:var(--ink)}
+.panel-head-btns{display:flex;align-items:center;gap:4px}
+.pbtn{background:var(--surface-2);border:1px solid var(--border);color:var(--ink-2);padding:0;width:28px;height:28px;min-height:28px;font-size:13px;margin:0;border-radius:4px}
+.pbtn:hover{color:var(--ink);background:var(--surface-hover);border-color:var(--border-strong)}
+.panel-body{overflow-y:auto;padding:10px 12px;min-height:0;position:relative;flex:1}
+.panel-body::-webkit-scrollbar,#studentcard::-webkit-scrollbar,#hpcard::-webkit-scrollbar{width:7px;height:7px}
+.panel-body::-webkit-scrollbar-thumb,#studentcard::-webkit-scrollbar-thumb,#hpcard::-webkit-scrollbar-thumb{background:#32404f;border-radius:4px}
+.panel-body::-webkit-scrollbar-track,#studentcard::-webkit-scrollbar-track,#hpcard::-webkit-scrollbar-track{background:transparent}
 .w-vsplit{flex:0 0 12px;width:12px;cursor:col-resize;position:relative;user-select:none;touch-action:none;align-self:stretch}
-.w-vsplit::after{content:"";position:absolute;top:4px;bottom:4px;left:5px;width:2px;border-radius:2px;background:#2d3642;transition:background .12s}
-.w-vsplit:hover::after,.w-vsplit.dragging::after{background:#9fc3e8}
+.w-vsplit::after{content:"";position:absolute;top:6px;bottom:6px;left:5px;width:2px;border-radius:2px;background:var(--border);transition:background .12s}
+.w-vsplit:hover::after,.w-vsplit.dragging::after{background:var(--accent-hi)}
 .w-hsplit{flex:0 0 10px;height:10px;cursor:row-resize;position:relative;user-select:none;touch-action:none}
-.w-hsplit::after{content:"";position:absolute;left:12px;right:12px;top:4px;height:2px;border-radius:2px;background:#2d3642;transition:background .12s}
-.w-hsplit:hover::after,.w-hsplit.dragging::after{background:#9fc3e8}
-@media (max-width:900px){#zoomwrap{height:auto;flex-direction:column;gap:12px}#zoominfo{flex:none;width:100%}#zvwrap{min-height:280px}.panel-body{max-height:45vh}.w-vsplit,.w-hsplit{display:none}}
-.chunk{padding:6px 8px;border-radius:5px;cursor:pointer;font-size:13.5px;line-height:1.45}
-.chunk:hover{background:#2a323c}.chunk.active{background:#33506e}
-.chunk .t{color:#9fc3e8;font-size:12px;margin-right:6px}
-#novideo{aspect-ratio:16/9;background:#0c0f12;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#9fb0bd;font-size:13px;text-align:center;padding:10px}
-.tile.sel{outline:2px solid #9fc3e8;outline-offset:-2px}
+.w-hsplit::after{content:"";position:absolute;left:14px;right:14px;top:4px;height:2px;border-radius:2px;background:var(--border);transition:background .12s}
+.w-hsplit:hover::after,.w-hsplit.dragging::after{background:var(--accent-hi)}
+.chunk{padding:6px 8px;border-radius:4px;cursor:pointer;font-size:13.5px;line-height:1.5;border-left:2px solid transparent;transition:background .1s}
+.chunk:hover{background:var(--surface-2)}
+.chunk.active{background:var(--accent-soft);border-left-color:var(--accent-hi)}
+.chunk .t{color:var(--accent-hi);font-size:12px;font-variant-numeric:tabular-nums;font-weight:600;margin-right:7px}
+#novideo{aspect-ratio:16/9;background:#0a0e12;border-radius:4px;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:var(--ink-2);font-size:13px;text-align:center;padding:12px}
+
+/* ---- Wall Grid + Sticky Inspector ---- */
 #wallwrap{display:flex;gap:0;align-items:flex-start}
 #wallwrap .grid{flex:1;min-width:0}
-#hoverpanel{flex:0 0 380px;width:380px;position:sticky;top:12px;height:calc(100vh - 140px);max-height:calc(100vh - 140px);display:flex;flex-direction:column;gap:0;min-height:0}
-#hoverpanel .hpanel{flex:1 1 0;background:#1e242c;border:1px solid #39424e;border-radius:8px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-sizing:border-box}
+#hoverpanel{flex:0 0 380px;width:380px;position:sticky;top:10px;height:calc(100vh - 140px);height:calc(100dvh - 106px);max-height:calc(100dvh - 106px);display:flex;flex-direction:column;gap:0;min-height:0}
+#hoverpanel .hpanel{flex:1 1 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column;min-height:0;overflow:hidden}
 #hoverpanel .panel-body{flex:1}
 #hoverpanel .panel-head{cursor:pointer}
 #hoverpanel .hpanel.collapsed{flex:0 0 auto}
 #hoverpanel .hpanel.collapsed .panel-body{display:none}
-#hpcard{background:#1e242c;border:1px solid #39424e;border-radius:8px;padding:10px 14px;flex:0 0 auto;min-height:60px;overflow-y:auto;box-sizing:border-box}
-#znovideo{aspect-ratio:16/9;background:#0c0f12;border-radius:5px;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:#9fb0bd;font-size:13px;text-align:center;padding:10px}
-#selbar{background:#243b53;color:#fff;border-radius:8px;padding:9px 14px;margin:0 0 10px}
-#selbar button{margin-left:10px}
-@media (max-width:900px){#wallwrap{flex-direction:column}#hoverpanel{flex:none;width:100%;position:static;height:auto;max-height:none}#hoverpanel .hpanel{flex:none}#hoverpanel .panel-body{max-height:40vh}}
-#privbtn{background:#39424e;color:#fff}
-#privbtn[aria-pressed="true"]{background:#f7ecd2;color:#8f2d2d;font-weight:600}
+#hpcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px 14px;flex:0 0 auto;min-height:60px;overflow-y:auto}
+.hp-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.hp-name{font-size:15px;font-weight:650;color:var(--ink)}
+.hp-grade{font-size:14px;font-weight:650;color:#cce3fa;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hp-badges{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:6px 0 2px}
+.hp-open-btn{margin-left:auto;padding:3px 9px;min-height:28px;font-size:12px}
+#zmarks .chunk{display:flex;align-items:center;gap:6px}
+#zmarks [data-del]{margin-left:auto;text-decoration:none;color:var(--ink-3);padding:2px 6px;border-radius:4px;font-size:12px;line-height:1.2}
+#zmarks [data-del]:hover{color:var(--bad-fg);background:var(--bad-bg)}
+#znovideo{aspect-ratio:16/9;background:#0a0e12;border-radius:4px;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:var(--ink-2);font-size:13px;text-align:center;padding:12px}
+#selbar{background:#21191d;border:1px solid var(--brand);color:#fff;border-radius:var(--radius);padding:8px 14px;margin:0 0 8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px}
+#selbar button{margin-left:auto}
+#privbtn{background:var(--surface-2);color:var(--ink);border:1px solid var(--border-strong);font-size:12.5px;min-height:32px;padding:5px 12px}
+#privbtn[aria-pressed="true"]{background:#f7ecd2;color:#7a2020;border-color:#d4a72c;font-weight:600}
+#privbanner{display:none;background:#3a2d12;border-bottom:1px solid #8a6a1f;color:#fae5b0;padding:7px 18px;font-size:12.5px;font-weight:500}
+#privbanner .pb-inner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#privbanner button{margin:0;padding:3px 10px;min-height:26px;font-size:12px;background:#22252b;color:#fae5b0;border:1px solid #8a6a1f}
+html.privacy-on #privbanner{display:block}
 html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
 html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
-html.privacy-on input.priv{pointer-events:none}
-html.privacy-on input.priv::placeholder{color:transparent!important;opacity:0!important}
+html.privacy-on .priv[data-alias]{color:transparent!important;background:transparent!important;font-size:0!important;line-height:0!important}
+html.privacy-on .priv[data-alias]::after{content:attr(data-alias);font-size:var(--priv-fs,13.5px);line-height:1.4;color:var(--priv-ink,var(--ink));border-bottom:1px dotted rgba(246,196,83,.65)}
+html.privacy-on .badge.grade-pill.priv[data-alias]{background:var(--accent-soft)!important;padding:2px 7px}
+html.privacy-on .badge.grade-pill.priv[data-alias]::after{color:#cce3fa;border-bottom:none}
+html.privacy-on .hp-grade.priv[data-alias]::after{color:#cce3fa}
+html.privacy-on #zcritique .priv[data-alias]::after,html.privacy-on #hpcritique .priv[data-alias]::after,html.privacy-on #ztrans .priv[data-alias]::after,html.privacy-on #hptrans .priv[data-alias]::after{color:#f6d57a}
+html.privacy-on input.priv{pointer-events:none;color:#fae5b0!important;background:#2a2210!important;border-color:#8a6a1f!important}
+html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!important}
+
+@media (max-width:1180px){
+  #viewctl #fstudent{width:132px}
+  .vctl-primary{gap:6px 8px}
+}
+@media (max-width:900px){
+  main{padding:10px 10px 104px}
+  #wallwrap{flex-direction:column;gap:12px}
+  #hoverpanel{flex:none;width:100%;position:static;height:auto;max-height:none}
+  #hoverpanel .hpanel{flex:none}
+  #hoverpanel .panel-body{max-height:40vh}
+  #zoomwrap{height:auto;flex-direction:column;gap:12px}
+  #zoominfo{flex:none;width:100%}
+  #zvwrap{min-height:240px}
+  .panel-body{max-height:45vh}
+  .w-vsplit,.w-hsplit{display:none}
+  .m-hints,.zoom-hints{display:none}
+  #master .m-main{flex-wrap:wrap}
+  #master .m-scrub-wrap{order:3;flex-basis:100%}
+  .vctl-actions{margin-left:0}
+  #viewctl #fstudent{width:140px}
+}
 </style></head><body>
-<header><div class="wh-left"><h1>Video Wall</h1><span class="appver">Teacher Audit · @@APP_VERSION@@</span><a href="/">← Back to audit</a></div>
-<button id="privbtn" aria-pressed="false">Hide names &amp; grades</button></header>
+<header><div class="wh-left"><a class="back-dash" href="/">← Back to audit</a><h1>Video Wall</h1><span class="appver">Teacher Audit · @@APP_VERSION@@</span></div>
+<button id="privbtn" aria-pressed="false">Privacy mode</button></header>
+<div id="privbanner" role="status"><div class="pb-inner"><span><strong>Privacy mode active</strong> — student names, IDs, and grades shown below are fictional placeholders (read-only). Critiques and transcripts remain genuine.</span><button type="button" id="privoffbtn">Turn off privacy mode</button></div></div>
 <main>
 <p id="werr" class="err"></p>
 <div id="zoom">
-  <p><button class="secondary" id="backbtn">← Back to wall</button> <button class="secondary" id="prevstu">← Prev student</button> <button class="secondary" id="nextstu">Next student →</button> <span id="zoomtitle"></span> <span class="mut" id="fpsinfo"></span> <span class="mut">Tab / Shift-Tab: next / previous student (a changed grade is saved on the way) · Right-button drag on the video scrubs</span></p>
+  <div class="zoom-bar">
+    <div class="zoom-nav">
+      <button class="secondary" id="backbtn">← Back to wall</button>
+      <span class="zoom-nav-sep" aria-hidden="true"></span>
+      <button class="secondary" id="prevstu">← Prev</button>
+      <button class="secondary" id="nextstu">Next →</button>
+      <span class="zoom-who"><span id="zoomtitle"></span> <span class="mut" id="fpsinfo"></span></span>
+    </div>
+    <div class="zoom-hints" aria-label="Zoom shortcuts">
+      <span><kbd>Tab</kbd> / <kbd>Shift-Tab</kbd> next/prev student (auto-saves grade)</span>
+      <span>·</span>
+      <span><kbd>Space</kbd> play</span>
+      <span>·</span>
+      <span><kbd>←/→</kbd> frame</span>
+      <span>·</span>
+      <span><kbd>M</kbd> mark</span>
+      <span>·</span>
+      <span title="Right-button drag on the video scrubs"><kbd>Right-drag</kbd> scrub</span>
+    </div>
+  </div>
   <div id="zoomwrap">
     <div id="zoomvid">
       <div id="zvwrap"><video id="zv" playsinline disablepictureinpicture></video></div>
       <div id="zbar">
-        <button id="zplay" title="play / pause">▶</button>
-        <input type="range" id="zseek" min="0" max="1000" value="0">
+        <button id="zplay" title="Play or pause (Space)">▶</button>
+        <input type="range" id="zseek" min="0" max="1000" value="0" aria-label="Video position">
         <span id="ztime">--:-- / --:--</span>
-        <button id="zmute" title="mute / unmute">🔊</button>
-        <button id="zfull" title="fullscreen — the position bar stays">⛶</button>
+        <button id="zmute" class="secondary" title="Mute or unmute">🔊</button>
+        <button id="zfull" class="secondary" title="Fullscreen (position bar stays visible)">⛶</button>
       </div>
     </div>
     <div class="w-vsplit" id="zoomsplit" role="separator" aria-orientation="vertical" title="Drag to resize video vs. inspector · double-click to reset"></div>
@@ -107,20 +262,20 @@ html.privacy-on input.priv::placeholder{color:transparent!important;opacity:0!im
       <div id="studentcard"></div>
       <div class="w-hsplit" data-zsplit="0" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
       <section class="panel" data-panel="marks" data-state="collapsed">
-        <div class="panel-head"><h3 id="zmarks-title">Time marks</h3><span><button class="pbtn" data-expand title="expand / restore this panel">⤢</button><button class="pbtn" data-collapse title="collapse / expand this panel">▸</button></span></div>
+        <div class="panel-head"><h3 id="zmarks-title">Time marks</h3><span class="panel-head-btns"><button class="pbtn" data-expand title="Expand or restore this panel">⤢</button><button class="pbtn" data-collapse title="Collapse or expand this panel">▸</button></span></div>
         <div class="panel-body">
-          <p style="margin-top:0"><button id="markbtn">⏱ Mark this time</button> <input id="marknote" placeholder="note (optional)" style="background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px;width:42%"> <span class="mut">or press M</span></p>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button id="markbtn">Mark time</button> <input id="marknote" type="text" placeholder="Optional note…" style="flex:1;min-width:120px"> <span class="mut">or press M</span></div>
           <div id="zmarks"></div>
         </div>
       </section>
       <div class="w-hsplit" data-zsplit="1" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
       <section class="panel" data-panel="critique" data-state="normal">
-        <div class="panel-head"><h3>Critique</h3><span><button class="pbtn" data-expand title="expand / restore this panel">⤢</button><button class="pbtn" data-collapse title="collapse / expand this panel">▾</button></span></div>
+        <div class="panel-head"><h3>Critique</h3><span class="panel-head-btns"><button class="pbtn" data-expand title="Expand or restore this panel">⤢</button><button class="pbtn" data-collapse title="Collapse or expand this panel">▾</button></span></div>
         <div class="panel-body"><p id="zcritique" style="font-size:13.5px;line-height:1.5;margin-top:0;white-space:pre-line"></p></div>
       </section>
       <div class="w-hsplit" data-zsplit="2" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
       <section class="panel" data-panel="transcript" data-state="normal">
-        <div class="panel-head"><h3>Transcript</h3><span><button class="pbtn" data-expand title="expand / restore this panel">⤢</button><button class="pbtn" data-collapse title="collapse / expand this panel">▾</button></span></div>
+        <div class="panel-head"><h3>Transcript</h3><span class="panel-head-btns"><button class="pbtn" data-expand title="Expand or restore this panel">⤢</button><button class="pbtn" data-collapse title="Collapse or expand this panel">▾</button></span></div>
         <div class="panel-body" id="transcriptbody"><div id="ztrans"></div></div>
       </section>
     </div>
@@ -130,57 +285,84 @@ html.privacy-on input.priv::placeholder{color:transparent!important;opacity:0!im
   <div id="selbar" style="display:none"></div>
   <div class="wall-topbar">
   <div id="viewctl">
-  <label>Course <select id="fcourse"><option value="">All courses</option></select></label>
-  <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
-  <label>Student <input type="text" id="fstudent" placeholder="name or ID contains…"></label>
-  <label>Submitted from <input type="date" id="ffrom"></label>
-  <label>to <input type="date" id="fto"></label>
-  <label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
-  <label>Graded <select id="fgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
-  <label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
-  <button class="secondary" id="fdir" title="reverse the sort direction">Ascending ↑</button>
-  <label>Group by <select id="fgroup"><option value="none">No grouping</option><option value="course">Course</option><option value="hw">Homework</option><option value="date">Date submitted</option><option value="examined">Examined</option><option value="graded">Graded</option></select></label>
-  <button class="secondary" id="freset">Reset view</button>
-  <span class="mut" id="fcount"></span>
+    <div class="vctl-primary">
+      <label>Course <select id="fcourse"><option value="">All courses</option></select></label>
+      <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
+      <label>Student <input type="text" id="fstudent" placeholder="Search name or ID…"></label>
+      <label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
+      <label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
+      <button class="secondary" id="fdir" title="Reverse sort order">Ascending ↑</button>
+      <div class="vctl-actions">
+        <button type="button" class="secondary" id="morefilters-btn" aria-expanded="false">More filters <span class="mf-dot" id="mfdot"></span> ▾</button>
+        <button class="secondary" id="freset">Reset view</button>
+      </div>
+    </div>
+    <div class="vctl-more" id="vctlmore">
+      <label>Submitted from <input type="date" id="ffrom"></label>
+      <label>to <input type="date" id="fto"></label>
+      <label>Graded <select id="fgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
+      <label>Group by <select id="fgroup"><option value="none">No grouping</option><option value="course">Course</option><option value="hw">Homework</option><option value="date">Date submitted</option><option value="examined">Examined</option><option value="graded">Graded</option></select></label>
+    </div>
+    <span class="mut" id="fcount"></span>
   </div>
-  <div class="wall-hints" aria-label="Controls">
-    <span class="wh-chip"><kbd>Hover</kbd> hear audio</span><span class="wh-sep">·</span>
-    <span class="wh-chip"><kbd>Right-drag</kbd> scrub all</span><span class="wh-sep">·</span>
-    <span class="wh-chip"><kbd>Click</kbd> zoom</span><span class="wh-sep">·</span>
-    <span class="wh-chip"><kbd>Space</kbd> play/pause</span><span class="wh-sep">·</span>
-    <span class="wh-chip"><kbd>←/→</kbd> frame</span>
   </div>
+  <div class="wall-controls">
+    <div class="wc-group">
+      <label class="zoom-ctl">Tile size <input type="range" id="tilesize" min="220" max="680" step="20" value="340"></label>
+      <span class="mut num" id="zoomlabel"></span>
+    </div>
+    <div class="wc-group">
+      <button class="secondary" id="prevp">← Prev</button>
+      <span id="pageinfo"></span>
+      <button class="secondary" id="nextp">Next →</button>
+      <span class="mut num" id="wallcount"></span>
+    </div>
+    <div class="wc-group">
+      <button class="secondary" id="attbtn" style="display:none">All attempts</button>
+      <span class="mut" id="attstatus"></span>
+      <button class="secondary" id="exportmarks">Export marks (.txt)</button>
+      <span class="mut num" id="markcount"></span>
+    </div>
   </div>
-  <p style="margin:6px 0 8px"><label>Zoom <input type="range" id="tilesize" min="220" max="680" step="20" value="340" style="vertical-align:middle;width:200px"></label> <span class="mut" id="zoomlabel"></span>
-  <button class="secondary" id="prevp">← Prev</button> <span id="pageinfo"></span> <button class="secondary" id="nextp">Next →</button>
-  <span class="mut" id="wallcount"></span>
-  <button class="secondary" id="exportmarks">Export marks (.txt)</button> <span class="mut" id="markcount"></span>
-  <button class="secondary" id="attbtn" style="display:none">All attempts</button> <span class="mut" id="attstatus"></span></p>
   <div id="wallwrap">
   <div class="grid" id="grid"></div>
   <div class="w-vsplit" id="wallsplit" role="separator" aria-orientation="vertical" title="Drag to resize right panel · double-click to reset"></div>
   <aside id="hoverpanel" aria-label="Selected take details">
     <div id="hpcard"></div>
     <div class="w-hsplit" data-hsplit="0" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
-    <section class="hpanel" data-hpanel="marks"><div class="panel-head"><h3 id="hpmarks-title">Time marks</h3><span><button class="pbtn" data-hcollapse title="collapse / expand this section">▸</button></span></div><div class="panel-body"><div id="hpmarks"></div></div></section>
+    <section class="hpanel" data-hpanel="marks"><div class="panel-head"><h3 id="hpmarks-title">Time marks</h3><span class="panel-head-btns"><button class="pbtn" data-hcollapse title="Collapse or expand this section">▸</button></span></div><div class="panel-body"><div id="hpmarks"></div></div></section>
     <div class="w-hsplit" data-hsplit="1" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
-    <section class="hpanel" data-hpanel="critique"><div class="panel-head"><h3>Critique</h3><span><button class="pbtn" data-hcollapse title="collapse / expand this section">▾</button></span></div><div class="panel-body"><p id="hpcritique" style="font-size:13.5px;line-height:1.5;margin-top:0;white-space:pre-line"></p></div></section>
+    <section class="hpanel" data-hpanel="critique"><div class="panel-head"><h3>Critique</h3><span class="panel-head-btns"><button class="pbtn" data-hcollapse title="Collapse or expand this section">▾</button></span></div><div class="panel-body"><p id="hpcritique" style="font-size:13.5px;line-height:1.5;margin-top:0;white-space:pre-line"></p></div></section>
     <div class="w-hsplit" data-hsplit="2" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
-    <section class="hpanel" data-hpanel="transcript"><div class="panel-head"><h3>Transcript</h3><span><button class="pbtn" data-hcollapse title="collapse / expand this section">▾</button></span></div><div class="panel-body"><div id="hptrans"></div></div></section>
+    <section class="hpanel" data-hpanel="transcript"><div class="panel-head"><h3>Transcript</h3><span class="panel-head-btns"><button class="pbtn" data-hcollapse title="Collapse or expand this section">▾</button></span></div><div class="panel-body"><div id="hptrans"></div></div></section>
   </aside>
   </div>
 </div>
 </main>
 <div id="master">
-  <div class="row">
+  <div class="m-main">
     <button id="playall">▶ Play all</button>
     <button class="secondary" id="pauseall">⏸ Pause all</button>
-    <strong id="pctlabel">0%</strong>
-    <span class="mut">master scrub — every showing video moves to the same fraction of its own length · Keys: Space = play/pause, ←/→ = step one frame (in zoom: one frame at the measured rate; Tab / Shift-Tab = next / previous student)</span>
-    <label>Speed <select id="speed"><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select></label>
-    <span class="mut" id="syncinfo"></span>
+    <div class="m-scrub-wrap">
+      <strong id="pctlabel">0%</strong>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Master scrub across all showing videos" title="Master scrub: moves every showing video to the same fraction of its length">
+    </div>
+    <label class="m-speed">Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
   </div>
-  <input type="range" id="scrub" min="0" max="1000" value="0">
+  <div class="m-sub">
+    <div class="m-hints" aria-label="Wall controls">
+      <span><kbd>Hover</kbd> hear audio</span>
+      <span>·</span>
+      <span><kbd>Right-drag</kbd> scrub all</span>
+      <span>·</span>
+      <span><kbd>Click</kbd> zoom &amp; grade</span>
+      <span>·</span>
+      <span><kbd>Space</kbd> play/pause</span>
+      <span>·</span>
+      <span><kbd>←/→</kbd> step one frame</span>
+    </div>
+    <span class="mut num" id="syncinfo"></span>
+  </div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -192,13 +374,153 @@ let STUDENTS=[], page=0, zoomId=null, raf=null, MARKS={}, SCRUB=null, ZSCRUB=nul
 const PRIVKEY="ta-privacy-v1";
 let PRIV=false;
 try{ PRIV=localStorage.getItem(PRIVKEY)==="1"; }catch(e){}
+const FICT_NAMES=[
+  "Alex Rivera","Samira Patel","Jordan Kim","Maya Brooks","Devon Okafor","Claire Novak",
+  "Ethan Morales","Nadia Hassan","Lucas Bennett","Priya Sharma","Owen Gallagher","Sofia Alvarez",
+  "Caleb Foster","Hannah Cho","Liam Kowalski","Zoe Mensah","Noah Takahashi","Elena Volkov",
+  "Gavin Mercer","Amina Diallo","Tessa Lindholm","Julian Reyes","Kira Petrov","Miles Crawford",
+  "Leila Mansour","Isaac Adler","Ruby Caldwell","Mateo Delgado","Chloe Nakamura","Omar Farooq",
+  "Audrey Brennan","Dante Rossi","Sonia Mehta","Wyatt Holloway","Farah Al-Mansoor","Simon Lind",
+  "Clara Osei","Henry Sato","Nora Lindqvist","Arjun Nair","Mila Jovanovic","Theo Lawson",
+  "Layla Haddad","Felix Brandt","Iris Morales","Victor Chen","Grace Adeyemi","Leo Castellanos"
+];
+function privHash(s){
+  let h=2166136261;
+  const str=String(s||"");
+  for(let i=0;i<str.length;i++){ h^=str.charCodeAt(i); h=Math.imul(h,16777619); }
+  return h>>>0;
+}
+function fictProfileW(seed){
+  const h=privHash(seed);
+  const name=FICT_NAMES[h%FICT_NAMES.length];
+  const id=String(9001+(h%899));
+  const comp=3+(h%3);
+  const acc=2+((h>>>4)%4);
+  return {name, id, comp, acc, total:comp+acc};
+}
+function canonStudentKeyW(s){
+  if(!s) return "0";
+  if(s.user_id!=null && String(s.user_id).trim()) return String(s.user_id).trim();
+  const id=String(s.id||"").trim();
+  if(s.source!=="demo" && id.includes(":")) return id.split(":").pop()||id;
+  return id || String(s.name||"0");
+}
+function buildFictRegistryW(){
+  const realKeys=new Set(), demoKeys=new Set();
+  (STUDENTS||[]).forEach(s=>{
+    const k=canonStudentKeyW(s);
+    if(s.source==="demo") demoKeys.add(k); else realKeys.add(k);
+  });
+  const ordered=[...[...realKeys].sort(), ...[...demoKeys].sort()];
+  const byKey=new Map(), byText=new Map();
+  const usedName=new Set(), usedId=new Set();
+  ordered.forEach(k=>{
+    const h=privHash("stu:"+k);
+    let ni=h%FICT_NAMES.length;
+    while(usedName.has(ni) && usedName.size<FICT_NAMES.length) ni=(ni+1)%FICT_NAMES.length;
+    usedName.add(ni);
+    let num=9001+(h%899);
+    while(usedId.has(num) && usedId.size<899) num=9001+((num-9000)%899);
+    usedId.add(num);
+    const comp=3+(h%3), acc=2+((h>>>4)%4);
+    byKey.set(k,{name:FICT_NAMES[ni], id:String(num), comp, acc, total:comp+acc});
+  });
+  (STUDENTS||[]).forEach(s=>{
+    const k=canonStudentKeyW(s);
+    const p=byKey.get(k)||fictProfileW(k);
+    const fp=p.name.split(/\s+/);
+    const nm=(s.name||"").trim();
+    if(nm){
+      byText.set(nm.toLowerCase(), p.name);
+      const parts=nm.split(/\s+/);
+      if(parts.length>1){
+        byText.set((parts[parts.length-1]+", "+parts.slice(0,-1).join(" ")).toLowerCase(), fp[fp.length-1]+", "+fp.slice(0,-1).join(" "));
+        byText.set(parts[0].toLowerCase(), fp[0]);
+        byText.set(parts[parts.length-1].toLowerCase(), fp[fp.length-1]);
+      }
+    }
+    if(s.user_id!=null && String(s.user_id)) byText.set(String(s.user_id).toLowerCase(), p.id);
+    if(s.id!=null && String(s.id)) byText.set(String(s.id).toLowerCase(), p.id);
+  });
+  return {byKey, byText};
+}
+function studentForPrivEl(el){
+  const tile=el.closest? el.closest(".tile"):null;
+  if(tile && tile.dataset.id) return findTile(tile.dataset.id);
+  if(el.closest && el.closest("#zoom")) return zoomId? findTile(zoomId):null;
+  if(el.closest && el.closest("#hoverpanel")) return HOVER.id? findTile(HOVER.id):null;
+  return null;
+}
+function profileForStudentW(stu, reg){
+  if(!stu) return null;
+  const k=canonStudentKeyW(stu);
+  const base=reg.byKey.get(k)||fictProfileW(k);
+  const gh=privHash("grd:"+String(stu.id||k));
+  const comp=3+(gh%3), acc=2+((gh>>>4)%4);
+  return {...base, comp, acc, total:comp+acc};
+}
+function aliasForPrivElW(el, reg){
+  const txt=(el.textContent||"").trim();
+  if(!txt) return "";
+  const stu=studentForPrivEl(el);
+  const p=profileForStudentW(stu, reg) || fictProfileW(txt);
+  if(el.dataset && el.dataset.gradebadge!==undefined){
+    const hasFin=/final\s+/i.test(txt);
+    return "grade "+p.total+" / 10"+(hasFin? " · final "+p.total+" / 10":"");
+  }
+  if(el.classList.contains("hp-grade")){
+    return /final/i.test(txt)? p.total+" / 10 (final)" : p.total+" / 10";
+  }
+  if(/^Completeness\s+\d+\/5/i.test(txt)) return "Completeness "+p.comp+"/5 · Accuracy "+p.acc+"/5";
+  if(/^\d+(?:\.\d+)?\s*\/\s*10$/.test(txt)) return p.total+" / 10";
+  if(/^\d+(?:\.\d+)?\s*\/\s*5$/.test(txt)) return p.comp+"/5";
+  if(/^\d+(?:\.\d+)?\s*out of\s*10$/i.test(txt)) return p.total+" out of 10";
+  if(/^\d+(?:\.\d+)?\s*out of\s*5$/i.test(txt)) return p.comp+" out of 5";
+  if(/^\d+(?:\.\d+)?%$/.test(txt)) return (p.total*10)+"%";
+  if(/^\d+(?:\.\d+)?$/.test(txt)){
+    const hit=reg.byText.get(txt.toLowerCase());
+    if(hit) return hit;
+    return Number(txt)<=10? String(p.total) : fictProfileW(txt).id;
+  }
+  const hit=reg.byText.get(txt.toLowerCase());
+  if(hit) return hit;
+  return p.name;
+}
 function applyPrivacy(){
   document.documentElement.classList.toggle("privacy-on",PRIV);
   const b=$("privbtn");
   if(b){ b.setAttribute("aria-pressed",PRIV?"true":"false");
-    b.textContent=PRIV? "Privacy on — names & grades hidden · Show them"
-                      : "Hide names & grades"; }
-  document.querySelectorAll("input.fin2").forEach(i=>{ i.disabled=PRIV; });
+    b.textContent=PRIV? "Privacy on (fictional data) · Turn off"
+                      : "Privacy mode"; }
+  const reg=PRIV? buildFictRegistryW():null;
+  document.querySelectorAll("input.fin2").forEach(i=>{
+    i.disabled=PRIV;
+    const stu=zoomId? findTile(zoomId):null;
+    const p=(reg && profileForStudentW(stu, reg)) || fictProfileW("0");
+    if(PRIV){
+      if(i.dataset.realVal===undefined){ i.dataset.realVal=i.value; i.dataset.realPh=i.placeholder||""; }
+      i.value=i.dataset.realVal!==""? String(p.total) : "";
+      i.placeholder=String(p.total);
+    } else if(i.dataset.realVal!==undefined){
+      i.value=i.dataset.realVal;
+      i.placeholder=i.dataset.realPh||"";
+      delete i.dataset.realVal; delete i.dataset.realPh;
+    }
+  });
+  document.querySelectorAll(".priv").forEach(el=>{
+    if(el.tagName==="INPUT") return;
+    if(PRIV){
+      if(!el.style.getPropertyValue("--priv-fs")){
+        const fs=parseFloat(getComputedStyle(el).fontSize);
+        if(fs>0) el.style.setProperty("--priv-fs", fs+"px");
+      }
+      el.dataset.alias=aliasForPrivElW(el, reg);
+    } else {
+      delete el.dataset.alias;
+      el.style.removeProperty("--priv-fs");
+    }
+  });
+  if(typeof applyHoverLayout==="function" && !zoomId) applyHoverLayout();
 }
 window.addEventListener("storage",e=>{
   if(e.key===PRIVKEY){ PRIV=e.newValue==="1"; applyPrivacy(); } });
@@ -405,12 +727,18 @@ function syncViewOptionsW(){
     .map(s=>s.assignment_name).filter(Boolean))].sort();
   VIEW.hw=setOptsW("fhw",hws,"All homework",VIEW.hw);
 }
+function updateMoreFiltersBadge(){
+  const n=(VIEW.from?1:0)+(VIEW.to?1:0)+(VIEW.graded!=="all"?1:0)+(VIEW.group!=="none"?1:0);
+  const dot=$("mfdot");
+  if(dot){ dot.textContent=n? String(n):""; dot.classList.toggle("on", n>0); }
+}
 function paintViewControlsW(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
   set("fcourse",VIEW.course); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
   set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
   set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
   const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
+  updateMoreFiltersBadge();
 }
 function bindViewW(){
   $("fcourse").onchange=e=>{ VIEW.course=e.target.value; saveView(); page=0; render(); };
@@ -425,6 +753,14 @@ function bindViewW(){
   $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); render(); };
   $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); page=0; render(); };
   $("freset").onclick=()=>{ VIEW={...VIEWDEF}; saveView(); page=0; render(); };
+  const mfb=$("morefilters-btn"), mfp=$("vctlmore");
+  if(mfb && mfp){
+    mfb.onclick=()=>{
+      const open=mfp.classList.toggle("open");
+      mfb.setAttribute("aria-expanded", open?"true":"false");
+      mfb.childNodes[mfb.childNodes.length-1].textContent=open? " ▴":" ▾";
+    };
+  }
 }
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 // ---- Critique grade redaction (v47): the critique is
@@ -565,6 +901,13 @@ function teardownGridVids(){
   if(AUDIOOWNER && vids().indexOf(AUDIOOWNER)>=0) AUDIOOWNER=null;
   vids().forEach(v=>{ v.pause(); v.muted=true; v._wantPlay=false;
     v.removeAttribute("src"); v.load(); });
+}
+function syncAudibleTile(){
+  document.querySelectorAll(".tile.audible").forEach(t=>t.classList.remove("audible"));
+  if(AUDIOOWNER && AUDIOOWNER.closest){
+    const t=AUDIOOWNER.closest(".tile");
+    if(t) t.classList.add("audible");
+  }
 }
 function claimAudio(v){ AUDIOOWNER=v; document.querySelectorAll("video").forEach(o=>{ if(o!==v) o.muted=true; }); sweepDetachedVids(v); setSpeed(); }
 async function markExamined(id, via){
@@ -715,20 +1058,21 @@ function renderHoverPanel(){
   if(!HOVER.cache[s.id]) HOVER.cache[s.id]=s;
   const d=HOVER.cache[s.id];
   $("hpcard").innerHTML=
-    '<p style="margin:2px 0"><strong class="priv">'+esc(d.name)+'</strong></p>'+
-    (d.context? '<p class="mut" style="margin:2px 0">'+esc(d.context)+'</p>':"")+
-    (d.pkg? '<p class="mut" style="margin:2px 0">package '+esc(d.pkg)+'</p>':"")+
-    (d.pkg_mismatch? '<p style="margin:2px 0"><span class="badge bad">package mismatch</span> <span class="mut">submitted under '+esc(d.pkg||"")+" · this assignment expects "+esc(d.expected_pkg||"")+'</span></p>':"")+
-    (d.submitted_at? '<p class="mut" style="margin:2px 0">submitted '+esc(dayLabelW(d.submitted_at))+'</p>':"")+
-    (d.attempt!=null && !d.attempt_label? '<p class="mut" style="margin:2px 0">attempt '+esc(d.attempt)+'</p>':"")+
-    (d.attempt_label? '<p class="mut" style="margin:2px 0">'+esc(d.attempt_label)+'</p>':"")+
-    '<p style="margin:4px 0"><span class="badge '+(d.source==="demo"?"demo":"")+'">'+esc(d.source==="demo"?"DEMO":d.source)+'</span>'+
+    '<div class="hp-head"><span class="hp-name priv">'+esc(d.name)+'</span>'+
+    '<span class="hp-grade priv">'+(d.final_score!=null? esc(d.final_score)+' / 10 (final)' : d.score==null? '—' : esc(d.score)+' / 10')+'</span></div>'+
+    (d.completeness!=null? '<div class="mut" style="margin:0 0 4px"><span class="priv">Completeness '+esc(d.completeness)+'/5 · Accuracy '+esc(d.accuracy)+'/5</span>'+(d.final_score!=null && d.score!=null? ' · Signed <span class="priv">'+esc(d.score)+'/10</span>':'')+'</div>':"")+
+    (d.context? '<div class="mut" style="margin:2px 0">'+esc(d.context)+'</div>':"")+
+    (d.pkg? '<div class="mut" style="margin:2px 0">package '+esc(d.pkg)+'</div>':"")+
+    (d.pkg_mismatch? '<div style="margin:4px 0"><span class="badge bad">package mismatch</span> <span class="mut">submitted under '+esc(d.pkg||"")+" · expects "+esc(d.expected_pkg||"")+'</span></div>':"")+
+    (d.submitted_at? '<div class="mut" style="margin:2px 0">Submitted '+esc(dayLabelW(d.submitted_at))+(d.attempt!=null && !d.attempt_label? ' · attempt '+esc(d.attempt):'')+'</div>':"")+
+    (d.attempt_label? '<div class="mut" style="margin:2px 0">'+esc(d.attempt_label)+'</div>':"")+
+    '<div class="hp-badges"><span class="badge '+(d.source==="demo"?"demo":"")+'">'+esc(d.source==="demo"?"DEMO":d.source)+'</span>'+
     '<span class="badge '+(d.integrity==="clean"?"ok":d.integrity==="not checked"?"":"bad")+'">'+esc(d.integrity)+'</span>'+
-    (d.examined? '<span class="badge ok">examined ✓</span>':"")+"</p>"+
-    "<p style='margin:4px 0'><strong>Grade:</strong> <span class='priv'>"+(d.score==null?"—":esc(d.score)+" / 10")+
-    (d.completeness!=null? ' <span class="mut">(completeness '+esc(d.completeness)+", accuracy "+esc(d.accuracy)+")</span>":"")+
-    (d.final_score!=null? ' · <strong>final '+esc(d.final_score)+" / 10</strong>":"")+"</span></p>"+
-    (d.youtube? '<p style="margin:2px 0"><a href="'+esc(d.youtube)+'" target="_blank" rel="noopener" style="color:#9fc3e8">Open on YouTube ↗</a></p>':"");
+    (d.examined? '<span class="badge ok">examined ✓</span>':"")+
+    (d.youtube? '<a href="'+esc(d.youtube)+'" target="_blank" rel="noopener" style="font-size:12px;margin-left:4px">YouTube ↗</a>':"")+
+    '<button type="button" class="secondary hp-open-btn" id="hpopenzoom">Open &amp; grade →</button></div>';
+  const hpz=$("hpopenzoom");
+  if(hpz) hpz.onclick=()=>openZoom(d.id);
   const marks=(MARKS[d.id]&&MARKS[d.id].marks)||[];
   if($("hpmarks-title")) $("hpmarks-title").textContent=marks.length? "Time marks ("+marks.length+")" : "Time marks";
   if(hpMarksManualId!==d.id){
@@ -744,6 +1088,7 @@ function renderHoverPanel(){
   $("hptrans").innerHTML=(d.transcript&&d.transcript.length)
     ? d.transcript.map((c,i)=>'<div class="chunk" data-i="'+i+'"><span class="t">'+fmt(c.t)+'</span>'+transcriptHtml(c.text)+"</div>").join("")
     : '<p class="mut" style="margin:0">No transcript.</p>';
+  applyPrivacy();
 }
 function syncHoverTranscript(){
   // The wall panel's transcript follows the selected tile
@@ -820,8 +1165,15 @@ function applyHoverLayout(){
     const maxW=wrap&&wrap.clientWidth? Math.max(300, Math.round(wrap.clientWidth*0.55)) : 700;
     const w=Math.round(Math.max(260, Math.min(maxW, WLAYOUT.wallPanelW)));
     hp.style.flex="0 0 "+w+"px"; hp.style.width=w+"px";
+    const mEl=$("master");
+    const masterH=(mEl && mEl.offsetHeight)? mEl.offsetHeight : 76;
+    const topY=Math.max(10, Math.round(hp.getBoundingClientRect().top));
+    const availH=Math.max(300, window.innerHeight - topY - masterH - 12);
+    hp.style.height=availH+"px";
+    hp.style.maxHeight=availH+"px";
   } else {
     hp.style.flex=""; hp.style.width="";
+    hp.style.height=""; hp.style.maxHeight="";
   }
   const card=$("hpcard");
   if(card){
@@ -952,21 +1304,23 @@ function render(){
       if(gl!==lastGroup){ const cont=lastGroup===null && prevLast && groupLabelW(prevLast)===gl;
         lastGroup=gl;
         ghead='<div class="ghead">'+esc(gl)+' <span class="mut">· '+gcounts[gl]+" shown"+(cont?" · continued":"")+"</span></div>"; } }
+    const metaParts=[s.context||"", s.pkg? "package "+s.pkg : "", s.submitted_at? dayLabelW(s.submitted_at):""].filter(Boolean);
     return ghead+'<div class="tile" data-id="'+esc(s.id)+'">'+
     (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
-      : '<div id="novideo">YouTube take not downloaded yet<br><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>')+
-    '<div class="nm"><span class="priv">'+esc(s.name)+'</span></div>'+
-    (s.context? '<div class="mut">'+esc(s.context)+'</div>':"")+
-    (s.pkg? '<div class="mut">package '+esc(s.pkg)+'</div>':"")+
-    (s.submitted_at? '<div class="mut">submitted '+esc(dayLabelW(s.submitted_at))+'</div>':"")+
+      : '<div id="novideo"><span>YouTube take not downloaded yet</span><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>')+
+    '<div class="tile-head"><div class="nm"><span class="priv">'+esc(s.name)+'</span></div>'+
+    '<span class="badge grade-pill priv" data-gradebadge="'+esc(s.id)+'">grade '+g+fin+'</span></div>'+
+    (metaParts.length? '<div class="tile-meta" title="'+esc(metaParts.join(" · "))+'">'+esc(metaParts.join(" · "))+'</div>':"")+
+    '<div class="tile-foot"><div class="tile-badges">'+
     '<span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+
     '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
     (s.pkg_mismatch? '<span class="badge bad">package mismatch</span>':"")+
-    '<span class="badge priv" data-gradebadge="'+esc(s.id)+'">grade '+g+fin+'</span>'+
     '<span data-exam="'+esc(s.id)+'">'+(s.examined? '<span class="badge ok">examined ✓</span>' : '')+'</span>'+
+    '</div><div class="tile-right">'+
+    '<span class="audio-tag" aria-label="Audio active">🔊 Audio</span>'+
     '<span class="badge pct" id="pct_'+esc(s.id)+'">0% · '+fmt(s.duration_s)+'</span>'+
-    (s.youtube? ' <a class="mut" href="'+esc(s.youtube)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">YouTube ↗</a>':"")+
-    '</div>';}).join("");
+    (s.youtube? '<a class="mut" href="'+esc(s.youtube)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">YouTube ↗</a>':"")+
+    '</div></div></div>';}).join("");
   bindTiles();
   // v69: rebuilt tiles start at the wall's persisted
   // fraction (the zoom round trip's Back path, a page
@@ -1549,7 +1903,7 @@ function tileRate(v){
   const r=wall*(v.duration/ref);
   return Math.min(3*wall, Math.max(0.25*wall, r));
 }
-function setSpeed(){ vids().forEach(v=>{ v.preservesPitch=true; v.playbackRate=tileRate(v); }); const zv=$("zv"); zv.preservesPitch=true; zv.playbackRate=parseFloat($("speed").value); }
+function setSpeed(){ vids().forEach(v=>{ v.preservesPitch=true; v.playbackRate=tileRate(v); }); const zv=$("zv"); zv.preservesPitch=true; zv.playbackRate=parseFloat($("speed").value); syncAudibleTile(); }
 $("scrub").oninput=e=>WALLSEEK.push(e.target.value/1000);
 // After a drag, focus leaves the seek bars, so the keyboard
 // belongs to playback again without a further click.
@@ -1875,19 +2229,23 @@ function openZoom(id, opts){
   }
   lastAct=-1;
   $("studentcard").innerHTML=
-    '<p style="margin:2px 0"><span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+
+    '<div class="sc-row"><div class="tile-badges"><span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+
     '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
-    (s.youtube? ' <a href="'+esc(s.youtube)+'" target="_blank" rel="noopener" style="color:#9fc3e8">Open on YouTube ↗</a>':"")+"</p>"+
-    (s.pkg? '<p class="mut" style="margin:2px 0">package '+esc(s.pkg)+'</p>':"")+
-    (s.pkg_mismatch? '<p style="margin:2px 0"><span class="badge bad">package mismatch</span> <span class="mut">submitted under '+esc(s.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"")+'</span></p>':"")+
-    "<p style='margin:6px 0'><strong>Student grade:</strong> <span class='priv'>"+(s.score==null?"—":esc(s.score)+" / 10")+"</span></p>"+
+    (s.pkg_mismatch? '<span class="badge bad">package mismatch</span>':"")+'</div>'+
+    (s.youtube? '<a href="'+esc(s.youtube)+'" target="_blank" rel="noopener" style="font-size:12.5px">Open on YouTube ↗</a>':"")+'</div>'+
+    (s.pkg? '<div class="mut" style="margin:4px 0 0">package '+esc(s.pkg)+'</div>':"")+
+    (s.pkg_mismatch? '<div class="mut" style="margin:3px 0 0">Submitted under '+esc(s.pkg||"")+" · expects "+esc(s.expected_pkg||"")+'</div>':"")+
+    '<div class="sc-grades">'+
+    '<div><div class="sc-grade-box"><span class="mut">Student grade</span> <strong class="priv num">'+(s.score==null?"—":esc(s.score)+" / 10")+'</strong></div>'+
+    (s.completeness!=null? '<div class="mut" style="margin-top:2px"><span class="priv">Completeness '+esc(s.completeness)+'/5 · Accuracy '+esc(s.accuracy)+'/5</span></div>':'')+'</div>'+
     (s.pkg_mismatch
-      ? '<p class="mut" style="margin:6px 0">Package mismatch — no final grade is accepted for this submission here.</p>'
+      ? '<span class="mut">No final grade accepted (package mismatch)</span>'
       : s.is_current===false
-      ? '<p class="mut" style="margin:6px 0">'+esc(s.attempt_label||"Previous attempt")+" — the grade of record stays with the current attempt; this view is read-only.</p>"
-      : '<p style="margin:6px 0"><label><strong>Teacher final grade:</strong> '+
-        '<input class="fin2 priv" type="number" min="0" max="10" step="1" id="zgrade" value="'+(s.final_score!=null? esc(s.final_score):"")+'" placeholder="'+(s.score!=null? esc(s.score):"0–10")+'"></label> '+
-        '<span class="mut" id="zgrademsg"></span></p>');
+      ? '<span class="mut">'+esc(s.attempt_label||"Previous attempt")+" · read-only</span>"
+      : '<label class="sc-grade-box"><strong>Final grade</strong> '+
+        '<input class="fin2 priv" type="number" min="0" max="10" step="1" id="zgrade" value="'+(s.final_score!=null? esc(s.final_score):"")+'" placeholder="'+(s.score!=null? esc(s.score):"0–10")+'"> <span class="mut">/ 10</span>'+
+        '<span class="mut" id="zgrademsg"></span></label>')+
+    '</div>';
   applyPrivacy();
   if($("zgrade")){
     // Auto-save (v35): a changed field saves when it is left,
@@ -2247,6 +2605,7 @@ function initWallResizers(){
     ()=>{ WLAYOUT.zCardH=null; WLAYOUT.zWeights={marks:0.6,critique:1,transcript:1}; }
   );
   window.addEventListener("resize",()=>{ applyHoverLayout(); layoutPanels(); });
+  window.addEventListener("scroll",()=>{ if(!zoomId) applyHoverLayout(); }, {passive:true});
 }
 initWallResizers();
 $("backbtn").onclick=()=>{
@@ -2383,6 +2742,9 @@ async function load(){
 bindViewW();
 $("privbtn").onclick=()=>{ PRIV=!PRIV;
   try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
+  applyPrivacy(); };
+if($("privoffbtn")) $("privoffbtn").onclick=()=>{ PRIV=false;
+  try{ localStorage.setItem(PRIVKEY,"0"); }catch(e){}
   applyPrivacy(); };
 applyPrivacy();
 load(); loop();

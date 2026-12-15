@@ -1,135 +1,177 @@
-"""Targeted tests for the BT-5 turn 04 5-step Package Wizard.
+"""Read-only enforcement tests for Homework Packages in Teacher Audit.
 
-Run: python3 tests/test_package_wizard.py  (exits 0, prints counts)
-The Worker admin API is faked in memory; no network, no token.
+Locked Architecture Decision:
+- All homework-package creation, trialing, opening/closing/retiring, and
+  lifecycle management live exclusively on Muse Wonder.
+- Teacher Audit is strictly read-only for homework packages: it may list
+  (GET /admin/packages) and inspect (GET /admin/packages/<pkg>), and must
+  expose zero creation/wizard/mutation routes or UI controls.
+
+Run: python3 -m unittest tests/test_package_wizard.py -v
 """
 import hashlib
+import json
+import os
 import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import web  # noqa: E402
 
-PASSED = []
-FAILED = []
+
+SAMPLE_TEXT = "# Prompt package (pkg: hw-demo)\n\nGrade the student explanation."
+SAMPLE_SHA = hashlib.sha256(SAMPLE_TEXT.encode("utf-8")).hexdigest()
+SAMPLE_REC = {
+    "pkg": "hw-demo v1",
+    "status": "open",
+    "content_sha256": SAMPLE_SHA,
+    "trial": {"completeness": 5, "accuracy": 5},
+    "jobs": {"total": 4, "done": 4},
+    "created_at": "2026-12-01T12:00:00Z",
+    "text": SAMPLE_TEXT,
+}
 
 
-def check(cond, label):
-    (PASSED if cond else FAILED).append(label)
-    if not cond:
-        print("FAIL:", label)
+class ReadOnlyWorkerStub:
+    """Fakes Worker admin API and fails loudly if any non-GET call is made."""
 
-
-TEXT = "# Prompt package (pkg: wiz-demo)\n\n" + ("Grade the explanation. " * 30)
-
-
-class FakeWorker:
     def __init__(self):
-        self.pkgs = {}
-        self.seq = 0
+        self.calls = []
 
     def __call__(self, cfg, method, path, body=None):
-        if method == "POST" and path == "/admin/packages":
-            self.seq += 1
-            pkg = f"{body['pkg_name']} v{self.seq}"
-            rec = {"pkg": pkg, "status": "draft", "text": body["text"],
-                   "content_sha256": hashlib.sha256(
-                       body["text"].encode()).hexdigest()}
-            self.pkgs[pkg] = rec
-            return {k: v for k, v in rec.items() if k != "text"}
-        if method == "POST" and path.endswith("/status"):
-            pkg = path.split("/")[3]
-            import urllib.parse
-            pkg = urllib.parse.unquote(pkg)
-            rec = self.pkgs[pkg]
-            if body["status"] == "trialled":
-                t = body["trial"]
-                if not (t["completeness"] == 5 and t["accuracy"] == 5) \
-                        and not body.get("override_reason"):
-                    raise ValueError("below 5/5 needs an override reason")
-                rec["trial"] = t
-            rec["status"] = body["status"]
-            return dict(rec)
-        if method == "GET" and path.startswith("/admin/packages/"):
-            import urllib.parse
-            pkg = urllib.parse.unquote(path.split("?")[0].split("/")[3])
-            rec = dict(self.pkgs[pkg])
+        self.calls.append((method, path))
+        if method != "GET":
+            raise AssertionError(f"Mutation call forbidden in Teacher Audit: {method} {path}")
+        if path == "/admin/packages":
+            return [{k: v for k, v in SAMPLE_REC.items() if k != "text"}]
+        if path.startswith("/admin/packages/"):
+            pkg = urllib.parse.unquote(path.split("?")[0][len("/admin/packages/"):])
+            if pkg != SAMPLE_REC["pkg"]:
+                raise ValueError("not found")
+            rec = dict(SAMPLE_REC)
             if "text_length=1" in path:
                 rec.pop("text", None)
+                rec["text_length"] = len(SAMPLE_TEXT)
+            elif "slice=" in path:
+                rec["text_total"] = len(SAMPLE_TEXT)
             return rec
-        raise AssertionError(f"unexpected {method} {path}")
+        raise AssertionError(f"Unexpected Worker path: {method} {path}")
 
 
-def main():
-    cfg = {"worker_base_url": "http://worker.invalid",
-           "grading_admin_token": "t"}
-    fake = FakeWorker()
-    real = web.worker_admin
-    web.worker_admin = fake
-    try:
-        v = web.hw_wizard_validate(TEXT)
-        check(v["ok"] and v["pkg_name"] == "wiz-demo"
-              and v["content_sha256"] == hashlib.sha256(
-                  TEXT.encode()).hexdigest()
-              and v["steps"] == ["paste", "validate", "calibration",
-                                 "publish", "clone"],
-              "validate: header name, hash and 5 steps reported")
-        check(not web.hw_wizard_validate("")["ok"],
-              "validate: empty text refused")
-        check(not web.hw_wizard_validate("no header here")["ok"],
-              "validate: missing pkg header refused")
+class TestPackagesReadOnly(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls._tmp.name)
+        cls._old_cfg = web.CONFIG_PATH
+        web.CONFIG_PATH = tmp / "config.json"
+        web.CONFIG_PATH.write_text(
+            json.dumps({
+                "canvas_base_url": "https://uc.instructure.com",
+                "canvas_token": "",
+                "worker_base_url": "https://worker.invalid",
+                "grading_admin_token": "test-admin-token",
+                "data_dir": str(tmp / "data"),
+            }),
+            encoding="utf-8",
+        )
+        cls._fake = ReadOnlyWorkerStub()
+        cls._old_worker = web.worker_admin
+        web.worker_admin = cls._fake
+        cls._srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        cls.base = f"http://127.0.0.1:{cls._srv.server_address[1]}"
+        threading.Thread(target=cls._srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._srv.shutdown()
+        web.worker_admin = cls._old_worker
+        web.CONFIG_PATH = cls._old_cfg
+        cls._tmp.cleanup()
+
+    def _req(self, method, path, body=None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Content-Type": "application/json"} if data is not None else {}
+        req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            web.hw_wizard_create(cfg, "no header")
-            check(False, "create: invalid text raises")
-        except ValueError:
-            check(True, "create: invalid text raises")
-        made = web.hw_wizard_create(cfg, TEXT)
-        pkg = made["record"]["pkg"]
-        check(made["record"]["status"] == "draft" and pkg.startswith("wiz-demo v"),
-              "create: new draft version on the Worker")
-        try:
-            web.hw_wizard_calibration(cfg, pkg, [{"completeness": 5, "accuracy": 5}])
-            check(False, "calibration: exactly 3 cases required")
-        except ValueError:
-            check(True, "calibration: exactly 3 cases required")
-        try:
-            web.hw_wizard_calibration(cfg, pkg, [
-                {"completeness": 5, "accuracy": 5}] * 2
-                + [{"completeness": 6, "accuracy": 5}])
-            check(False, "calibration: scores bounded 0-5")
-        except ValueError:
-            check(True, "calibration: scores bounded 0-5")
-        cal = web.hw_wizard_calibration(cfg, pkg, [
-            {"completeness": 5, "accuracy": 5},
-            {"completeness": 4, "accuracy": 5},
-            {"completeness": 5, "accuracy": 5}],
-            override_reason="calibration case 2 accepted by teacher")
-        check(cal["trial"] == {"completeness": 4, "accuracy": 5},
-              "calibration: weakest case governs the recorded trial")
-        pub = web.hw_wizard_publish(cfg, pkg)
-        check(pub["link"].startswith(web.STUDENT_PAGE_BASE + "?")
-              and "pkg=" in pub["link"],
-              "publish: opens the package and returns a verified student link")
-        clone = web.hw_wizard_clone(cfg, pkg)
-        check(clone["record"]["pkg"] != pkg
-              and clone["record"]["status"] == "draft",
-              "clone: source text recreated as a new draft version")
-        reo = web.hw_wizard_reopen(cfg, pkg)
-        check(reo["text"] == TEXT and reo["validation"]["ok"],
-              "reopen: existing text loaded back into the wizard, validated")
-    finally:
-        web.worker_admin = real
-    page = web.PACKAGES_PAGE
-    for label in ("Step 1", "Step 2", "Step 3", "Step 4", "Step 5",
-                  "wizard/validate", "wizard/create", "wizard/calibration",
-                  "wizard/publish", "wizard/clone", "wizard/reopen"):
-        check(label in page, f"packages page carries wizard marker: {label}")
-    check(not hasattr(web, "hw_package_create")
-          and not hasattr(web, "hw_package_status"),
-          "v70 compatibility: still no hw_package_create / hw_package_status")
-    print(f"test_package_wizard: {len(PASSED)} passed, {len(FAILED)} failed")
-    return 1 if FAILED else 0
+            with urllib.request.urlopen(req, timeout=10) as r:
+                raw = r.read()
+                return r.status, json.loads(raw) if raw[:1] in b"{[" else raw.decode("utf-8")
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            return e.code, json.loads(raw) if raw[:1] in b"{[" else raw.decode("utf-8")
+
+    def test_readonly_list_and_inspect_work(self):
+        status, pkgs = self._req("GET", "/api/hw-packages")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(pkgs), 1)
+        self.assertEqual(pkgs[0]["pkg"], "hw-demo v1")
+        self.assertEqual(pkgs[0]["status"], "open")
+
+        q = urllib.parse.quote("hw-demo v1")
+        status, rec = self._req("GET", f"/api/hw-packages/show?pkg={q}")
+        self.assertEqual(status, 200)
+        self.assertEqual(rec["pkg"], "hw-demo v1")
+        self.assertEqual(rec["text"], SAMPLE_TEXT)
+        self.assertEqual(rec["content_sha256"], SAMPLE_SHA)
+        self.assertTrue(all(m == "GET" for m, _ in self._fake.calls))
+
+    def test_creation_and_mutation_routes_removed(self):
+        removed = [
+            "/api/hw-packages/wizard/validate",
+            "/api/hw-packages/wizard/create",
+            "/api/hw-packages/wizard/calibration",
+            "/api/hw-packages/wizard/publish",
+            "/api/hw-packages/wizard/clone",
+            "/api/hw-packages/wizard/reopen",
+            "/api/hw-packages/create",
+            "/api/hw-packages/status",
+        ]
+        for route in removed:
+            status, _ = self._req("POST", route, {"pkg": "hw-demo v1", "text": SAMPLE_TEXT})
+            self.assertIn(status, (404, 405), f"{route} should return 404/405, got {status}")
+
+    def test_no_wizard_or_mutation_functions_on_web_module(self):
+        for attr in (
+            "WIZARD_STEPS",
+            "hw_wizard_validate",
+            "hw_wizard_create",
+            "hw_wizard_calibration",
+            "hw_wizard_publish",
+            "hw_wizard_clone",
+            "hw_wizard_reopen",
+            "hw_package_create",
+            "hw_package_status",
+        ):
+            self.assertFalse(hasattr(web, attr), f"web.{attr} must not exist")
+
+    def test_packages_page_is_readonly_without_wizard_ui(self):
+        status, html = self._req("GET", "/packages")
+        self.assertEqual(status, 200)
+        self.assertIn("Read-only view", html)
+        self.assertIn("Muse Wonder", html)
+        for forbidden in (
+            'id="wizard"',
+            "wiz_text",
+            "wiz_create_btn",
+            "wiz_publish_btn",
+            "wizard/validate",
+            "wizard/create",
+            "wizard/calibration",
+            "wizard/publish",
+            "wizard/clone",
+            "wizard/reopen",
+            "Homework Package Wizard",
+        ):
+            self.assertNotIn(forbidden, html, f"Forbidden wizard marker in /packages: {forbidden}")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    unittest.main()

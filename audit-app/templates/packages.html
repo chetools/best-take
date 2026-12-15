@@ -33,7 +33,7 @@ th{white-space:nowrap;font-size:12px}
 .panel{border:1px solid #ddd;border-radius:8px;padding:12px 14px;margin:10px 0;background:#fbfbf9}
 </style></head><body>
 <header><h1>HW Packages — Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
-<p><a href="/">← Back to the dashboard</a> · The grading prompt packages held on the grading Worker: every version and its status. The 5-step Package Wizard below creates, calibrates and publishes new versions; closing and retiring remain with pkg_admin.mjs.</p></header>
+<p><a href="/">← Back to the dashboard</a> · Read-only view of the grading prompt packages held on the grading Worker. Package creation and lifecycle changes are managed on Muse Wonder.</p></header>
 <main>
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
@@ -47,36 +47,12 @@ th{white-space:nowrap;font-size:12px}
 </section>
 
 <section><h2>All packages</h2>
-<p class="mut">This list is read-only: it shows every version held on the Worker; the wizard above is the route for new versions.</p>
+<p class="mut">This page is read-only: it inspects every package version held on the Worker. New packages, calibration trials, and lifecycle changes (opening, closing, retiring) are managed on Muse Wonder.</p>
 <p><button id="refreshpkgs">Refresh list</button> <span id="pkgcount" class="mut"></span></p>
 <p class="mut">One row per version. A package version's text never changes: a correction is a new version. Lifecycle: draft → trialled (a trial of 5/5 completeness and 5/5 accuracy, or a lower trial with an override reason recorded) → open (the Worker accepts grading jobs only against open packages) → closed (no new jobs; graded jobs stay retrievable until they expire) → retired (kept, not deleted, for as long as a grade can be appealed). Show gives the full record and text; for an open package, Student link builds the verified link from the package record — no course information is typed.</p>
 <table><thead><tr><th>Package</th><th>Status</th><th>Trial</th><th>Jobs</th><th>Content SHA-256</th><th>Created</th><th>Actions</th></tr></thead><tbody id="pkgs"></tbody></table>
 <div id="pkgdetail"></div>
 <div id="pkgpanel"></div>
-</section>
-
-
-<section id="wizard"><h2>Homework Package Wizard</h2>
-<p class="mut">Five steps: 1 Paste &rarr; 2 Auto-Validate &rarr; 3 3-Case Calibration Trial &rarr; 4 Publish &amp; Copy Student Link &rarr; 5 Clone / Reopen. A new version is created as a draft; the calibration trial is governed by the weakest of the three cases, and a trial below 5/5 completeness and 5/5 accuracy needs an override reason.</p>
-<h3>Step 1 — Paste</h3>
-<label>Package text</label>
-<textarea id="wiz_text" rows="12" placeholder="# Prompt package (pkg: my-homework)"></textarea>
-<p><button id="wiz_validate_btn">Step 2 — Auto-Validate</button> <span id="wiz_validation"></span></p>
-<h3>Step 3 — 3-Case Calibration Trial</h3>
-<p class="mut">Score each of the three calibration cases (whole numbers, 0 to 5).</p>
-<div id="wiz_cases"></div>
-<label>Override reason (only for a trial below 5/5)</label>
-<input type="text" id="wiz_override">
-<p><button id="wiz_create_btn">Create draft on the Worker</button>
-<button id="wiz_trial_btn" disabled>Record calibration trial</button>
-<span id="wiz_pkg" class="mut"></span></p>
-<h3>Step 4 — Publish &amp; Copy Student Link</h3>
-<p><button id="wiz_publish_btn" disabled>Publish (open) and build student link</button></p>
-<div id="wiz_linkout"></div>
-<h3>Step 5 — Clone / Reopen</h3>
-<p><button class="secondary" id="wiz_clone_btn" disabled>Clone as a new draft version</button>
-<button class="secondary" id="wiz_reopen_btn" disabled>Reopen in the wizard (load text into Step 1)</button>
-<span id="wiz_cloneout" class="mut"></span></p>
 </section>
 
 </main>
@@ -203,47 +179,6 @@ $("cleartoken").onclick=async ()=>{
   PKGS=[]; renderPkgs();
 };
 
-let WIZPKG=null;
-$("wiz_cases").innerHTML=[1,2,3].map(n=>'<p>Case '+n+
- ' completeness <input type="number" id="wiz_c'+n+'" min="0" max="5" value="5" style="width:60px">'+
- ' accuracy <input type="number" id="wiz_a'+n+'" min="0" max="5" value="5" style="width:60px"></p>').join("");
-$("wiz_validate_btn").onclick=async ()=>{
-  const r=await api("/api/hw-packages/wizard/validate",{text:$("wiz_text").value});
-  $("wiz_validation").textContent=r.ok? ("Valid — "+r.pkg_name+", SHA-256 "+r.content_sha256.slice(0,16)+"…, "+r.chars+" chars"+(r.warnings.length? "; "+r.warnings.join("; "):"")) : ("Invalid: "+r.errors.join("; "));
-};
-$("wiz_create_btn").onclick=async ()=>{
-  const r=await api("/api/hw-packages/wizard/create",{text:$("wiz_text").value});
-  WIZPKG=r.record.pkg;
-  $("wiz_pkg").textContent="Draft created: "+WIZPKG;
-  $("wiz_trial_btn").disabled=false; $("wiz_clone_btn").disabled=false; $("wiz_reopen_btn").disabled=false;
-  await loadPkgs().catch(()=>{});
-};
-$("wiz_trial_btn").onclick=async ()=>{
-  const cases=[1,2,3].map(n=>({completeness:Number($("wiz_c"+n).value),accuracy:Number($("wiz_a"+n).value)}));
-  const body={pkg:WIZPKG,cases:cases}; const ov=$("wiz_override").value.trim(); if(ov) body.override_reason=ov;
-  const r=await api("/api/hw-packages/wizard/calibration",body);
-  $("wiz_pkg").textContent=WIZPKG+" trialled at "+r.trial.completeness+"/5 completeness, "+r.trial.accuracy+"/5 accuracy (weakest case).";
-  $("wiz_publish_btn").disabled=false;
-  await loadPkgs().catch(()=>{});
-};
-$("wiz_publish_btn").onclick=async ()=>{
-  const r=await api("/api/hw-packages/wizard/publish",{pkg:WIZPKG});
-  $("wiz_linkout").innerHTML='<label>The verified student link</label><input type="text" id="wiz_linktext" readonly value="'+esc(r.link)+'">'+
-   '<p><button class="secondary" onclick="copyWizLink()">Copy link</button></p>';
-  await loadPkgs().catch(()=>{});
-};
-window.copyWizLink=()=>{ const el=$("wiz_linktext"); el.select(); if(navigator.clipboard) navigator.clipboard.writeText(el.value); else document.execCommand("copy"); };
-$("wiz_clone_btn").onclick=async ()=>{
-  const r=await api("/api/hw-packages/wizard/clone",{pkg:WIZPKG});
-  $("wiz_cloneout").textContent="Cloned as new draft: "+r.record.pkg; WIZPKG=r.record.pkg;
-  $("wiz_trial_btn").disabled=false; $("wiz_publish_btn").disabled=true;
-  await loadPkgs().catch(()=>{});
-};
-$("wiz_reopen_btn").onclick=async ()=>{
-  const r=await api("/api/hw-packages/wizard/reopen",{pkg:WIZPKG});
-  $("wiz_text").value=r.text; $("wiz_cloneout").textContent="Reopened "+r.pkg+" ("+r.status+") in Step 1.";
-  $("wizard").scrollIntoView({behavior:"smooth",block:"start"});
-};
 async function init(){
   try{
     STATUS=await api("/api/status");

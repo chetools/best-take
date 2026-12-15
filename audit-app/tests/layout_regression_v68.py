@@ -82,7 +82,7 @@ MEASURE_JS = """() => {
 FIN_JS = """() => {
   const tb = document.getElementById('subs');
   const cells = Array.from({length: 7}, () => '<td></td>');
-  cells[5] = '<td class="fincell">'
+  cells[4] = '<td class="fincell">'
     + '<input class="fin priv" type="number" min="0" max="10"'
     + ' value="10"> '
     + '<span class="mut finsign priv">signed 10</span> '

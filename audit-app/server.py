@@ -482,20 +482,6 @@ class Handler(_web.BaseHTTPRequestHandler):
                                       else "saved")
                                    + " (Packages page)")
             self._send(200, _web.public_status(cfg))
-        elif u.path == "/api/hw-packages/wizard/validate":
-            self._send(200, _web.hw_wizard_validate(body.get("text")))
-        elif u.path == "/api/hw-packages/wizard/create":
-            self._send(200, _web.hw_wizard_create(cfg, body.get("text")))
-        elif u.path == "/api/hw-packages/wizard/calibration":
-            self._send(200, _web.hw_wizard_calibration(
-                cfg, body.get("pkg"), body.get("cases"),
-                body.get("override_reason")))
-        elif u.path == "/api/hw-packages/wizard/publish":
-            self._send(200, _web.hw_wizard_publish(cfg, body.get("pkg")))
-        elif u.path == "/api/hw-packages/wizard/clone":
-            self._send(200, _web.hw_wizard_clone(cfg, body.get("pkg")))
-        elif u.path == "/api/hw-packages/wizard/reopen":
-            self._send(200, _web.hw_wizard_reopen(cfg, body.get("pkg")))
         elif u.path == "/api/hw-packages/link":
             self._send(200, _web.hw_package_link(
                 cfg, body.get("pkg"), body.get("course"),
