@@ -20,13 +20,16 @@
 //   node pkg_admin.mjs open <pkg> | close <pkg> | retire <pkg>
 //       Move a package along its lifecycle (trialled -> open,
 //       open -> closed, closed -> retired; draft -> retired allowed).
-//   node pkg_admin.mjs link <pkg> <course> <asg> <page-base-url>
+//   node pkg_admin.mjs link <pkg> <course> <asg> [page-base-url] [--force-legacy-base]
 //       Print the student link for an open package:
 //       <page-base-url>?w=<worker>&pkg=<pkg>&ph=<content sha-256>
 //       &course=<course>&asg=<asg>, after verifying it: the link is
 //       parsed back and every parameter recovered, and the package
 //       record is fetched again to confirm status "open" and the hash.
-//       Only the link is printed.
+//       Only the link is printed. The page base defaults to the Best
+//       Take app, https://best-take.pages.dev/ . The legacy GitHub
+//       Pages base (chetools.github.io/muse/hw-signing-v2/) is refused
+//       unless --force-legacy-base is passed.
 //
 // Credentials come from config.json in the skill folder (one level up
 // from this script): {worker, adminToken}. The token is sent only as
@@ -39,7 +42,7 @@ const USAGE =
   "usage: pkg_admin.mjs create <package-file> | list | show <pkg> | " +
   "trial <pkg> <completeness> <accuracy> [override-reason] | " +
   "open <pkg> | close <pkg> | retire <pkg> | " +
-  "link <pkg> <course> <asg> <page-base-url>";
+  "link <pkg> <course> <asg> [page-base-url] [--force-legacy-base]";
 
 const cmd = process.argv[2];
 const rest = process.argv.slice(3);
@@ -160,8 +163,25 @@ if (cmd === "create") {
     cmd === "open" ? "open" : cmd === "close" ? "closed" : "retired";
   printJson(await call("POST", pkgPath(rest[0]) + "/status", { status }));
 } else if (cmd === "link") {
-  const [pkg, course, asg, pageBase] = rest;
-  if (!pkg || !course || !asg || !pageBase) fail(USAGE);
+  const forceLegacy = rest.includes("--force-legacy-base");
+  const args = rest.filter((a) => a !== "--force-legacy-base");
+  const [pkg, course, asg, givenBase] = args;
+  if (!pkg || !course || !asg) fail(USAGE);
+  const DEFAULT_PAGE_BASE = "https://best-take.pages.dev/";
+  const LEGACY_PAGE_BASE = "https://chetools.github.io/muse/hw-signing-v2/";
+  const pageBase = givenBase || DEFAULT_PAGE_BASE;
+  if (
+    (pageBase === LEGACY_PAGE_BASE ||
+      pageBase.startsWith("https://chetools.github.io/")) &&
+    !forceLegacy
+  ) {
+    fail(
+      "The legacy GitHub Pages page base (" + pageBase + ") is outdated: " +
+        "Best Take links use " + DEFAULT_PAGE_BASE + " . " +
+        "Pass --force-legacy-base only for a link that must point at " +
+        "the old page deliberately.",
+    );
+  }
   const rec = await call("GET", pkgPath(pkg));
   if (rec.status !== "open") {
     fail(

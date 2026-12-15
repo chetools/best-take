@@ -18,6 +18,7 @@ import {
   rmSync,
   existsSync,
   mkdtempSync,
+  mkdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,6 +57,7 @@ const PENDING = [
 ];
 
 let resultBody = null;
+let resultHits = 0;
 let claimBody = null;
 const seenUrls = [];
 const stub = createServer((req, res) => {
@@ -83,6 +85,7 @@ const stub = createServer((req, res) => {
       return json(404, { error: "no such job" });
     }
     if (req.method === "POST" && req.url === "/grading/result") {
+      resultHits++;
       resultBody = data;
       return json(200, { ok: true, receipt: "stub-receipt" });
     }
@@ -134,7 +137,9 @@ writeFileSync(
   JSON.stringify({ worker, gradingToken: TOKEN }) + "\n",
   "utf8",
 );
-const testEnv = { GRADE_JOBS_CONFIG: testConfig };
+const stateDir = join(work, "hook-state");
+mkdirSync(stateDir, { recursive: true });
+const testEnv = { GRADE_JOBS_CONFIG: testConfig, GRADE_JOBS_STATE_DIR: stateDir };
 
 try {
   // list.
@@ -151,7 +156,8 @@ try {
   );
 
   // claim round trip: claim JSON lands in the --out file.
-  const claimFile = join(work, "claim-job-1.json");
+  mkdirSync(join(work, "grading-work"), { recursive: true });
+  const claimFile = join(work, "grading-work", "claim-job-1.json");
   r = await run(["claim", "job-1", "--out", claimFile], testEnv);
   check("claim exits 0", r.status === 0, r.stderr);
   check(
@@ -167,6 +173,17 @@ try {
       claimOnDisk.transcript === CLAIM.transcript &&
       claimOnDisk.package.text === CLAIM.package.text &&
       claimOnDisk.package.content_sha256 === CLAIM.package.content_sha256,
+  );
+  const ledgerInState = join(stateDir, "grading-active.json");
+  check(
+    "ledger lands in GRADE_JOBS_STATE_DIR, not beside the claim file",
+    existsSync(ledgerInState) &&
+      !existsSync(join(work, "grading-work", "grading-active.json")) &&
+      JSON.parse(readFileSync(ledgerInState, "utf8")).some((e) => e.job_id === "job-1"),
+  );
+  check(
+    "no claim lock is left behind in the state dir",
+    !existsSync(join(stateDir, "grading-claim.lock")),
   );
   check(
     "claim stdout is a summary without the transcript",
@@ -237,6 +254,30 @@ try {
       resultBody.claimed_at === "2026-11-26T17:00:00.000Z",
     JSON.stringify(resultBody),
   );
+
+  check(
+    "ledger entry is removed from GRADE_JOBS_STATE_DIR after a confirmed post",
+    existsSync(ledgerInState) &&
+      !JSON.parse(readFileSync(ledgerInState, "utf8")).some((e) => e.job_id === "job-1"),
+  );
+
+  // REDACTED token is refused before any network call.
+  const redactedConfig = join(work, "config-redacted.json");
+  writeFileSync(redactedConfig, JSON.stringify({ worker, gradingToken: "REDACTED" }) + "\n", "utf8");
+  const urlsBeforeRedacted = seenUrls.length;
+  r = await run(["list"], { GRADE_JOBS_CONFIG: redactedConfig, GRADE_JOBS_STATE_DIR: stateDir });
+  check("REDACTED gradingToken exits non-zero", r.status !== 0);
+  check("REDACTED refusal names the placeholder", /REDACTED placeholder/.test(r.stderr), r.stderr);
+  check("REDACTED run made no network request", seenUrls.length === urlsBeforeRedacted);
+
+  // Invalid (empty-critique) result fails closed before any network post.
+  const badResultFile = join(work, "result-bad.json");
+  writeFileSync(badResultFile, JSON.stringify({ completeness: 5, accuracy: 5, critique: "", injection_flags: [] }), "utf8");
+  const hitsBeforeBad = resultHits;
+  r = await run(["result", "job-1", badResultFile, "--claim", claimFile], testEnv);
+  check("empty-critique result exits non-zero", r.status !== 0);
+  check("empty-critique refusal names the critique rule", /critique must be a non-empty string/.test(r.stderr), r.stderr);
+  check("empty-critique result was never posted", resultHits === hitsBeforeBad);
 
   // token hygiene.
   check(

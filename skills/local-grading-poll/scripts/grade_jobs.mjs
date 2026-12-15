@@ -30,7 +30,7 @@
 // it to a temporary config so a test run never touches the live one.
 // Exit code 0 on success, 1 on any failure (message on stderr).
 import { readFileSync, writeFileSync, mkdirSync, rmSync, statSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const USAGE =
   "usage: grade_jobs.mjs list | claim <job_id> --out <claim-file> | " +
@@ -155,11 +155,20 @@ function validatePending(list) {
   }
   return null;
 }
-// --- Claim lock + ledger (alongside the claim file) ---
-// Ledger file: grading-active.json in the claim file's directory;
-// lock: grading-claim.lock directory beside it, stale after 120 s.
+// --- Claim lock + ledger (in the shared hook state directory) ---
+// Ledger file: grading-active.json in the state directory — by default
+// $HOME/hooks/state, the same directory poll.sh reads (~/hooks/state/
+// grading-active.json, per SKILL.md) — NOT beside the claim file: claim
+// files live in the grading-work subfolder, so a ledger placed there
+// was invisible to the poll script and the 7-job cap was not enforced
+// across the poll/coordinator boundary. GRADE_JOBS_STATE_DIR overrides
+// the state directory (the test suite points it at a temp directory so
+// tests never touch the live state). Lock: grading-claim.lock directory
+// in the state directory, stale after 120 s.
+import { homedir } from "node:os";
 function ledgerPaths(anchorFile) {
-  const dir = dirname(anchorFile);
+  const dir =
+    process.env.GRADE_JOBS_STATE_DIR || join(homedir(), "hooks", "state");
   return { dir, lock: join(dir, "grading-claim.lock"), ledger: join(dir, "grading-active.json") };
 }
 async function acquireLock(anchorFile) {

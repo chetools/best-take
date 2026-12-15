@@ -276,7 +276,7 @@ try {
   // open, then link.
   r = await run(["open", "widget-flow v1"]);
   check("open exits 0", r.status === 0, r.stderr);
-  const pageBase = "https://chetools.github.io/muse/hw-signing-v2/";
+  const pageBase = "https://best-take.pages.dev/";
   r = await run([
     "link",
     "widget-flow v1",
@@ -297,6 +297,43 @@ try {
       u.searchParams.get("course") === "CHE1234" &&
       u.searchParams.get("asg") === "HW1",
     linkLine,
+  );
+
+  // default base: omitting the page base uses the Best Take app.
+  r = await run(["link", "widget-flow v1", "CHE1234", "HW1"]);
+  check("link without a page base exits 0", r.status === 0, r.stderr);
+  check(
+    "link without a page base defaults to https://best-take.pages.dev/",
+    r.stdout.trim().startsWith("https://best-take.pages.dev/?"),
+    r.stdout,
+  );
+
+  // legacy base: refused without the force flag, allowed with it.
+  r = await run([
+    "link",
+    "widget-flow v1",
+    "CHE1234",
+    "HW1",
+    "https://chetools.github.io/muse/hw-signing-v2/",
+  ]);
+  check("link with the legacy base exits non-zero", r.status !== 0);
+  check(
+    "legacy refusal names the Best Take base",
+    r.stderr.includes("https://best-take.pages.dev/"),
+    r.stderr,
+  );
+  r = await run([
+    "link",
+    "widget-flow v1",
+    "CHE1234",
+    "HW1",
+    "https://chetools.github.io/muse/hw-signing-v2/",
+    "--force-legacy-base",
+  ]);
+  check(
+    "link with the legacy base and --force-legacy-base exits 0",
+    r.status === 0,
+    r.stderr,
   );
 
   // close, then link is refused; retire from closed.

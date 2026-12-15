@@ -1,1 +1,1 @@
-{"gradingToken":"<grading token for the grading worker>","worker":"https://hw-grading.<your-account>.workers.dev"}
+{"worker": "https://hw-grading.<your-account>.workers.dev", "gradingToken": "<grading token for the grading worker>", "sheetId": "<optional: Google Sheet ID for the shared gradings sheet>", "sheetTab": "<optional: sheet tab name>", "gradedBy": "<optional: this account's slug for the Graded by column>"}
