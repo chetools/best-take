@@ -7,6 +7,10 @@ none may ever be added. For account bootstrap see
 [skills/BOOTSTRAP.md](skills/BOOTSTRAP.md); for disaster recovery see
 [TAKEOVER-RUNBOOK.md](TAKEOVER-RUNBOOK.md).
 
+## Recommended 1-click path for new instructors: Setup Wizard
+
+Double-click `Start-Setup.bat` (Windows) or `Start-Setup.command` (macOS) at the repo root, or run `node scripts/setup-wizard.mjs`. The zero-dependency wizard binds strictly to `127.0.0.1`, requires a per-session CSRF token on every POST, signs the instructor in to their own Cloudflare account (`wrangler login`), creates D1 `hw-grading`, applies `worker/schema.sql`, deploys the Worker with a temporary `wrangler.local.toml`, generates and sets `ADMIN_TOKEN` / `GRADING_TOKEN` / `SIGNING_SECRET` without ever printing them, optionally deploys `webapp/` to Pages, smoke-tests the Worker, and writes `pkg-config.json` + `grade-config.json` (mode `0600`) to `~/best-take-secrets/` outside git, with a copyable Muse bootstrap prompt. If an `hw-grading` Worker already exists it refuses to overwrite `SIGNING_SECRET`; `--rotate-tokens-only` rotates only `ADMIN_TOKEN`/`GRADING_TOKEN`. Tests: `node scripts/setup-wizard.test.mjs`.
+
 ## Component & hosting map
 
 | Path | What it is | Hosted where |

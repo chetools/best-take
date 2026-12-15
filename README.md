@@ -50,6 +50,10 @@ The grading guide is written to keep the grading focused on content: the guide i
 
 Resubmission follows from the critique. A student whose explanation misses a step or states a relation incorrectly records a new take and sends the new take for grading in the same way. Takes continue until the student is satisfied or the assignment closes. For final submission, the video is uploaded as an unlisted YouTube link, visible to a person who holds the link, and the link is pasted into the web application. Only then does the web application assemble the final package, and the package is submitted on Canvas. The take submitted on Canvas is the student's best take.
 
+## For teachers: set up your own Best Take (1-click)
+
+New instructors: use the **Setup Wizard** — double-click `Start-Setup.bat` (Windows) or `Start-Setup.command` (macOS) in this repository (Node.js 18+ required). It runs only on your computer, signs you in to your own Cloudflare account, builds and secures your grading server, and writes the two Muse config files for you, with no manual secret handling. Details: [OPERATIONS.md](OPERATIONS.md).
+
 ## For teachers: homework packages
 
 Teachers create the homework packages, one per assignment. A package brings together the problem statement, excerpts from the teacher's own lectures, the scope of what the assignment covers, and the grading rules — together, the grading guide against which explanations are graded.
