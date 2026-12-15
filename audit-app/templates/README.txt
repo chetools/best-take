@@ -1,0 +1,1 @@
+Templates directory (BT-5 Phase C): HTML templates extracted from web.py's page section will live here as *.html files in a later BT-5 turn. This turn extracts canvas.py and state.py only; all existing routes and rendering remain in web.py unchanged.

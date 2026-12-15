@@ -1,0 +1,1264 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teacher Audit — Best Take</title>
+<script>try{if(localStorage.getItem("ta-privacy-v1")==="1")document.documentElement.classList.add("privacy-on")}catch(e){}</script>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1c1c1a}
+header{background:#243b53;color:#fff;padding:10px 0}
+.header-inner{width:96%;max-width:1760px;margin:0 auto;padding:0 20px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header h1{font-size:19px;margin:0;line-height:1.25}
+header .appver{font-size:12px;font-weight:400;opacity:.75}
+main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
+section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px 18px;margin:14px 0}
+section p.mut,section details p{max-width:80ch}
+section p.sub-status,section p#subshint,section p#ytnotice{max-width:none}
+.sub-headbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px}
+.sub-headbar button,.sub-headbar a.btn{margin:0}
+a.btn{display:inline-flex;align-items:center;gap:5px;background:#243b53;color:#fff;border:0;border-radius:5px;padding:8px 14px;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.2}
+a.btn:hover{background:#1b2e42}
+a.btn.wallcta{background:#1d5b4c}
+a.btn.wallcta:hover{background:#16473b}
+.audit-layout{display:grid;grid-template-columns:var(--sidebar-w,260px) 10px minmax(0,1fr);gap:0 4px;align-items:start;margin-top:12px}
+.vsplitter{align-self:stretch;cursor:col-resize;position:relative;user-select:none;touch-action:none}
+.vsplitter::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:2px;border-radius:2px;background:transparent;transition:background .12s}
+.vsplitter:hover::after,.vsplitter.dragging::after{background:#243b53}
+#substbl th{position:relative;overflow:hidden;text-overflow:ellipsis}
+.col-resizer{position:absolute;top:0;right:0;bottom:0;width:7px;cursor:col-resize;user-select:none;touch-action:none}
+.col-resizer::after{content:"";position:absolute;top:5px;bottom:5px;right:2px;width:2px;border-radius:1px;background:transparent;transition:background .12s}
+.col-resizer:hover::after,.col-resizer.dragging::after{background:#243b53}
+.filter-panel{position:sticky;top:12px;background:#f8f8f5;border:1px solid #e2e2dc;border-radius:7px;padding:12px 13px}
+.filter-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.filter-panel-head h3{margin:0;font-size:12.5px;text-transform:uppercase;letter-spacing:.03em;color:#243b53}
+.audit-main{min-width:0}
+.chkgrid{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center}
+.chkgrid .chklbl{font-size:11.5px;color:#666}
+.chkgrid .chkval{justify-self:end}
+.subcell-dl{margin-top:3px;display:flex;align-items:center;gap:6px}
+.finrow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.finsub{margin-top:3px;font-size:11.5px}
+details.howitworks{margin:10px 0}
+details.howitworks summary{cursor:pointer;font-size:13px;color:#243b53;font-weight:600}
+details.howitworks p{max-width:none}
+.hwgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:2px 26px}
+.hwgrid p{margin:6px 0}
+h2{font-size:16px;margin:0 0 10px} h3{font-size:14px;margin:14px 0 6px}
+label{display:block;font-size:13px;margin:8px 0 3px}
+input[type=text],input[type=password],input[type=number],input[type=date],select{width:100%;max-width:520px;padding:7px 9px;border:1px solid #bbb;border-radius:5px;font-size:14px;box-sizing:border-box}
+#viewctl{display:flex;flex-direction:column;gap:8px;margin:0}
+.rdctl{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:end;margin:10px 0 4px}
+.rdctl label{margin:0;font-size:12px;color:#555}
+.rdctl select,.rdctl input{width:auto;max-width:230px;display:block;margin-top:3px}
+#viewctl label{margin:0;font-size:12px;color:#444;display:block}
+#viewctl select,#viewctl input{width:100%;max-width:none;display:block;margin-top:3px;padding:6px 8px;font-size:13px;background:#fff}
+#viewctl .filter-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#viewctl .filter-sort{display:flex;gap:6px;align-items:end}
+#viewctl .filter-sort label{flex:1;min-width:0}
+#viewctl .filter-sort button{margin:0;padding:6px 9px;font-size:12px;white-space:nowrap}
+#viewctl #freset{width:100%;margin:2px 0 0;padding:6px 10px;font-size:12.5px}
+#viewctl #fcount{display:block;font-size:12px;color:#555;margin-top:2px}
+@media (max-width:1200px){
+  .audit-layout{grid-template-columns:1fr}
+  .vsplitter{display:none}
+  .filter-panel{position:static;margin-bottom:12px}
+  #viewctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px 12px;align-items:end}
+  #viewctl .filter-pair{display:contents}
+  #viewctl #freset{width:auto}
+}
+tr.grouprow td{background:#eef1ea;font-weight:600;border-bottom:1px solid #cfd4c8}
+tr.attrow td{background:#fafaf7;color:#444}
+tr.attrow td.attname{padding-left:26px}
+tr.attnote td{background:#fafaf7;color:#666;font-size:12px;padding-left:26px}
+td .stuname{color:#243b53;font-weight:600;text-decoration:none}
+td .stuname:hover{text-decoration:underline}
+#selbar2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px}
+#selbar2 button{margin:0;padding:5px 10px;font-size:12.5px}
+button{background:#243b53;color:#fff;border:0;border-radius:5px;padding:8px 14px;font-size:14px;cursor:pointer;margin:4px 6px 4px 0}
+button.secondary{background:#e8e8e4;color:#1c1c1a;border:1px solid #bbb}
+button.danger{background:#8f2d2d}
+button:disabled{opacity:.45;cursor:default}
+table{border-collapse:collapse;width:100%;font-size:13px}
+#substbl{table-layout:fixed}
+#substbl td{overflow-wrap:anywhere}
+#substbl .warncell{white-space:normal}
+th,td{border-bottom:1px solid #e3e3de;padding:6px 7px;text-align:left;vertical-align:top}
+th{background:#f0f0ec}
+#badgepop{position:fixed;z-index:50;max-width:340px;background:#fff;border:1px solid #243b53;border-radius:8px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.25);font-size:13px}
+#advanceddrawer{margin:8px 0 4px;background:#fafaf7;border:1px solid #e3e3de;border-radius:6px;padding:7px 12px}#advanceddrawer>summary{cursor:pointer;font-weight:600;color:#243b53;font-size:13px}
+.badge[data-badge]{cursor:pointer;text-decoration:underline dotted}
+.badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:#e8e8e4}
+.ok{background:#dcefe0}.bad{background:#f6dcdc}.warn{background:#f7ecd2}
+.mut{color:#666;font-size:12px}.err{color:#8f2d2d;white-space:pre-wrap}
+pre.transcript{white-space:pre-wrap;background:#fafaf7;border:1px solid #e3e3de;padding:10px;max-height:380px;overflow:auto;font-size:12.5px}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}.col{flex:1;min-width:min(260px,100%)}
+input.fin{width:76px}
+td.fincell.diff{background:#f7ecd2}
+input.fin.diff{background:#f7ecd2}
+#zgrade.diff{background:#f7ecd2}
+td,pre,.mut{overflow-wrap:anywhere}
+th{white-space:nowrap;font-size:12px}
+#spinner{display:none;color:#243b53;font-weight:600}
+#activitylog{background:#14181d;color:#d7e0d7;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;height:360px;overflow-y:auto;padding:8px 10px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+#activitylog .k-download{color:#9ecbff}#activitylog .k-check{color:#ffd98a}#activitylog .k-video{color:#c3a6ff}#activitylog .k-auto{color:#8fd0a0}
+#privbtn{background:#e8e8e4;color:#1c1c1a;border:1px solid #bbb;margin:0;padding:6px 12px;font-size:13px}
+#privbtn[aria-pressed="true"]{background:#f7ecd2;border-color:#8f2d2d;color:#8f2d2d;font-weight:600}
+html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
+html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
+html.privacy-on input.priv{pointer-events:none}
+html.privacy-on input.priv::placeholder{color:transparent!important;opacity:0!important}
+</style></head><body>
+<header><div class="header-inner"><h1>Teacher Audit — Best Take <span class="appver">· @@APP_VERSION@@</span></h1>
+<button id="privbtn" aria-pressed="false">Hide names &amp; grades</button></div></header>
+<main>
+<p id="spinner">Working…</p>
+<div id="badgepop" hidden role="dialog" aria-live="polite"><strong id="badgepop-title"></strong><p id="badgepop-what"></p><p id="badgepop-fix"></p><button class="secondary" id="badgepop-close">Close</button></div>
+<script>
+const BADGE_KEYS={"FAILED":"package_failed","check failed":"check_failed","not checked":"package_not_checked","error":"youtube_error"};
+document.addEventListener("click",async e=>{
+  const b=e.target.closest?e.target.closest(".badge"):null;
+  if(b&&BADGE_KEYS[b.textContent.trim()]){
+    try{const r=await fetch("/api/badge-help?key="+encodeURIComponent(BADGE_KEYS[b.textContent.trim()]));const j=await r.json();
+      document.getElementById("badgepop-title").textContent=j.label;
+      document.getElementById("badgepop-what").textContent=j.explanation;
+      document.getElementById("badgepop-fix").textContent="What to do: "+j.remediation;
+      const p=document.getElementById("badgepop");p.hidden=false;p.style.left=Math.min(e.clientX,innerWidth-360)+"px";p.style.top=(e.clientY+12)+"px";
+    }catch(err){}}
+  if(e.target.id==="badgepop-close")document.getElementById("badgepop").hidden=true;
+});
+</script><p id="globalerr" class="err"></p>
+
+<section><h2>1. Setup</h2>
+<div class="row"><div class="col">
+<label>Canvas address</label><input type="text" id="canvas_base_url">
+<label>Canvas token <span class="mut" id="tokenstate"></span> (stored only in the local config file; leave blank to keep the saved token)</label>
+<input type="password" id="canvas_token" autocomplete="off">
+<label>Grading Worker address</label><input type="text" id="worker_base_url">
+<p><button id="savecfg">Save settings</button>
+<button class="secondary" id="testconn">Test Canvas connection</button>
+<span id="connresult"></span></p>
+<details id="coursedetails">
+<summary style="cursor:pointer"><span class="mut" id="courseline">All your active courses are listed here once a token is saved (click to expand). The ones where you are a teacher or a teaching assistant / grader are ticked automatically (sandbox courses included); tick or untick to change which courses are scanned.</span></summary>
+<div id="courselist" style="margin-top:8px"></div>
+<p><button class="secondary" id="coursesauto" style="display:none">Reset course ticks to automatic</button></p>
+</details>
+<p class="mut" id="cfgmeta"></p>
+</div><div class="col">
+<h3>Activity</h3>
+<div id="activitylog" aria-live="off"></div>
+<p class="mut">Background work is logged here; automatic passes start once a Canvas token is saved, then repeat every 10 minutes.</p>
+<details class="howitworks"><summary>How this works</summary>
+<p class="mut">Package downloads, integrity checks and YouTube video downloads run in the background, in parallel, and are logged here as they happen. The automatic work starts as soon as a Canvas token is saved, then repeats every 10 minutes. Closing this page does not stop the work; if the app itself is closed, anything left incomplete is picked up again by the next pass after it restarts.</p>
+</details>
+</div></div>
+</section>
+
+<section><h2>2. Submissions and audit</h2>
+<div class="sub-headbar">
+<a id="openwall" class="btn wallcta" href="/wall">Open video wall →</a>
+<button id="checkcanvas">Check Canvas</button>
+<button class="secondary" id="checkall">Run integrity checks</button>
+<button class="secondary" id="exportcoded">Export coded grading sections</button>
+<span id="exportresult"></span> <span id="dlresult"></span>
+</div>
+<p class="mut sub-status" id="autoline"></p>
+<details id="advanceddrawer"><summary>Advanced: Redownload submissions</summary>
+<p class="mut" style="margin:8px 0 4px">Fetch a filtered selection again — packages missing or damaged on this computer, or everything in the selection with Force. Previous attempts are fetched only when the scope includes them; the automatic passes still fetch current attempts only. The estimate covers package download and extraction only.</p>
+<div class="rdctl">
+<label>Course <select id="rdcourse"><option value="">All courses</option></select></label>
+<label>Homework <select id="rdhw"><option value="">All homework</option></select></label>
+<label>Student <input type="text" id="rdstudent" placeholder="name or ID contains…"></label>
+<label>Submitted from <input type="date" id="rdfrom"></label>
+<label>to <input type="date" id="rdto"></label>
+<label>Examined <select id="rdexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
+<label>Graded <select id="rdgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
+</div>
+<p style="margin:6px 0">Scope:
+<label style="display:inline"><input type="radio" name="rdscope" value="current" checked style="width:auto"> Current attempt only</label>
+<label style="display:inline"><input type="radio" name="rdscope" value="previous" style="width:auto"> Include previous attempts</label>
+<label style="display:inline"><input type="checkbox" id="rdforce" style="width:auto"> Force — re-fetch even when present and unchanged</label></p>
+<p><button id="rddo">Redownload selected</button> <span id="rdresult"></span></p>
+<p class="mut" id="rdestimate"></p>
+<details id="rddetails" style="display:none;margin:4px 0">
+<summary style="cursor:pointer" class="mut">Previous attempts not in package format — detail</summary>
+<p class="mut" id="rddetailsbody" style="margin:4px 0"></p>
+</details>
+<p id="rdprogress" style="margin:4px 0"></p>
+</details>
+<div class="audit-layout">
+<aside class="filter-panel" aria-label="Table filters and view">
+<div class="filter-panel-head"><h3>Filters &amp; view</h3></div>
+<div id="viewctl">
+<label>Course <select id="fcourse"><option value="">All courses</option></select></label>
+<label>Homework <select id="fhw"><option value="">All homework</option></select></label>
+<label>Student <input type="text" id="fstudent" placeholder="name or ID contains…"></label>
+<label>Submitted from <input type="date" id="ffrom"></label>
+<label>Submitted to <input type="date" id="fto"></label>
+<div class="filter-pair">
+<label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
+<label>Graded <select id="fgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
+</div>
+<div class="filter-sort">
+<label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
+<button class="secondary" id="fdir" title="reverse the sort direction">Ascending ↑</button>
+</div>
+<div class="filter-pair">
+<label>Group by <select id="fgroup"><option value="none">No grouping</option><option value="course">Course</option><option value="hw">Homework</option><option value="date">Date submitted</option><option value="examined">Examined</option><option value="graded">Graded</option></select></label>
+<label>Attempts <select id="fattempts"><option value="latest">Latest only</option><option value="previous">Include previous</option></select></label>
+</div>
+<button class="secondary" id="freset">Reset view</button>
+<span class="mut" id="fcount"></span>
+</div>
+</aside>
+<div class="vsplitter" id="dashsplit" role="separator" aria-orientation="vertical" title="Drag to resize filter sidebar · double-click to reset"></div>
+<div class="audit-main">
+<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut">Tick students to open on the wall, or click a name to zoom directly.</span></div>
+<p class="mut" id="subshint"></p>
+<p class="mut" id="ytnotice" style="display:none"></p>
+<table id="substbl"><colgroup><col style="width:32px"><col><col style="width:175px"><col style="width:205px"><col style="width:210px"><col style="width:165px"><col style="width:76px"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th>Student</th><th>Submission</th><th>Checks</th><th>Warnings</th><th title="auto-saves · amber = differs from signed grade">Grade</th><th>Examined</th></tr></thead><tbody id="subs"></tbody></table>
+<details class="howitworks"><summary>How this works</summary>
+<div class="hwgrid">
+<p class="mut"><strong>Grade</strong>: one composite score out of 10 — completeness (0–5) plus accuracy (0–5); the split is in the student's submission HTML and critique, not shown here. Submissions are not re-graded: to decide a case yourself, watch it on the video wall and enter your grade there or in the Grade column; an entered grade overrides the student's.</p>
+<p class="mut"><strong>YouTube match</strong>: the acoustic cross-check, run as part of Run integrity checks once the video is downloaded: Chromaprint fingerprint similarity between the video's audio and the submitted recording (survives YouTube transcoding; duration is not used). Display only — nothing is flagged by it and no grade is held back by it. A dash means no comparison could be made; the notice above the table summarises those cases. A package in the older audio form is measured from its WAV in the same way.</p>
+<p class="mut"><strong>Warnings</strong>: what on a row needs your attention — a prompt-injection flag on the transcript, with the time of the first flagged passage; a failed check's error; or a package mismatch, where the submission was graded under a different prompt package than the one section 3 sets for the assignment. An empty cell means none of these applies.</p>
+<p class="mut"><strong>Re-checks</strong>: automatic passes skip an unchanged package, and re-run only the acoustic part when a video arrives or changes. Run integrity checks re-checks every downloaded package in full.</p>
+<p class="mut"><strong>Examined</strong>: ticked once you hover or open the student's video on the wall; you can also tick or untick it here. With the default sort, students not yet examined are listed first — they are the queue.</p>
+<p class="mut"><strong>The view</strong>: select, sort, filter and group with the sidebar beside the table; the same view applies on the video wall and is kept in this browser. “Graded” means a signed grade is present, or a final grade you entered. Attempts set to “Include previous” adds a row for each earlier attempt already downloaded; use the Advanced Redownload tool above to fetch the rest.</p>
+<p class="mut"><strong>Final grade</strong>: pre-filled from the student's grade when integrity is clean; it saves by itself when you change it and leave the field. A cell shaded amber differs from the signed grade, which is shown underneath it. A flagged submission stays blank until you enter a final grade. Where an assignment's expected package is set (section 3) and a submission was graded under a different package, the cell shows no grade field: the mismatch stands in the Warnings column instead.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+
+<section><h2>3. Grades back to Canvas</h2>
+<p>One CSV per assignment, Canvas Gradebook import format; in Canvas: Grades → Import → Upload Data → Save Changes.</p>
+<details class="howitworks"><summary>How this works</summary>
+<p>One CSV per assignment, in Canvas Gradebook import format (Student, ID, SIS User ID, SIS Login ID, Section, then the assignment column with its Canvas ID, and a Points Possible row). The preview table is grouped by course and, when a course has more than one section, by section. The button beside each course heading downloads all of that course's CSVs at once — as separate files inside one ZIP, since a browser cannot save several files from one click; unzip it and import each file in turn. In Canvas: Grades → Import → choose the file → Upload Data → review → Save Changes. The CSV import sets scores only — it cannot post comments or change posting policy. Beside each assignment, Expected package names the prompt package its submissions must have been graded under: it opens on the latest version of the package most of the assignment's submissions used, and grading accepts any version of that package — only a different package is a mismatch. A submission graded under a different package takes no final grade and exports no score; the mismatch is flagged in section 2, on the wall and in the preview warnings below.</p>
+</details>
+<div id="gbtargets"><p class="mut">The assignment list appears here once a Canvas token is saved.</p></div>
+<div id="gb"></div>
+</section>
+
+<section><h2>4. Tools</h2>
+<h3>Test examples</h3>
+<p class="mut">Eight fictional students with generated videos, grades and transcripts, to try the wall and zoom view. <span id="demostate"></span></p>
+<p><button class="secondary" id="gendemos">Generate test examples</button>
+<button class="secondary" id="rmdemos">Remove test examples</button>
+<span id="demoresult"></span></p>
+<h3>Cleanup</h3>
+<p class="mut">Delete local working material, grouped by course and assignment, with sizes shown before anything is deleted.</p>
+<p><a href="/cleanup" style="color:#243b53;font-weight:600">Open the Cleanup page →</a></p>
+<h3>HW prompt packages</h3>
+<p class="mut">Prompt packages live on the grading Worker; the Packages page lists every version and shows its full text (read-only — the lifecycle is managed with pkg_admin.mjs).</p>
+<p><a href="/packages" style="color:#243b53;font-weight:600">Open the Packages page →</a></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let STATUS=null, SUBS=[];
+// ---- Privacy toggle (v45): hides student names, IDs and
+// grades behind grey bars while the screen is shared. The
+// root element's privacy-on class does the hiding in CSS,
+// so the toggle acts on everything already rendered and
+// on every later render; the choice is stored in this
+// browser and shared with the video wall.
+const PRIVKEY="ta-privacy-v1";
+let PRIV=false;
+try{ PRIV=localStorage.getItem(PRIVKEY)==="1"; }catch(e){}
+function applyPrivacy(){
+  document.documentElement.classList.toggle("privacy-on",PRIV);
+  const b=$("privbtn");
+  if(b){ b.setAttribute("aria-pressed",PRIV?"true":"false");
+    b.textContent=PRIV? "Privacy on — names & grades hidden · Show them"
+                      : "Hide names & grades"; }
+  document.querySelectorAll("input.fin").forEach(i=>{ i.disabled=PRIV; });
+  if(typeof renderActivity==="function") renderActivity();
+}
+window.addEventListener("storage",e=>{
+  if(e.key===PRIVKEY){ PRIV=e.newValue==="1"; applyPrivacy(); } });
+async function api(path, body){
+  $("spinner").style.display="block"; $("globalerr").textContent="";
+  try{
+    const r=await fetch(path,{method:body?"POST":"GET",
+      headers:{"content-type":"application/json"},
+      body:body?JSON.stringify(body):undefined});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    return j;
+  }catch(e){ placeErr(String(e.message||e)); throw e; }
+  finally{ $("spinner").style.display="none"; }
+}
+
+// Errors belong beside the control that was used, in the part of
+// the window on screen — not on a single line at the top of a long
+// page (teacher's rule, 2026-11-09). The page's one error element
+// moves: an api() call made within half a minute of a click or
+// change puts its error directly after that control's row; any
+// other error (page load, background refresh) goes back to the
+// element's home at the top and does not scroll the page.
+let errHome=null, lastAct=null, lastActAt=0;
+function noteAct(t){ const el=t&&t.closest?t.closest("button,a,input,select,textarea,label"):null;
+  if(el){ lastAct=el; lastActAt=Date.now(); } }
+document.addEventListener("click",e=>noteAct(e.target),true);
+document.addEventListener("change",e=>noteAct(e.target),true);
+function placeErr(msg){
+  const el=$("globalerr"); if(!errHome) errHome=el.parentNode;
+  // v66: error strings can embed a student label (a check
+  // error, a per-student download failure); render through
+  // the Activity log's name wrapper so the privacy toggle
+  // covers names here too.
+  el.textContent="";
+  if(typeof activityMsgNode==="function") el.appendChild(activityMsgNode(msg));
+  else el.textContent=msg;
+  const host=(lastAct&&document.contains(lastAct)
+    && Date.now()-lastActAt<30000)?lastAct:null;
+  if(host){ const anchor=host.closest(".row, tr, li, p")||host;
+    if(anchor.parentNode) anchor.after(el);
+    if(el.scrollIntoView) el.scrollIntoView({block:"nearest"});
+  } else if(el.parentNode!==errHome){ errHome.append(el); }
+}
+function badge(ok,yes,no){return '<span class="badge '+(ok?"ok":"bad")+'">'+(ok?yes:no)+"</span>";}
+const SNAP="ta20:";
+function snapSave(k,v){ try{ sessionStorage.setItem(SNAP+k,JSON.stringify(v)); }catch(e){} }
+function snapLoad(k){ try{ const s=sessionStorage.getItem(SNAP+k); return s?JSON.parse(s):null; }catch(e){ return null; } }
+function renderStatusMeta(){
+  renderDemoState();
+  $("canvas_base_url").value=STATUS.canvas_base_url;
+  $("worker_base_url").value=STATUS.worker_base_url;
+  $("tokenstate").textContent=STATUS.token_set?"— a token is saved":"— no token saved yet";
+  $("autoline").textContent="Check Canvas runs automatically (at startup, as soon as a token is saved, then every 10 min): all your published teaching courses are checked, new or changed submissions are downloaded, then integrity checks and YouTube videos run in parallel. Last: "+
+    (STATUS.auto_last? new Date(STATUS.auto_last).toLocaleTimeString():"—")+" — "+STATUS.auto;
+  $("cfgmeta").textContent="App "+(STATUS.app_version||"")+" · Config: "+STATUS.config_file+" · Data: "+STATUS.data_dir+
+    " · Downloaded submissions: "+STATUS.downloaded_count+
+    " · YouTube acoustic check: "+(STATUS.ffmpeg_available?"ffmpeg found (Chromaprint fingerprint)":"ffmpeg not found - the acoustic cross-check cannot run")+
+    " · "+(STATUS.ytdlp||"");
+}
+async function loadStatus(){
+  STATUS=await api("/api/status");
+  snapSave("status",STATUS);
+  renderStatusMeta();
+  if(STATUS.token_set){
+    try{ const me=await api("/api/test-connection");
+      $("connresult").textContent="Connected as "+me.name+" (Canvas id "+me.id+").";
+    }catch(e){ $("connresult").textContent="Token saved — the connection test failed (the error is shown beside the button)."; }
+    await loadCourseOptions();
+    await loadTargets();
+  }
+}
+function renderCourses(cs){
+    const box=$("courselist");
+    box.innerHTML=cs.map(c=>{
+      const tags=[];
+      if(c.role==="teacher") tags.push("teacher");
+      else if(c.role==="ta") tags.push("teaching assistant");
+      else if(c.role) tags.push(c.role);
+      if(c.workflow_state==="unpublished") tags.push("unpublished");
+      if(c.sandbox) tags.push("sandbox");
+      const why = c.auto ? (c.checked ? "automatic" : "automatic · unticked by you — not scanned") : (c.checked ? "ticked by you" : "not scanned");
+      return '<label style="display:block;margin:3px 0;font-size:14px"><input type="checkbox" style="width:auto" data-course="'+c.id+'"'+(c.checked?" checked":"")+' onchange="saveCourseTicks()"> '+
+        esc(c.name)+' <span class="mut">('+c.id+") · "+tags.join(" · ")+(tags.length?" · ":"")+why+'</span> <span class="badge warn" data-cbadge="'+c.id+'" style="display:none"></span></label>';
+    }).join("");
+    $("coursesauto").style.display = (STATUS && STATUS.courses_auto===false) ? "" : "none";
+    const n=cs.filter(c=>c.checked).length;
+    $("courseline").textContent="Scanning "+n+" of "+cs.length+" active course(s). Teacher / teaching assistant courses are ticked automatically (sandbox courses included, even unpublished); a course with no tick is listed so you can see it exists — it is simply not scanned. Untick a course to stop scanning it, or tick one to add it.";
+}
+async function loadCourseOptions(){
+  try{
+    const cs=await api("/api/courses");
+    snapSave("courses",cs);
+    renderCourses(cs);
+  }catch(e){ /* list stays as it was until a token works */ }
+}
+window.saveCourseTicks=async ()=>{
+  const boxes=[...document.querySelectorAll("[data-course]")];
+  const ids=boxes.filter(x=>x.checked).map(x=>parseInt(x.dataset.course));
+  // The summary count follows the ticks at once, from the boxes
+  // as they stand (the teacher's report, 2026-11-09: the count
+  // used to stay stale until an unrelated reload re-rendered
+  // the list).
+  $("courseline").textContent=$("courseline").textContent.replace(
+    /^Scanning \d+ of \d+/,
+    "Scanning "+ids.length+" of "+boxes.length);
+  await api("/api/settings",{course_ids:ids});
+  if(STATUS) STATUS.courses_auto=false;
+  $("coursesauto").style.display="";
+  await loadCourseOptions();
+  await loadTargets();
+};
+$("coursesauto").onclick=async ()=>{
+  await api("/api/settings",{courses_auto:true});
+  if(STATUS) STATUS.courses_auto=true;
+  await loadCourseOptions(); await loadTargets(); await refreshSubs();
+};
+async function updateCourseBadges(){
+  try{
+    const ts=await api("/api/targets");
+    const pend={};
+    ts.forEach(t=>{ pend[t.course_id]=(pend[t.course_id]||0)+(t.pending||0); });
+    document.querySelectorAll("[data-cbadge]").forEach(b=>{
+      const n=pend[b.dataset.cbadge]||0;
+      b.style.display=n? "":"none";
+      b.textContent=n? (n+" new submission"+(n>1?"s":"")+" to download") : "";
+    });
+  }catch(e){ /* badges refresh on the next pass */ }
+}
+function renderTargets(ts){
+    window.GBTARGETS=ts;
+    let lastCourse=null, out="";
+    ts.forEach((t,i)=>{
+      if(t.course_name!==lastCourse){ lastCourse=t.course_name;
+        out+="<h3>"+esc(t.course_name)+
+        ' <button class="secondary" onclick="gbDownloadCourse('+t.course_id+')">Download all CSVs for this course (separate files, one ZIP)</button></h3>'; }
+      out+="<p>"+esc(t.assignment_name)+" <span class='mut'>"+t.submissions+" submission(s)"+(t.pending? " · "+t.pending+" new to download":"")+"</span> "+
+      '<button class="secondary" onclick="gbPreview('+i+')">Preview gradebook rows</button> '+
+      '<button class="secondary" onclick="gbDownload('+i+')">Download Gradebook CSV</button>'+
+      '<br><label class="mut">Expected package <select class="expkg" data-i="'+i+'">'+expkgOptions(t)+'</select></label></p>';
+    });
+    $("gbtargets").innerHTML = ts.length ? out : '<p class="mut">No assignments holding submissions for this system in the scanned courses yet.</p>';
+    document.querySelectorAll(".expkg").forEach(sel=>{
+      sel.onchange=async ()=>{
+        const t=window.GBTARGETS[Number(sel.dataset.i)];
+        try{
+          const r=await api("/api/expected-package",{course_id:t.course_id,assignment_id:t.assignment_id,pkg:sel.value});
+          t.stored_pkg=r.stored_pkg; t.expected_pkg=r.expected_pkg;
+          t.expected_source=r.expected_source;
+          sel.innerHTML=expkgOptions(t);
+          await refreshSubs();
+        }catch(e){ loadTargets(); }
+      };
+    });
+}
+function expkgOptions(t){
+  // The selector lists the Worker's packages only (v53):
+  // no Auto entry and no Not set entry. The selection shown
+  // is the teacher's stored choice, or — with none stored —
+  // the default in force: the latest version of the package
+  // most of the assignment's submissions used. Grading
+  // accepts every version of the selected package's name.
+  const cur=t.stored_pkg||t.expected_pkg||"";
+  const opts=(window.PKGOPTS||[]).slice();
+  if(cur && !opts.includes(cur)) opts.push(cur);
+  if(!opts.length) return '<option value="">—</option>';
+  return opts.map(p=>'<option value="'+esc(p)+'"'+(p===cur?" selected":"")+">"+esc(p)+"</option>").join("");
+}
+async function loadTargets(){
+  try{
+    if(!window.PKGOPTS){
+      try{ const ps=await api("/api/hw-packages");
+        window.PKGOPTS=ps.map(p=>p.pkg); }
+      catch(e){ window.PKGOPTS=[]; }
+    }
+    const ts=await api("/api/targets");
+    snapSave("targets",ts);
+    renderTargets(ts);
+    await updateCourseBadges();
+  }catch(e){ /* the section stays as it was */ }
+}
+window.gbPreview=async i=>{
+  const t=window.GBTARGETS[i];
+  const b=await api("/api/gradebook/preview?course_id="+t.course_id+"&assignment_id="+t.assignment_id);
+  const secs=[...new Set(b.rows.map(r=>r.Section||""))];
+  let body="", lastSec=null;
+  b.rows.forEach(r=>{
+    if(secs.length>1 && r.Section!==lastSec){ lastSec=r.Section;
+      body+="<tr><td colspan='5' style='background:#f0f0ec'><strong>Section "+esc(lastSec||"—")+"</strong></td></tr>"; }
+    body+="<tr><td><span class=\"priv\">"+esc(r.Student)+"</span></td><td><span class=\"priv\">"+esc(r.ID)+"</span></td><td>"+esc(r.Section)+"</td>"+
+      (r.grade_differs? "<td class=\"diff\" style=\"background:#f7ecd2\"><span class=\"priv\">"+esc(r.score)+"</span></td><td>"+esc(r.source)+" <span class=\"priv\">(signed grade "+esc(r.student_score)+")</span></td>"
+                      : "<td><span class=\"priv\">"+esc(r.score)+"</span></td><td>"+esc(r.source)+(r.pkg_mismatch? " (package mismatch)":"")+"</td>")+"</tr>";
+  });
+  $("gb").innerHTML="<p class='mut'>Course: "+esc(t.course_name)+" · Assignment column: "+esc(b.header[5])+" · Points Possible: "+esc(b.points_possible)+"</p>"+
+   "<table><thead><tr><th>Student</th><th>ID</th><th>Section</th><th>Score</th><th>Source</th></tr></thead><tbody>"+
+   body+
+   "</tbody></table>"+(b.warnings.length?"<p class='err'><span class='priv'>"+b.warnings.map(esc).join("<br>")+"</span></p>":"");
+};
+window.gbDownload=i=>{
+  const t=window.GBTARGETS[i];
+  window.location="/api/gradebook.csv?course_id="+t.course_id+"&assignment_id="+t.assignment_id;
+};
+window.gbDownloadCourse=cid=>{
+  window.location="/api/gradebook-course.zip?course_id="+cid;
+};
+$("savecfg").onclick=async ()=>{
+  await api("/api/settings",{canvas_base_url:$("canvas_base_url").value,
+    canvas_token:$("canvas_token").value, worker_base_url:$("worker_base_url").value,
+    worker_base_url:$("worker_base_url").value});
+  $("canvas_token").value="";
+  await loadStatus(); $("connresult").textContent="Saved.";
+  await refreshSubs();
+};
+$("testconn").onclick=async ()=>{
+  const me=await api("/api/test-connection");
+  $("connresult").textContent="Connected as "+me.name+" (Canvas id "+me.id+").";
+  await loadTargets(); await refreshSubs();
+};
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function fmtT(s){ if(s==null||isNaN(s)) return ""; s=Math.round(s); return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+// ---- Shared submission view (v29): select / sort / filter /
+// group by course, student, date, homework, examined and graded.
+// The same stored view drives the video wall; "graded" means a
+// grade is present (the signed grade, or a teacher final grade).
+const VIEWKEY="ta-view-v1";
+const VIEWDEF={course:"",hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
+let VIEW={...VIEWDEF};
+try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
+let VIEWLIST=[];
+function saveView(){ try{ localStorage.setItem(VIEWKEY,JSON.stringify(VIEW)); }catch(e){} }
+// ---- Table → wall selection + attempts mode (v33) ----
+// Ticked unit keys are kept in this browser; "View selected on
+// wall" activates the hand-off and /wall then shows exactly the
+// ticked units until its Clear selection control is used.
+const SELKEY="ta-wall-selection-v1";
+let SEL=new Set(), SELACTIVE=false;
+try{ const v=JSON.parse(localStorage.getItem(SELKEY)||"null");
+  if(v&&Array.isArray(v.keys)){ SEL=new Set(v.keys); SELACTIVE=!!v.active; } }catch(e){}
+function saveSel(){ try{ localStorage.setItem(SELKEY,JSON.stringify({keys:[...SEL],active:SELACTIVE})); }catch(e){} }
+let ATTMODE="latest";
+try{ ATTMODE=localStorage.getItem("ta-table-attempts-v1")||"latest"; }catch(e){}
+if(ATTMODE!=="previous") ATTMODE="latest";
+function renderSelBar(){
+  const n=SEL.size;
+  $("selcount").textContent= n? n+" student(s) ticked" : "No students ticked";
+  $("selview").disabled=!n; $("selclear").disabled=!n;
+}
+window.toggleSel=(key,on)=>{ if(on) SEL.add(key); else SEL.delete(key); saveSel(); renderSelBar(); syncSelAll(); };
+// Select all that appear (v34): the header tick covers exactly
+// the rows the current view shows (VIEWLIST, after filters and
+// grouping). Ticking when some shown rows are unticked ticks
+// them all; ticking when every shown row is ticked unticks the
+// shown ones. Ticks on rows outside the current view are kept.
+function syncSelAll(){
+  const el=$("selall"); if(!el) return;
+  const shown=VIEWLIST.map(s=>s.id);
+  const n=shown.filter(id=>SEL.has(id)).length;
+  el.checked= shown.length>0 && n===shown.length;
+  el.indeterminate= n>0 && n<shown.length;
+}
+window.toggleSelAll=(on)=>{
+  VIEWLIST.forEach(s=>{ if(on) SEL.add(s.id); else SEL.delete(s.id); });
+  saveSel(); renderSubs();
+};
+function isGradedS(s){ return s.student_score!=null || s.final_score!=null; }
+function effGradeS(s){ return s.final_score ?? s.student_score; }
+function nameOfS(s){ return s.user_name || ("Student "+s.user_id); }
+function cmpRank(a,b){ return a<b?-1:a>b?1:0; }
+function dayLabelS(ts){ if(!ts) return "No date"; const d=new Date(ts);
+  return isNaN(d)? "No date" : d.toLocaleDateString(undefined,{weekday:"short",year:"numeric",month:"short",day:"numeric"}); }
+function groupLabelS(s){
+  switch(VIEW.group){
+    case "course": return s.course_name || "No course";
+    case "hw": return s.assignment_name || "No homework";
+    case "date": return dayLabelS(s.submitted_at);
+    case "examined": return s.examined? "Examined":"Not examined";
+    case "graded": return isGradedS(s)? "Graded":"Not graded";
+  } return "";
+}
+function groupRankS(s){
+  switch(VIEW.group){
+    case "examined": return s.examined?1:0;
+    case "graded": return isGradedS(s)?1:0;
+    case "date": { const t=Date.parse(s.submitted_at||"");
+      return isNaN(t)? Number.POSITIVE_INFINITY : -Math.floor(t/86400000); }
+    case "course": return (s.course_name||"￿").toLowerCase();
+    case "hw": return (s.assignment_name||"￿").toLowerCase();
+  } return 0;
+}
+function sortValS(s){
+  switch(VIEW.sort){
+    case "student": return nameOfS(s).toLowerCase();
+    case "course": return (s.course_name||"").toLowerCase();
+    case "hw": return (s.assignment_name||"").toLowerCase();
+    case "examined": return s.examined?1:0;
+    case "date": { const t=Date.parse(s.submitted_at||""); return isNaN(t)? null:t; }
+    case "grade": return effGradeS(s);
+  } return 0;
+}
+function cmpSortS(a,b){
+  const va=sortValS(a), vb=sortValS(b);
+  if(va==null && vb==null) return 0;
+  if(va==null) return 1; if(vb==null) return -1;
+  return cmpRank(va,vb)*VIEW.dir;
+}
+function matchesS(s){
+  if(VIEW.course && (s.course_name||"")!==VIEW.course) return false;
+  if(VIEW.hw && (s.assignment_name||"")!==VIEW.hw) return false;
+  if(VIEW.student){ const q=VIEW.student.toLowerCase();
+    if(!nameOfS(s).toLowerCase().includes(q)
+       && !String(s.user_id).toLowerCase().includes(q)) return false; }
+  if(VIEW.from || VIEW.to){ const t=Date.parse(s.submitted_at||"");
+    if(isNaN(t)) return false;
+    if(VIEW.from && t<new Date(VIEW.from+"T00:00:00").getTime()) return false;
+    if(VIEW.to && t>new Date(VIEW.to+"T23:59:59.999").getTime()) return false; }
+  if(VIEW.exam==="examined" && !s.examined) return false;
+  if(VIEW.exam==="unexamined" && s.examined) return false;
+  if(VIEW.graded==="graded" && !isGradedS(s)) return false;
+  if(VIEW.graded==="ungraded" && isGradedS(s)) return false;
+  return true;
+}
+function arrangeS(list){
+  const out=list.filter(matchesS);
+  out.sort((a,b)=>{
+    if(VIEW.group!=="none"){ const c=cmpRank(groupRankS(a),groupRankS(b)); if(c) return c; }
+    const c=cmpSortS(a,b); if(c) return c;
+    return cmpRank(nameOfS(a).toLowerCase(), nameOfS(b).toLowerCase());
+  });
+  return out;
+}
+function fmtDateS(ts){ if(!ts) return "—"; const d=new Date(ts);
+  return isNaN(d)? "—" : d.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})+
+    " "+d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}); }
+function setOptsS(id, vals, allLabel, cur){
+  const el=$(id); if(!el) return cur;
+  const all=(cur && !vals.includes(cur))? [...vals,cur] : vals;
+  el.innerHTML='<option value="">'+allLabel+"</option>"+
+    all.map(x=>'<option value="'+esc(x)+'"'+(x===cur?" selected":"")+">"+esc(x)+"</option>").join("");
+  return cur;
+}
+function syncViewOptionsS(){
+  const courses=[...new Set(SUBS.map(s=>s.course_name).filter(Boolean))].sort();
+  VIEW.course=setOptsS("fcourse",courses,"All courses",VIEW.course);
+  const hws=[...new Set(SUBS.filter(s=>!VIEW.course || s.course_name===VIEW.course)
+    .map(s=>s.assignment_name).filter(Boolean))].sort();
+  VIEW.hw=setOptsS("fhw",hws,"All homework",VIEW.hw);
+}
+function paintViewControlsS(){
+  const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
+  set("fcourse",VIEW.course); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
+  set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
+  set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
+  const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
+  const fa=$("fattempts"); if(fa) fa.value=ATTMODE;
+}
+function bindViewS(){
+  $("fcourse").onchange=e=>{ VIEW.course=e.target.value; saveView(); renderSubs(); };
+  $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
+  $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
+  $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
+  $("fto").onchange=e=>{ VIEW.to=e.target.value; saveView(); renderSubs(); };
+  $("fexam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); renderSubs(); };
+  $("fgraded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); renderSubs(); };
+  $("fsort").onchange=e=>{ VIEW.sort=e.target.value;
+    VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade")? -1:1; saveView(); renderSubs(); };
+  $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); renderSubs(); };
+  $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); renderSubs(); };
+  $("freset").onclick=()=>{ VIEW={...VIEWDEF}; saveView(); renderSubs(); };
+  $("fattempts").onchange=e=>{ ATTMODE=e.target.value==="previous"? "previous":"latest";
+    try{ localStorage.setItem("ta-table-attempts-v1",ATTMODE); }catch(err){}
+    refreshSubs(); };
+  $("selview").onclick=()=>{ if(!SEL.size) return; SELACTIVE=true; saveSel();
+    window.location="/wall?sel=1"; };
+  $("selclear").onclick=()=>{ SEL=new Set(); SELACTIVE=false; saveSel(); renderSubs(); };
+  $("selall").onchange=e=>toggleSelAll(e.target.checked);
+}
+// The four check cells of a submissions-table row (v63; the
+// construction is shared by the canonical row and the
+// previous-attempt rows, as the single combined cell was
+// from v35): Package integrity, Grade signature, YouTube
+// match and Warnings, one short token each. Returns an
+// array of four cell HTML strings. The mismatch text, when
+// given, stands in the Warnings cell.
+// The YouTube match cell is display only (v70): the
+// measured similarity number, or a dash when no comparison
+// was made. The stored machine-readable reason behind a
+// dash (v64: "not-fingerprint-format" — the package's media
+// entry is neither the fingerprint file nor a WAV;
+// "submitted-fingerprint-missing"; "video-fingerprint-
+// failed") is aggregated by the notice above the table, and
+// the stored diagnostic behind the reason (when the
+// cross-check recorded one) rides on the dash as a tooltip
+// (v67).
+function integCells(c, downloaded, mismatch){
+  c=c||{};
+  const pkg = !downloaded ? '<span class="badge">—</span>' :
+    (c.error ? '<span class="badge bad">check failed</span>' :
+     c.internally_consistent===undefined ? '<span class="badge warn">not checked</span>' :
+     badge(c.internally_consistent,"OK","FAILED"));
+  const sig = !downloaded || c.grade_receipt_ok===undefined ? '<span class="mut">—</span>' :
+    badge(c.grade_receipt_ok===true,"OK","FAILED");
+  const flags=[c.injection_suspected? "injection"+((c.injection_flags&&c.injection_flags.length)? " @ "+fmtT(c.injection_flags[0].at_s):"") : "", c.error?esc(c.error):""].filter(Boolean).join(", ");
+  const ytSim = c.youtube && c.youtube.similarity!=null ? Number(c.youtube.similarity).toFixed(4) : null;
+  const ytReason = c.youtube ? (c.youtube.reason||"") : "";
+  // The stored fingerprint diagnostic rides on the token as
+  // a tooltip (v67): the cross-check records WHY a fingerprint
+  // could not be computed (submitted_fingerprint_error /
+  // video_fingerprint_error — "ffmpeg-error:183" and its
+  // kin), and before v67 the cell showed only the short
+  // token, so a "no fingerprint" row beside OK integrity
+  // gave the teacher no way to see that the submitted WAV's
+  // header, not the package, was at fault.
+  const ytDiag = c.youtube ? (c.youtube.submitted_fingerprint_error||c.youtube.video_fingerprint_error||"") : "";
+  const ytTitle = ytDiag ? ' title="'+esc(ytDiag)+'"' : "";
+  // Display only (v70): the cell shows the measured similarity
+  // number, or a dash when no comparison was made. Nothing is
+  // flagged by it. The stored reason and fingerprint diagnostic
+  // ride on the dash as a tooltip, and the notice above the
+  // table summarises the not-measured states.
+  const yt = !downloaded || !c.youtube ? '<span class="mut">—</span>' :
+    c.youtube.error ? '<span class="badge bad">error</span>' :
+    ytSim!=null ? '<span class="badge">'+esc(ytSim)+"</span>" :
+    '<span class="mut"'+ytTitle+'>—</span>';
+  const flg = flags ? '<span class="badge warn">'+esc(flags)+"</span>" : "";
+  const mis = mismatch ? '<span class="err">'+mismatch+"</span>" : "";
+  return [pkg, sig, yt, (flg&&mis ? flg+"<br>"+mis : flg+mis)];
+}
+// The YouTube-match state of a stored check when no
+// comparison was made (v64): the stored reason token, or
+// "not-measured" for a degraded result stored before v64
+// (which carries no reason). Null when the row is not in
+// that state — not downloaded, no YouTube entry, an error,
+// a measured similarity, or no video yet. The notice
+// above the table aggregates these states over the shown
+// rows and states them once, not once per row.
+function ytNotMeasured(c, downloaded){
+  c=c||{};
+  if(!(downloaded && c.youtube && !c.youtube.error
+    && c.youtube.similarity==null
+    && c.youtube.available)) return null;
+  return c.youtube.reason || "not-measured";
+}
+// Final-grade auto-save and difference shading (v35). The
+// field's rendered value is kept in dataset.init: leaving a
+// changed field saves it as the teacher's grade, in place —
+// no Save button, no table refresh. An untouched field writes
+// nothing, so a pre-filled clean grade is never re-labelled
+// as a teacher entry. The cell is shaded while the value in
+// the field differs from the signed grade.
+function paintFin(inp){
+  const signed=inp.dataset.signed;
+  const v=inp.value.trim();
+  const n=Number(v);
+  const d=signed!==""&&signed!=null&&v!==""&&Number.isInteger(n)
+    &&n!==Number(signed);
+  const td=inp.closest("td");
+  if(td) td.classList.toggle("diff",d);
+  inp.classList.toggle("diff",d);
+  const sg=document.getElementById("fs_"+inp.dataset.uid);
+  if(sg) sg.style.display=d?"":"none";
+  return d;
+}
+async function autoSaveFinal(inp){
+  const uid=inp.dataset.uid;
+  const msg=document.getElementById("fm_"+uid);
+  const v=inp.value.trim();
+  paintFin(inp);
+  if(v===inp.dataset.init){ if(msg) msg.textContent=""; return; }
+  if(v===""){ if(msg) msg.textContent="a grade is required (0–10)";
+    return; }
+  const score=Number(v);
+  if(!Number.isInteger(score)||score<0||score>10){
+    if(msg) msg.textContent="whole number 0–10"; return; }
+  try{
+    const r=await fetch("/api/final-grade",{method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({user_id:uid,score:score})});
+    const j=await r.json(); if(!r.ok) throw new Error(j.error||"save failed");
+    inp.dataset.init=String(score);
+    const row=SUBS.find(x=>x.id===uid);
+    if(row) row.final_score=score;
+    if(msg) msg.textContent="saved ✓";
+    paintFin(inp);
+  }catch(err){ if(msg) msg.textContent=String(err.message||err); }
+}
+function bindFin(inp){
+  inp.addEventListener("input",()=>paintFin(inp));
+  inp.addEventListener("change",()=>autoSaveFinal(inp));
+  inp.addEventListener("keydown",e=>{
+    if(e.key==="Enter"){ e.preventDefault(); inp.blur(); } });
+  paintFin(inp);
+}
+function renderChecksCell(ic){
+  return '<div class="chkgrid">'+
+    '<span class="chklbl">Package</span><span class="chkval">'+ic[0]+'</span>'+
+    '<span class="chklbl">Signature</span><span class="chkval">'+ic[1]+'</span>'+
+    '<span class="chklbl">YouTube</span><span class="chkval">'+ic[2]+'</span>'+
+    '</div>';
+}
+function renderSubs(){
+  syncViewOptionsS(); paintViewControlsS();
+  VIEWLIST=arrangeS(SUBS);
+  const gcounts={};
+  if(VIEW.group!=="none") VIEWLIST.forEach(s=>{ const g=groupLabelS(s); gcounts[g]=(gcounts[g]||0)+1; });
+  let lastGroup=null;
+  $("subs").innerHTML=VIEWLIST.map(s=>{
+    const c=s.check||{};
+    const fin = s.final_score ?? s.suggested_score;
+    const ctx = (s.course_name||s.assignment_name) ? '<br><span class="mut">'+esc(s.course_name||"")+(s.assignment_name? " · "+esc(s.assignment_name):"")+"</span>" : "";
+    const pkgline = s.pkg ? '<br><span class="mut">package '+esc(s.pkg)+"</span>" : "";
+    let ghead="";
+    if(VIEW.group!=="none"){ const g=groupLabelS(s);
+      if(g!==lastGroup){ lastGroup=g;
+        ghead='<tr class="grouprow"><td colspan="7">'+esc(g)+' <span class="mut">· '+gcounts[g]+" shown</span></td></tr>"; } }
+    const ic = integCells(c,s.downloaded, s.pkg_mismatch? 'Package mismatch — submitted under '+esc(s.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"") : "");
+    const signedTxt = s.student_score==null ? "Signed: —" : "Signed: "+s.student_score+" / 10";
+    const fincell = s.pkg_mismatch
+      ? '<td class="fincell"><span class="mut">no grade entry — package mismatch</span><div class="mut finsub priv">'+signedTxt+'</div></td>'
+      : '<td class="fincell"><div class="finrow"><input class="fin priv" type="number" min="0" max="10" id="fc_'+s.id+'" data-uid="'+esc(s.id)+'" data-signed="'+(s.student_score??"")+'" value="'+(fin??"")+'"> <span class="mut priv">/ 10</span></div>'+
+        '<div class="mut finsub priv">'+signedTxt+' <span class="finsign" id="fs_'+s.id+'" style="display:none">· edited</span></div>'+
+        '<div class="mut finmsg" id="fm_'+s.id+'"></div></td>';
+    const subMeta = [esc(s.workflow_state||""), (s.attempt!=null && s.attempt!=="") ? "attempt "+esc(s.attempt) : ""].filter(Boolean).join(" · ");
+    const dlBadge = s.downloaded ? badge(true,"yes","") : '<span class="badge">no</span>';
+    let out=ghead+"<tr>"+
+    '<td><input type="checkbox" class="selbox" style="width:auto" data-key="'+esc(s.id)+'"'+(SEL.has(s.id)?" checked":"")+"></td>"+
+    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+ctx+pkgline+"</td>"+
+    '<td>'+fmtDateS(s.submitted_at)+(subMeta?'<br><span class="mut">'+subMeta+'</span>':'')+'<div class="subcell-dl"><span class="mut">Downloaded</span>'+dlBadge+'</div></td>'+
+    '<td>'+renderChecksCell(ic)+'</td>'+
+    '<td class="warncell">'+ic[3]+'</td>'+
+    fincell+
+    '<td><input type="checkbox" style="width:auto" '+(s.examined?"checked":"")+
+    ' onchange="toggleExamined(\''+s.id+'\',this.checked)">'+
+    "</td></tr>";
+    if(ATTMODE==="previous"){
+      // Subordinate rows for the earlier attempts on disk,
+      // newest first, travelling with their unit's row (v33).
+      // The canonical row above is untouched: finals and
+      // examined stay with the current attempt; each attempt
+      // row shows that attempt's own stored check (v35).
+      const atts=[...(s.attempts||[])].sort(
+        (a,b)=>(b.attempt_no||0)-(a.attempt_no||0));
+      out+=atts.map(a=>{
+        const aic=integCells(a.check,true, a.pkg_mismatch? 'Package mismatch — submitted under '+esc(a.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"") : "");
+        return '<tr class="attrow"><td></td>'+
+        '<td class="attname">Attempt '+esc(a.attempt_no)+' · '+esc(fmtDateS(a.submitted_at))+(a.pkg? ' · package '+esc(a.pkg):"")+'</td>'+
+        '<td>'+fmtDateS(a.submitted_at)+'<br><span class="mut">attempt '+esc(a.attempt_no)+'</span><div class="subcell-dl"><span class="mut">Downloaded</span>'+badge(true,"yes","")+'</div></td>'+
+        '<td>'+renderChecksCell(aic)+'</td>'+
+        '<td class="warncell">'+aic[3]+'</td>'+
+        '<td>'+(a.score==null?'<span class="mut">—</span>':'<span class="priv">'+a.score+" / 10</span>")+'</td>'+
+        '<td><a href="/wall?focus='+encodeURIComponent(s.id)+'&attempt='+esc(a.attempt_no)+'">View →</a></td></tr>';
+      }).join("");
+      // The not-on-disk note (v33), split by cause where the
+      // local records know it (v34): still downloadable, never
+      // in package format, or a rejected package ZIP.
+      const noteparts=[];
+      if(s.attempts_missing>0)
+        noteparts.push(esc(s.attempts_missing)+
+          ' previous attempt(s) not downloaded — use the Redownload tool with "Include previous attempts"');
+      if(s.attempts_not_format>0)
+        noteparts.push(esc(s.attempts_not_format)+
+          ' previous attempt(s) not in package format (no ZIP) — cannot be downloaded');
+      if(s.attempts_rejected>0)
+        noteparts.push(esc(s.attempts_rejected)+
+          ' previous attempt(s) with a rejected package ZIP — see the Redownload tool');
+      if(noteparts.length)
+        out+='<tr class="attnote"><td></td><td colspan="6">'+
+          noteparts.join("; ")+'.</td></tr>';
+    }
+    return out;
+  }).join("");
+  const ytn=$("ytnotice");
+  if(ytn){
+    // The one-time notice (v64) aggregates the YouTube-match
+    // states actually shown — canonical rows and, in
+    // previous-attempts mode, attempt rows — instead of
+    // asserting the tooling is unavailable.
+    const counts={};
+    const tally=r=>{ if(r) counts[r]=(counts[r]||0)+1; };
+    VIEWLIST.forEach(s=>{ tally(ytNotMeasured(s.check,s.downloaded));
+      if(ATTMODE==="previous") (s.attempts||[]).forEach(a=>tally(ytNotMeasured(a.check,true))); });
+    const labels={"not-fingerprint-format":"no usable media",
+      "submitted-fingerprint-missing":"no fingerprint",
+      "video-fingerprint-failed":"video fingerprint failed",
+      "not-measured":"not measured"};
+    const parts=Object.keys(counts).map(r=>counts[r]+" × "+(labels[r]||r));
+    const total=Object.values(counts).reduce((a,b)=>a+b,0);
+    ytn.style.display=total?"":"none";
+    ytn.textContent=total? "YouTube match could not be measured for "+total+" shown row(s): "+parts.join(", ")+"." : "";
+  }
+  document.querySelectorAll(".selbox").forEach(b=>
+    b.onchange=()=>toggleSel(b.dataset.key, b.checked));
+  document.querySelectorAll("input.fin").forEach(inp=>{
+    inp.dataset.init=inp.value;
+    bindFin(inp);
+  });
+  renderSelBar(); syncSelAll();
+  applyPrivacy();
+  $("fcount").textContent = SUBS.length
+    ? "Showing "+VIEWLIST.length+" of "+SUBS.length+" submission(s)"+
+      (VIEW.group!=="none"? " · grouped by "+VIEW.group : "")
+    : "";
+  $("subshint").textContent = SUBS.length
+    ? (VIEWLIST.length ? "" :
+       "No submissions match the current view — change the selections above, or Reset view.")
+    : (!(STATUS&&STATUS.token_set)
+      ? "Nothing is listed because no Canvas token is saved yet. Save one in Setup and the automatic scan of your published courses fills this list in."
+      : "Canvas returned no submissions in the scanned courses yet.");
+}
+async function refreshSubs(local){
+  // local=true asks for the disk-only prefill (v31): the
+  // downloaded submissions paint at once, with no Canvas call,
+  // and the full refresh that follows replaces them.
+  let surl="/api/submissions"+(local?"?local=1":"");
+  if(ATTMODE==="previous") surl+=(local?"&attempts=1":"?attempts=1");
+  SUBS=await api(surl);
+  snapSave("subs",SUBS);
+  renderSubs();
+  // v66: the roster is what the Activity log's name
+  // wrapping matches against; a line written before the
+  // roster loaded was rendered plain. Re-render the log
+  // now that the names are known, so the privacy toggle
+  // covers those lines too.
+  if(typeof renderActivity==="function") renderActivity();
+  rdSyncOptions();
+  if(!RDINIT && !local){ RDINIT=true; rdEstimate(); }
+  if(local && VIEWLIST.length)
+    $("subshint").textContent="Showing the submissions already on this computer — refreshing from Canvas…";
+}
+window.toggleExamined=async (uid,on)=>{
+  await api("/api/examined",{id:uid,examined:on,via:"manual"});
+  await refreshSubs();
+};
+function renderDemoState(){
+  if(!STATUS) return;
+  $("demostate").textContent = STATUS.demo_generating
+    ? "Generation is running — progress is in the Activity log."
+    : STATUS.demo_count
+      ? "Currently on the wall: "+STATUS.demo_count+" test example(s)"
+        +(STATUS.demo_generated
+          ? ", generated on this computer."
+          : " from the set bundled with an earlier install — Remove "
+            +"does not touch those; Generate replaces them with a "
+            +"locally generated set.")
+      : "None are on the wall at the moment.";
+  $("gendemos").disabled = !!STATUS.demo_generating;
+}
+$("gendemos").onclick=async ()=>{
+  const r=await api("/api/demos/generate",{});
+  $("demoresult").textContent = r.started
+    ? "Generating — watch the Activity log in Setup; the examples appear on the wall when ready."
+    : "Generation is already running.";
+  await loadStatus();
+};
+$("rmdemos").onclick=async ()=>{
+  if(!confirm("Remove the generated test examples? Only the set generated on this computer is removed; examples bundled with an earlier install are left alone. The generated set can be made again at any time.")) return;
+  const r=await api("/api/demos/remove",{});
+  $("demoresult").textContent = r.removed
+    ? "Removed "+r.removed+" generated file(s)."
+    : "No generated examples to remove.";
+  await loadStatus();
+};
+$("checkcanvas").onclick=async ()=>{ const r=await api("/api/download",{}); $("dlresult").textContent=r.outcome||""; await loadStatus(); await refreshSubs(); };
+$("checkall").onclick=async ()=>{ const r=await api("/api/check-all",{}); $("dlresult").textContent="Integrity checks: "+r.checked+" OK"+(r.errors?(", "+r.errors+" failed (see the row)"):"")+" of "+r.total+" downloaded submission(s)"+(r.attempt_total?(", plus "+r.attempt_checked+" previous-attempt check(s)"+(r.attempt_errors?(", "+r.attempt_errors+" failed"):"")):"")+"."; await refreshSubs(); };
+$("exportcoded").onclick=async ()=>{ const r=await api("/api/export",{}); $("exportresult").textContent=r.count+" coded files in "+r.export_dir+" (mapping stays in the data folder)."; };
+// ---- Redownload tool (v32) ----
+let RD={course:"",hw:""}, RDT=null, RDP=null, RDINIT=false;
+function fmtDur(s){ s=Math.max(0,Math.round(s)); if(s<60) return s+" s"; const m=Math.floor(s/60), r=s%60; return m+" min"+(r? " "+r+" s":""); }
+function rdFilters(){ return {course:RD.course, hw:RD.hw,
+  student:$("rdstudent").value, from:$("rdfrom").value, to:$("rdto").value,
+  exam:$("rdexam").value, graded:$("rdgraded").value,
+  scope:(document.querySelector('input[name="rdscope"]:checked')||{}).value||"current",
+  force:$("rdforce").checked}; }
+function rdSyncOptions(){
+  const courses=[...new Set(SUBS.map(s=>s.course_name).filter(Boolean))].sort();
+  $("rdcourse").innerHTML='<option value="">All courses</option>'+courses.map(c=>'<option value="'+esc(c)+'"'+(c===RD.course?" selected":"")+">"+esc(c)+"</option>").join("");
+  const hws=[...new Set(SUBS.filter(s=>!RD.course || s.course_name===RD.course).map(s=>s.assignment_name).filter(Boolean))].sort();
+  $("rdhw").innerHTML='<option value="">All homework</option>'+hws.map(c=>'<option value="'+esc(c)+'"'+(c===RD.hw?" selected":"")+">"+esc(c)+"</option>").join("");
+}
+function rdShowDetails(nif){
+  // The per-attempt enumeration (v66): the always-visible
+  // Redownload lines carry counts only; the names live
+  // here, in a collapsed block, each wrapped in a priv
+  // span so the privacy toggle covers them like any other
+  // rendering of a name.
+  const d=$("rddetails"), b=$("rddetailsbody");
+  if(!d||!b) return;
+  if(nif&&nif.length){
+    b.innerHTML=nif.map(n=>'<span class="priv">'+esc(n.user_name||"")+"</span> attempt "+esc(n.attempt)+" ("+esc(n.holds||"")+")").join(", ");
+    d.style.display="";
+  } else {
+    b.innerHTML=""; d.style.display="none";
+  }
+}
+async function rdEstimate(){
+  if(!(STATUS&&STATUS.token_set)){ $("rdestimate").textContent="Save a Canvas token in Setup to estimate a redownload."; return; }
+  try{
+    const e=await api("/api/redownload-estimate", rdFilters());
+    const mb=(e.bytes/1048576).toFixed(1);
+    $("rdestimate").textContent="Selection: "+e.packages+" package(s) — "+e.to_fetch+" to fetch ("+mb+" MB), "+e.present+" already present."+
+      ((e.not_in_format&&e.not_in_format.length)? " "+e.not_in_format.length+" previous attempt(s) not in package format (not downloaded)." : "")+
+      (e.rejected? " "+e.rejected+" previous attempt(s) already rejected (ZIP on record) — not fetched." : "");
+    rdShowDetails(e.not_in_format);
+  }catch(err){ $("rdestimate").textContent="Estimate unavailable: "+String(err.message||err); }
+}
+function rdSchedule(){ clearTimeout(RDT); RDT=setTimeout(rdEstimate, 250); }
+$("rdcourse").onchange=e=>{ RD.course=e.target.value; rdSyncOptions(); rdSchedule(); };
+$("rdhw").onchange=e=>{ RD.hw=e.target.value; rdSchedule(); };
+$("rdstudent").oninput=rdSchedule;
+$("rdfrom").onchange=rdSchedule; $("rdto").onchange=rdSchedule;
+$("rdexam").onchange=rdSchedule; $("rdgraded").onchange=rdSchedule;
+document.querySelectorAll('input[name="rdscope"]').forEach(r=>r.onchange=rdSchedule);
+$("rdforce").onchange=rdSchedule;
+$("rddo").onclick=async ()=>{
+  $("rddo").disabled=true; $("rdresult").textContent="";
+  try{
+    const r=await api("/api/redownload", rdFilters());
+    $("rdresult").textContent= r.already_running? "A redownload is already running." : "Redownload started.";
+    rdPoll();
+  }catch(e){ $("rdresult").textContent=String(e.message||e); $("rddo").disabled=false; }
+};
+function rdPoll(){
+  clearInterval(RDP);
+  RDP=setInterval(async ()=>{
+    try{
+      const r=await fetch("/api/redownload/status"); const st=await r.json();
+      if(st.running){
+        $("rdprogress").textContent= st.phase==="planning"
+          ? "Planning: reading the selected assignments (incl. previous attempts)… "+Math.round(st.elapsed_s||0)+" s elapsed"
+          : "Downloading: "+st.done+" of "+st.total+" package(s) · "+
+            (st.bytes_done/1048576).toFixed(1)+" of "+(st.bytes_total/1048576).toFixed(1)+" MB · "+
+            Math.round(st.elapsed_s||0)+" s elapsed · ≈ "+fmtDur(st.remaining_s||0)+" remaining";
+      } else {
+        clearInterval(RDP);
+        const e=st.estimate||{};
+        $("rdprogress").textContent="";
+        if(st.summary) $("rdresult").textContent="Done: "+st.summary+" — actual "+fmtDur(st.seconds||0)+".";
+        if(st.not_in_format&&st.not_in_format.length) rdShowDetails(st.not_in_format);
+        $("rddo").disabled=false;
+        await loadStatus(); await refreshSubs(); rdEstimate();
+      }
+    }catch(e){ /* the next tick retries */ }
+  }, 1000);
+}
+async function refreshCounts(){
+  // Light status refresh after a background pass: updates only the
+  // Setup counts line, never the form, so it cannot disturb
+  // anything being typed. (The submissions table itself
+  // is refreshed by refreshSubs at the same moment - before this,
+  // a finished automatic pass left the table and the "Downloaded
+  // packages" count showing their pre-pass values until a manual
+  // reload, which is what the teacher's v12 screenshot showed.)
+  try{
+    const r=await fetch("/api/status"); const st=await r.json(); STATUS=st;
+    $("cfgmeta").textContent="App "+(st.app_version||"")+" · Config: "+st.config_file+" · Data: "+st.data_dir+
+      " · Downloaded submissions: "+st.downloaded_count+
+      " · YouTube acoustic check: "+(st.ffmpeg_available?"ffmpeg found (Chromaprint fingerprint)":"ffmpeg not found - the acoustic cross-check cannot run")+
+      " · "+(st.ytdlp||"");
+  }catch(e){ /* retried after the next pass */ }
+}
+let ACTSEQ=0, ACTBUSY=false, ACTENTRIES=[], ACTBASED=false;
+// ---- Activity name redaction (v47): log lines name
+// students (downloads, checks, video downloads). The
+// page keeps the raw entries and renders each message
+// through activityMsgNode, which wraps exact occurrences
+// of the known student names and IDs — the roster the
+// submissions table already holds: each student's name,
+// its "Last, First" form, and the student ID — in priv
+// spans, so the rest of each line stays readable. The
+// log re-renders when the roster arrives or changes and
+// when privacy is toggled, so a line written before the
+// roster loaded is covered too. A match flanked by more
+// letters (a name) or more digits (an ID) is not a
+// match, so byte counts and longer words are untouched.
+let ACTRE=null, ACTREKEY="";
+function activityRegex(){
+  const vals=new Set();
+  SUBS.forEach(s=>{ const nm=(s.user_name||"").trim();
+    if(nm){ vals.add(nm);
+      const parts=nm.split(/\s+/);
+      if(parts.length>1) vals.add(parts[parts.length-1]+", "+parts.slice(0,-1).join(" ")); }
+    if(s.user_id!=null && String(s.user_id)) vals.add(String(s.user_id)); });
+  const arr=[...vals].filter(v=>v.length>1)
+    .sort((a,b)=>b.length-a.length);
+  const key=arr.join("\n");
+  if(key!==ACTREKEY){ ACTREKEY=key;
+    ACTRE=arr.length? new RegExp(arr.map(v=>
+      v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"g") : null; }
+  return ACTRE;
+}
+function activityMsgNode(msg){
+  const frag=document.createDocumentFragment();
+  const re=activityRegex();
+  if(!re){ frag.appendChild(document.createTextNode(msg)); return frag; }
+  let last=0, m; re.lastIndex=0;
+  while((m=re.exec(msg))){
+    const before=msg[m.index-1]||"", after=msg[m.index+m[0].length]||"";
+    const bad=/^\d+$/.test(m[0])
+      ? (/\d/.test(before)||/\d/.test(after))
+      : (/[A-Za-z]/.test(before)||/[A-Za-z]/.test(after));
+    if(bad) continue;
+    if(m.index>last) frag.appendChild(
+      document.createTextNode(msg.slice(last,m.index)));
+    const sp=document.createElement("span");
+    sp.className="priv"; sp.textContent=m[0];
+    frag.appendChild(sp);
+    last=m.index+m[0].length;
+    if(m[0].length===0) re.lastIndex++;
+  }
+  if(last<msg.length) frag.appendChild(
+    document.createTextNode(msg.slice(last)));
+  return frag;
+}
+function renderActivity(){
+  const box=$("activitylog"); if(!box) return;
+  const stick=!box.children.length ||
+    box.scrollTop+box.clientHeight>=box.scrollHeight-30;
+  const top=box.scrollTop;
+  box.innerHTML="";
+  for(const e of ACTENTRIES){
+    const d=document.createElement("div");
+    const s=document.createElement("span");
+    s.className="k-"+e.kind; s.textContent=e.kind;
+    d.textContent=e.ts+"  ["; d.appendChild(s);
+    d.appendChild(document.createTextNode("] "));
+    d.appendChild(activityMsgNode(e.msg));
+    box.appendChild(d);
+  }
+  box.scrollTop=stick? box.scrollHeight : top;
+}
+async function pollActivity(){
+  if(ACTBUSY) return; ACTBUSY=true;
+  try{
+    const r=await fetch("/api/activity?since="+ACTSEQ);
+    const j=await r.json();
+    if(!ACTBASED){
+      // v80: the first answer loads the backlog the server
+      // still holds into the panel, so returning from the
+      // wall shows its previous contents in full.
+      ACTBASED=true;
+      for(const e of j.entries){
+        ACTSEQ=Math.max(ACTSEQ,e.seq);
+        ACTENTRIES.push(e);
+      }
+      while(ACTENTRIES.length>300) ACTENTRIES.shift();
+      if(j.entries.length) renderActivity();
+    } else {
+      for(const e of j.entries){
+        ACTSEQ=Math.max(ACTSEQ,e.seq);
+        ACTENTRIES.push(e);
+      }
+      while(ACTENTRIES.length>300) ACTENTRIES.shift();
+      if(j.entries.length) renderActivity();
+      if(j.entries.some(e=>e.kind==="auto"&&e.msg.indexOf("pass finished")===0)){
+        refreshSubs(); refreshCounts(); updateCourseBadges();
+      }
+    }
+    if(j.auto) $("autoline").textContent="Check Canvas runs automatically (at startup, as soon as a token is saved, then every 10 min): all your published teaching courses are checked, new or changed submissions are downloaded, then integrity checks and YouTube videos run in parallel. Last: "+
+      (STATUS&&STATUS.auto_last? new Date(STATUS.auto_last).toLocaleTimeString():"—")+" — "+j.auto+(j.running?" (a pass is running now)":"");
+  }catch(e){ /* the panel retries on the next tick */ }
+  ACTBUSY=false;
+}
+setInterval(pollActivity,2000);
+// Back/forward and page revisits: paint the tables at once from
+// the snapshot of the last render kept in this tab's session
+// storage, then the normal loads below replace them with fresh
+// data as it arrives. When the browser restores this page from
+// its back/forward cache the DOM is already as it was; the
+// pageshow handler then refreshes the data in place.
+function restoreSnapshots(){
+  const st=snapLoad("status"); if(st){ STATUS=st; renderStatusMeta(); }
+  const cs=snapLoad("courses"); if(cs) renderCourses(cs);
+  const ts=snapLoad("targets"); if(ts) renderTargets(ts);
+  const sb=snapLoad("subs");
+  if(sb){ SUBS=sb; renderSubs();
+    $("subshint").textContent="Showing the submissions list as it was when you last saw this page — refreshing…"; }
+}
+function initDashboardResizers(){
+  const LKEY="ta-dash-layout-v1";
+  const layout=document.querySelector(".audit-layout");
+  const split=$("dashsplit");
+  const tbl=$("substbl");
+  const cols=tbl? [...tbl.querySelectorAll("colgroup col")] : [];
+  const defaultSidebar=()=>window.innerWidth>=1600? 260 : 230;
+  const defaultCols=["32px","","175px","205px","210px","165px","76px"];
+  const minPx=[32,140,120,145,100,125,64];
+  let saved={};
+  try{ saved=JSON.parse(localStorage.getItem(LKEY)||"{}")||{}; }catch(e){}
+  const persist=()=>{ try{ localStorage.setItem(LKEY,JSON.stringify(saved)); }catch(e){} };
+  const setSidebar=w=>{
+    if(!layout) return;
+    const maxW=Math.max(260, Math.min(520, Math.round(layout.clientWidth*0.45)));
+    const cw=Math.round(Math.max(190, Math.min(maxW, w)));
+    layout.style.setProperty("--sidebar-w", cw+"px");
+    return cw;
+  };
+  if(saved.sidebarW) setSidebar(saved.sidebarW);
+  else setSidebar(defaultSidebar());
+  if(split && layout){
+    split.addEventListener("pointerdown",e=>{
+      e.preventDefault();
+      split.classList.add("dragging");
+      split.setPointerCapture(e.pointerId);
+      const startX=e.clientX;
+      const startW=layout.querySelector(".filter-panel").getBoundingClientRect().width;
+      const onMove=ev=>{
+        const cw=setSidebar(startW+(ev.clientX-startX));
+        saved.sidebarW=cw;
+      };
+      const onUp=()=>{
+        split.classList.remove("dragging");
+        split.removeEventListener("pointermove",onMove);
+        split.removeEventListener("pointerup",onUp);
+        split.removeEventListener("pointercancel",onUp);
+        persist();
+      };
+      split.addEventListener("pointermove",onMove);
+      split.addEventListener("pointerup",onUp);
+      split.addEventListener("pointercancel",onUp);
+    });
+    split.addEventListener("dblclick",()=>{
+      delete saved.sidebarW;
+      setSidebar(defaultSidebar());
+      persist();
+    });
+  }
+  const applyColPcts=pcts=>{
+    if(!pcts || pcts.length!==cols.length) return;
+    cols[0].style.width="32px";
+    for(let i=1;i<cols.length;i++) cols[i].style.width=pcts[i].toFixed(3)+"%";
+  };
+  const resetCols=()=>{
+    delete saved.colPcts;
+    cols.forEach((c,i)=>{ c.style.width=defaultCols[i]; });
+    persist();
+  };
+  if(Array.isArray(saved.colPcts) && saved.colPcts.length===cols.length) applyColPcts(saved.colPcts);
+  if(tbl && cols.length===7){
+    const ths=[...tbl.querySelectorAll("thead th")];
+    for(let i=1;i<ths.length-1;i++){
+      const handle=document.createElement("span");
+      handle.className="col-resizer";
+      handle.title="Drag to resize column · double-click to reset";
+      ths[i].appendChild(handle);
+      handle.addEventListener("pointerdown",e=>{
+        e.preventDefault(); e.stopPropagation();
+        handle.classList.add("dragging");
+        handle.setPointerCapture(e.pointerId);
+        const startX=e.clientX;
+        const widths=ths.map(th=>th.getBoundingClientRect().width);
+        const totalFlex=widths.slice(1).reduce((a,b)=>a+b,0)||1;
+        const onMove=ev=>{
+          const dx=ev.clientX-startX;
+          const pair=widths[i]+widths[i+1];
+          const w1=Math.max(minPx[i], Math.min(pair-minPx[i+1], widths[i]+dx));
+          const w2=pair-w1;
+          const next=widths.slice();
+          next[i]=w1; next[i+1]=w2;
+          const pcts=next.map((w,idx)=> idx===0? 0 : (w/totalFlex)*100);
+          applyColPcts(pcts);
+          saved.colPcts=pcts;
+        };
+        const onUp=()=>{
+          handle.classList.remove("dragging");
+          handle.removeEventListener("pointermove",onMove);
+          handle.removeEventListener("pointerup",onUp);
+          handle.removeEventListener("pointercancel",onUp);
+          persist();
+        };
+        handle.addEventListener("pointermove",onMove);
+        handle.addEventListener("pointerup",onUp);
+        handle.addEventListener("pointercancel",onUp);
+      });
+      handle.addEventListener("dblclick",e=>{ e.stopPropagation(); resetCols(); });
+    }
+  }
+}
+initDashboardResizers();
+bindViewS();
+$("privbtn").onclick=()=>{ PRIV=!PRIV;
+  try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
+  applyPrivacy(); };
+applyPrivacy();
+restoreSnapshots();
+window.addEventListener("pageshow",e=>{
+  if(e.persisted){ refreshSubs(); loadTargets(); updateCourseBadges(); }
+});
+refreshSubs(true).catch(()=>{});
+loadStatus().then(()=>{ refreshSubs(); pollActivity(); }).catch(()=>{});
+</script></body></html>

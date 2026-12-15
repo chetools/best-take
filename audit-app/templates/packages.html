@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HW Packages — Teacher Audit</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1c1c1a}
+header{background:#243b53;color:#fff;padding:14px 20px}
+header h1{font-size:19px;margin:0} header p{margin:4px 0 0;font-size:13px;opacity:.85}
+header a{color:#cfe0f0}
+header .appver{font-size:12px;font-weight:400;opacity:.75}
+main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
+section p.mut,section details p{max-width:80ch}
+section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px 18px;margin:14px 0}
+h2{font-size:16px;margin:0 0 10px} h3{font-size:14px;margin:16px 0 6px}
+label{display:block;font-size:13px;margin:8px 0 3px}
+input[type=text],input[type=password],input[type=number],textarea{width:100%;max-width:640px;padding:7px 9px;border:1px solid #bbb;border-radius:5px;font-size:14px;box-sizing:border-box}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+button{background:#243b53;color:#fff;border:0;border-radius:5px;padding:8px 14px;font-size:14px;cursor:pointer;margin:4px 6px 4px 0}
+button.secondary{background:#e8e8e4;color:#1c1c1a;border:1px solid #bbb}
+button.danger{background:#8f2d2d}
+button:disabled{opacity:.45;cursor:default}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid #e3e3de;padding:6px 7px;text-align:left;vertical-align:top}
+th{background:#f0f0ec}
+.badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:#e8e8e4}
+.ok{background:#dcefe0}.bad{background:#f6dcdc}.warn{background:#f7ecd2}
+.mut{color:#666;font-size:12px}.err{color:#8f2d2d;white-space:pre-wrap}
+pre.pkgtext{white-space:pre-wrap;background:#fafaf7;border:1px solid #e3e3de;padding:10px;max-height:520px;overflow:auto;font-size:12.5px}
+td,pre,.mut{overflow-wrap:anywhere}
+th{white-space:nowrap;font-size:12px}
+.hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}
+#spinner{display:none;color:#243b53;font-weight:600}
+.panel{border:1px solid #ddd;border-radius:8px;padding:12px 14px;margin:10px 0;background:#fbfbf9}
+</style></head><body>
+<header><h1>HW Packages — Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
+<p><a href="/">← Back to the dashboard</a> · The grading prompt packages held on the grading Worker: every version and its status. The 5-step Package Wizard below creates, calibrates and publishes new versions; closing and retiring remain with pkg_admin.mjs.</p></header>
+<main>
+<p id="spinner">Working…</p><p id="globalerr" class="err"></p>
+
+<section><h2>Grading admin token</h2>
+<p class="mut">Viewing packages uses the grading Worker's admin API. The admin token is stored only in the local config file on this computer, is sent only to the grading Worker, and is never shown again — this page reports only whether one is saved. The Worker address is the one in Setup on the dashboard (<span id="workeraddr"></span>).</p>
+<label>Admin token <span class="mut" id="admintokenstate"></span> (leave blank to keep the saved token)</label>
+<input type="password" id="admin_token" autocomplete="off">
+<p><button id="savetoken">Save admin token</button>
+<button class="secondary" id="cleartoken">Remove saved token</button>
+<span id="tokenresult"></span></p>
+</section>
+
+<section><h2>All packages</h2>
+<p class="mut">This list is read-only: it shows every version held on the Worker; the wizard above is the route for new versions.</p>
+<p><button id="refreshpkgs">Refresh list</button> <span id="pkgcount" class="mut"></span></p>
+<p class="mut">One row per version. A package version's text never changes: a correction is a new version. Lifecycle: draft → trialled (a trial of 5/5 completeness and 5/5 accuracy, or a lower trial with an override reason recorded) → open (the Worker accepts grading jobs only against open packages) → closed (no new jobs; graded jobs stay retrievable until they expire) → retired (kept, not deleted, for as long as a grade can be appealed). Show gives the full record and text; for an open package, Student link builds the verified link from the package record — no course information is typed.</p>
+<table><thead><tr><th>Package</th><th>Status</th><th>Trial</th><th>Jobs</th><th>Content SHA-256</th><th>Created</th><th>Actions</th></tr></thead><tbody id="pkgs"></tbody></table>
+<div id="pkgdetail"></div>
+<div id="pkgpanel"></div>
+</section>
+
+
+<section id="wizard"><h2>Homework Package Wizard</h2>
+<p class="mut">Five steps: 1 Paste &rarr; 2 Auto-Validate &rarr; 3 3-Case Calibration Trial &rarr; 4 Publish &amp; Copy Student Link &rarr; 5 Clone / Reopen. A new version is created as a draft; the calibration trial is governed by the weakest of the three cases, and a trial below 5/5 completeness and 5/5 accuracy needs an override reason.</p>
+<h3>Step 1 — Paste</h3>
+<label>Package text</label>
+<textarea id="wiz_text" rows="12" placeholder="# Prompt package (pkg: my-homework)"></textarea>
+<p><button id="wiz_validate_btn">Step 2 — Auto-Validate</button> <span id="wiz_validation"></span></p>
+<h3>Step 3 — 3-Case Calibration Trial</h3>
+<p class="mut">Score each of the three calibration cases (whole numbers, 0 to 5).</p>
+<div id="wiz_cases"></div>
+<label>Override reason (only for a trial below 5/5)</label>
+<input type="text" id="wiz_override">
+<p><button id="wiz_create_btn">Create draft on the Worker</button>
+<button id="wiz_trial_btn" disabled>Record calibration trial</button>
+<span id="wiz_pkg" class="mut"></span></p>
+<h3>Step 4 — Publish &amp; Copy Student Link</h3>
+<p><button id="wiz_publish_btn" disabled>Publish (open) and build student link</button></p>
+<div id="wiz_linkout"></div>
+<h3>Step 5 — Clone / Reopen</h3>
+<p><button class="secondary" id="wiz_clone_btn" disabled>Clone as a new draft version</button>
+<button class="secondary" id="wiz_reopen_btn" disabled>Reopen in the wizard (load text into Step 1)</button>
+<span id="wiz_cloneout" class="mut"></span></p>
+</section>
+
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let PKGS=[], STATUS=null;
+async function api(path, body){
+  $("spinner").style.display="block"; $("globalerr").textContent="";
+  try{
+    const r=await fetch(path,{method:body?"POST":"GET",
+      headers:{"content-type":"application/json"},
+      body:body?JSON.stringify(body):undefined});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    return j;
+  }catch(e){ placeErr(String(e.message||e)); throw e; }
+  finally{ $("spinner").style.display="none"; }
+}
+
+// Errors belong beside the control that was used, in the part of
+// the window on screen — not on a single line at the top of a long
+// page (teacher's rule, 2026-11-09). The page's one error element
+// moves: an api() call made within half a minute of a click or
+// change puts its error directly after that control's row; any
+// other error (page load, background refresh) goes back to the
+// element's home at the top and does not scroll the page.
+let errHome=null, lastAct=null, lastActAt=0;
+function noteAct(t){ const el=t&&t.closest?t.closest("button,a,input,select,textarea,label"):null;
+  if(el){ lastAct=el; lastActAt=Date.now(); } }
+document.addEventListener("click",e=>noteAct(e.target),true);
+document.addEventListener("change",e=>noteAct(e.target),true);
+function placeErr(msg){
+  const el=$("globalerr"); if(!errHome) errHome=el.parentNode;
+  el.textContent=msg;
+  const host=(lastAct&&document.contains(lastAct)
+    && Date.now()-lastActAt<30000)?lastAct:null;
+  if(host){ const anchor=host.closest(".row, tr, li, p")||host;
+    if(anchor.parentNode) anchor.after(el);
+    if(el.scrollIntoView) el.scrollIntoView({block:"nearest"});
+  } else if(el.parentNode!==errHome){ errHome.append(el); }
+}
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function statusBadge(s){
+  const cls={open:"ok",trialled:"warn",draft:"",closed:"warn",retired:"bad"}[s]||"";
+  return '<span class="badge '+cls+'">'+esc(s)+"</span>";
+}
+function jobsText(j){
+  if(!j) return "—";
+  const parts=Object.keys(j).filter(k=>k!=="total").map(k=>j[k]+" "+k);
+  return j.total+" total"+(parts.length? " ("+parts.join(", ")+")":"");
+}
+function renderPkgs(){
+  $("pkgs").innerHTML=PKGS.map((p,i)=>{
+    const acts=['<button class="secondary" onclick="showPkg('+i+')">Show</button>'];
+    if(p.status==="open"){
+      acts.push('<button class="secondary" onclick="linkPanel('+i+')">Student link</button>');
+    }
+    return "<tr><td><strong>"+esc(p.pkg)+"</strong></td><td>"+statusBadge(p.status)+"</td>"+
+      "<td>"+(p.trial? esc(p.trial.completeness)+" / 5 completeness<br>"+esc(p.trial.accuracy)+" / 5 accuracy":"—")+"</td>"+
+      "<td>"+esc(jobsText(p.jobs))+"</td>"+
+      '<td class="hash">'+esc((p.content_sha256||"").slice(0,16))+"…</td>"+
+      "<td>"+esc((p.created_at||"").replace("T"," ").replace(/\..*/,""))+"</td>"+
+      "<td>"+acts.join(" ")+"</td></tr>";
+  }).join("");
+  $("pkgcount").textContent=PKGS.length? PKGS.length+" version(s) on the Worker.":"";
+  $("pkgdetail").innerHTML= PKGS.length? "" :
+    '<p class="mut">No packages are listed. If no admin token is saved, save one above; otherwise the Worker holds no packages yet.</p>';
+}
+async function loadPkgs(){
+  PKGS=await api("/api/hw-packages");
+  renderPkgs();
+}
+window.showPkg=async i=>{
+  const p=PKGS[i];
+  const rec=await api("/api/hw-packages/show?pkg="+encodeURIComponent(p.pkg));
+  $("pkgpanel").innerHTML="";
+  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+"</h3>"+
+    "<p>Status: "+statusBadge(rec.status)+
+    " · Content SHA-256: <span class='hash'>"+esc(rec.content_sha256)+"</span>"+
+    (rec.trial? " · Trial: "+esc(rec.trial.completeness)+"/5 completeness, "+esc(rec.trial.accuracy)+"/5 accuracy":" · No trial recorded")+
+    (rec.override_reason? "<br>Override reason: "+esc(rec.override_reason):"")+
+    "<br>Jobs: "+esc(jobsText(rec.jobs))+" · Created: "+esc(rec.created_at)+"</p>"+
+    '<pre class="pkgtext">'+esc(rec.text||"")+"</pre></div>";
+  $("pkgdetail").scrollIntoView({behavior:"smooth",block:"start"});
+};
+window.linkPanel=i=>{
+  const p=PKGS[i];
+  $("pkgdetail").innerHTML="";
+  $("pkgpanel").innerHTML='<div class="panel"><h3>Student link — '+esc(p.pkg)+'</h3>'+
+    '<p class="mut">Built for this open package from its Worker record and verified before it is shown: the record is fetched again and must still be open with the same content hash. The assignment label is the package name; no course information is typed. Paste the link into the Canvas assignment as it stands.</p>'+
+    '<p><button onclick="makeLink('+i+')">Build and verify link</button> '+
+    '<button class="secondary" onclick="closePanel()">Cancel</button></p>'+
+    '<div id="linkout"></div></div>';
+  $("pkgpanel").scrollIntoView({behavior:"smooth",block:"start"});
+};
+window.makeLink=async i=>{
+  const p=PKGS[i];
+  const r=await api("/api/hw-packages/link",{pkg:p.pkg});
+  $("linkout").innerHTML='<label>The verified student link</label>'+
+    '<input type="text" id="linktext" readonly value="'+esc(r.link)+'">'+
+    '<p><button class="secondary" onclick="copyLink()">Copy link</button></p>';
+};
+window.copyLink=()=>{
+  const el=$("linktext"); el.select();
+  if(navigator.clipboard) navigator.clipboard.writeText(el.value);
+  else document.execCommand("copy");
+};
+window.closePanel=()=>{ $("pkgpanel").innerHTML=""; };
+$("refreshpkgs").onclick=()=>{ loadPkgs().catch(()=>{}); };
+$("savetoken").onclick=async ()=>{
+  const v=$("admin_token").value;
+  if(!v){ $("tokenresult").textContent="Enter the token first — a blank field keeps the saved token."; return; }
+  const st=await api("/api/hw-packages/token",{grading_admin_token:v});
+  $("admin_token").value="";
+  $("admintokenstate").textContent="— a token is saved";
+  $("tokenresult").textContent="Saved.";
+  if(st) await loadPkgs().catch(()=>{});
+};
+$("cleartoken").onclick=async ()=>{
+  if(!confirm("Remove the saved grading admin token from this computer? Package management will stop until a token is saved again.")) return;
+  await api("/api/hw-packages/token",{clear:true});
+  $("admintokenstate").textContent="— no token saved yet";
+  $("tokenresult").textContent="Removed.";
+  PKGS=[]; renderPkgs();
+};
+
+let WIZPKG=null;
+$("wiz_cases").innerHTML=[1,2,3].map(n=>'<p>Case '+n+
+ ' completeness <input type="number" id="wiz_c'+n+'" min="0" max="5" value="5" style="width:60px">'+
+ ' accuracy <input type="number" id="wiz_a'+n+'" min="0" max="5" value="5" style="width:60px"></p>').join("");
+$("wiz_validate_btn").onclick=async ()=>{
+  const r=await api("/api/hw-packages/wizard/validate",{text:$("wiz_text").value});
+  $("wiz_validation").textContent=r.ok? ("Valid — "+r.pkg_name+", SHA-256 "+r.content_sha256.slice(0,16)+"…, "+r.chars+" chars"+(r.warnings.length? "; "+r.warnings.join("; "):"")) : ("Invalid: "+r.errors.join("; "));
+};
+$("wiz_create_btn").onclick=async ()=>{
+  const r=await api("/api/hw-packages/wizard/create",{text:$("wiz_text").value});
+  WIZPKG=r.record.pkg;
+  $("wiz_pkg").textContent="Draft created: "+WIZPKG;
+  $("wiz_trial_btn").disabled=false; $("wiz_clone_btn").disabled=false; $("wiz_reopen_btn").disabled=false;
+  await loadPkgs().catch(()=>{});
+};
+$("wiz_trial_btn").onclick=async ()=>{
+  const cases=[1,2,3].map(n=>({completeness:Number($("wiz_c"+n).value),accuracy:Number($("wiz_a"+n).value)}));
+  const body={pkg:WIZPKG,cases:cases}; const ov=$("wiz_override").value.trim(); if(ov) body.override_reason=ov;
+  const r=await api("/api/hw-packages/wizard/calibration",body);
+  $("wiz_pkg").textContent=WIZPKG+" trialled at "+r.trial.completeness+"/5 completeness, "+r.trial.accuracy+"/5 accuracy (weakest case).";
+  $("wiz_publish_btn").disabled=false;
+  await loadPkgs().catch(()=>{});
+};
+$("wiz_publish_btn").onclick=async ()=>{
+  const r=await api("/api/hw-packages/wizard/publish",{pkg:WIZPKG});
+  $("wiz_linkout").innerHTML='<label>The verified student link</label><input type="text" id="wiz_linktext" readonly value="'+esc(r.link)+'">'+
+   '<p><button class="secondary" onclick="copyWizLink()">Copy link</button></p>';
+  await loadPkgs().catch(()=>{});
+};
+window.copyWizLink=()=>{ const el=$("wiz_linktext"); el.select(); if(navigator.clipboard) navigator.clipboard.writeText(el.value); else document.execCommand("copy"); };
+$("wiz_clone_btn").onclick=async ()=>{
+  const r=await api("/api/hw-packages/wizard/clone",{pkg:WIZPKG});
+  $("wiz_cloneout").textContent="Cloned as new draft: "+r.record.pkg; WIZPKG=r.record.pkg;
+  $("wiz_trial_btn").disabled=false; $("wiz_publish_btn").disabled=true;
+  await loadPkgs().catch(()=>{});
+};
+$("wiz_reopen_btn").onclick=async ()=>{
+  const r=await api("/api/hw-packages/wizard/reopen",{pkg:WIZPKG});
+  $("wiz_text").value=r.text; $("wiz_cloneout").textContent="Reopened "+r.pkg+" ("+r.status+") in Step 1.";
+  $("wizard").scrollIntoView({behavior:"smooth",block:"start"});
+};
+async function init(){
+  try{
+    STATUS=await api("/api/status");
+    $("workeraddr").textContent=STATUS.worker_base_url;
+    $("admintokenstate").textContent=STATUS.admin_token_set?"— a token is saved":"— no token saved yet";
+    if(STATUS.admin_token_set) await loadPkgs();
+    else $("pkgdetail").innerHTML='<p class="mut">Save the grading admin token above and the packages on the Worker are listed here.</p>';
+  }catch(e){ /* the error line above carries it */ }
+}
+init();
+</script></body></html>

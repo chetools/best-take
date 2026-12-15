@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+.vite/
+*.local
+# The repository root .gitignore excludes *.html (built WASM pages are
+# never committed on main); this app's index.html is source, not a build.
+!index.html

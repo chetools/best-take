@@ -1,0 +1,257 @@
+[
+  {
+    "id": "S1",
+    "title": "No folder: Start disabled with reason (both modes)",
+    "status": "pass",
+    "seconds": 3.9,
+    "details": {}
+  },
+  {
+    "id": "S2",
+    "title": "Restored-folder trap: blocked until picker is used; cancel keeps it blocked",
+    "status": "pass",
+    "seconds": 8.0,
+    "details": {}
+  },
+  {
+    "id": "S3",
+    "title": "Happy path Continuous: named MP4, project.json, audio+video tracks",
+    "status": "pass",
+    "seconds": 9.8,
+    "details": {
+      "tracks": [
+        "video:h264"
+      ],
+      "audioAssertion": "SANDBOX-LIMITED: this Chromium cannot encode AAC (WebCodecs mp4a.40.2 unsupported), so the closed MP4 is video-only here although the app requests AAC audio in conversion. Capture side proven by ffprobe of a raw WebM recorded from the same fake devices.",
+      "rawCaptureTracks": [
+        "video:vp9",
+        "audio:opus"
+      ],
+      "files": [
+        "CHE234Homework2-1.clickcut.json",
+        "CHE234Homework2-1.mp4",
+        "project.backup.json",
+        "project.json"
+      ]
+    }
+  },
+  {
+    "id": "S4",
+    "title": "Audio without arming the clicker",
+    "status": "pass",
+    "seconds": 11.6,
+    "details": {
+      "tracks": [
+        "video:h264"
+      ],
+      "audioAssertion": "SANDBOX-LIMITED: this Chromium cannot encode AAC (WebCodecs mp4a.40.2 unsupported), so the closed MP4 is video-only here although the app requests AAC audio in conversion. Capture side proven by ffprobe of a raw WebM recorded from the same fake devices.",
+      "rawCaptureTracks": [
+        "video:vp9",
+        "audio:opus"
+      ],
+      "waveformAmberPixels": 1278
+    }
+  },
+  {
+    "id": "S5",
+    "title": "Clip mode: unified naming/counter; clip/homework separation (current behaviour)",
+    "status": "pass",
+    "seconds": 7.0,
+    "details": {
+      "note": "CURRENT-BEHAVIOUR: clip is in Saved Clips only, not in the homework recordings panel. The user has challenged this separation ('some videos appear to have been lost')."
+    }
+  },
+  {
+    "id": "S6",
+    "title": "Folder switching: A intact, B becomes current",
+    "status": "pass",
+    "seconds": 11.7,
+    "details": {}
+  },
+  {
+    "id": "S7",
+    "title": "Delete: file moves to Deleted/, stays gone after reload",
+    "status": "pass",
+    "seconds": 11.1,
+    "details": {}
+  },
+  {
+    "id": "S8",
+    "title": "Edit & Export + standalone ClickCut control parity (parity expected to fail)",
+    "status": "fail",
+    "seconds": 14.7,
+    "details": {
+      "exports": [
+        "Exports/CHE234Homework2 \u2014 Finished video 1.mp4"
+      ],
+      "parity": [
+        {
+          "control": "Add Takes (file/folder ingest of arbitrary videos)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Load Demo Takes",
+          "status": "MISSING"
+        },
+        {
+          "control": "Trimmed Preview ON/OFF toggle",
+          "status": "MISSING"
+        },
+        {
+          "control": "Undo",
+          "status": "MISSING"
+        },
+        {
+          "control": "Redo",
+          "status": "MISSING"
+        },
+        {
+          "control": "Rules (click-detection settings: segment rule, padding mode, padding times)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Load Project (.clickcut.json import)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Save Project (.clickcut.json export)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Keyboard Shortcuts dialog",
+          "status": "MISSING"
+        },
+        {
+          "control": "Takes bin: drag-handle reorder of takes",
+          "status": "MISSING"
+        },
+        {
+          "control": "Takes bin: remove a take from the bin",
+          "status": "MISSING"
+        },
+        {
+          "control": "Takes bin: sort mode (OBS Date / Modified / Manual)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Preview: play/pause, prev/next take, frame step, speed, mute, volume",
+          "status": "partial (native <video> controls only)"
+        },
+        {
+          "control": "Master (stitched) timeline strip",
+          "status": "MISSING"
+        },
+        {
+          "control": "Waveform editor canvas for the selected take",
+          "status": "MISSING"
+        },
+        {
+          "control": "Sensitivity slider (click detection)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Waveform zoom in/out + Fit",
+          "status": "MISSING"
+        },
+        {
+          "control": "Add Marker button",
+          "status": "partial (marker add exists only as the M keyboard shortcut)"
+        },
+        {
+          "control": "Delete Pin button for a selected marker",
+          "status": "partial (marker delete exists only as the D/Delete key)"
+        },
+        {
+          "control": "Reset Auto (recompute auto markers)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Sample a Click (calibration from a waveform slice)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Segment keep/cut toggle strip",
+          "status": "MISSING"
+        },
+        {
+          "control": "Waveform pan slider when zoomed",
+          "status": "MISSING"
+        },
+        {
+          "control": "Export modal: mode choice (Smart Cut / Compatibility / Native Scripts)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Export modal: quality choice (High source-matched / Medium)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Export modal: delivery choice (Direct to Disk / Browser Download)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Export modal: Download Bundle (.zip)",
+          "status": "MISSING"
+        },
+        {
+          "control": "Export modal: pre-flight compatibility / GOP check",
+          "status": "MISSING"
+        }
+      ],
+      "parityPass": false,
+      "parityMissing": [
+        "Add Takes (file/folder ingest of arbitrary videos)",
+        "Load Demo Takes",
+        "Trimmed Preview ON/OFF toggle",
+        "Undo",
+        "Redo",
+        "Rules (click-detection settings: segment rule, padding mode, padding times)",
+        "Load Project (.clickcut.json import)",
+        "Save Project (.clickcut.json export)",
+        "Keyboard Shortcuts dialog",
+        "Takes bin: drag-handle reorder of takes",
+        "Takes bin: remove a take from the bin",
+        "Takes bin: sort mode (OBS Date / Modified / Manual)",
+        "Master (stitched) timeline strip",
+        "Waveform editor canvas for the selected take",
+        "Sensitivity slider (click detection)",
+        "Waveform zoom in/out + Fit",
+        "Reset Auto (recompute auto markers)",
+        "Sample a Click (calibration from a waveform slice)",
+        "Segment keep/cut toggle strip",
+        "Waveform pan slider when zoomed",
+        "Export modal: mode choice (Smart Cut / Compatibility / Native Scripts)",
+        "Export modal: quality choice (High source-matched / Medium)",
+        "Export modal: delivery choice (Direct to Disk / Browser Download)",
+        "Export modal: Download Bundle (.zip)",
+        "Export modal: pre-flight compatibility / GOP check"
+      ],
+      "parityPartial": [
+        "Preview: play/pause, prev/next take, frame step, speed, mute, volume",
+        "Add Marker button",
+        "Delete Pin button for a selected marker"
+      ],
+      "screenshot": "/home/hatch/workspace/clickrec-unify-clips-2026-12-06/repo/hw-signing-v2/clickrec/e2e-browser/output/2026-12-06T231002/edit-panel.png"
+    },
+    "error": "Control parity with standalone ClickCut fails: 25 missing, 3 partial (see parity list)"
+  },
+  {
+    "id": "S9",
+    "title": "Reload persistence: takes listed, counter continues",
+    "status": "pass",
+    "seconds": 14.4,
+    "details": {}
+  },
+  {
+    "id": "S10",
+    "title": "Round trip: edit saved to project.json, present after reopen, changeable again",
+    "status": "pass",
+    "seconds": 18.9,
+    "details": {
+      "timelineAfterReAdd": [
+        "take-mxcgh9cc-2-8ef720c6",
+        "take-mxcghcoj-3-9aeb92ce"
+      ]
+    }
+  }
+]

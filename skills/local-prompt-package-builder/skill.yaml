@@ -1,0 +1,25 @@
+name: local_prompt_package_builder
+title: Build and Manage HW Signing v2 Prompt Packages
+description: 'Author the grading prompt package for an HW Signing v2 assignment in the teacher''s Muse: assemble the homework text (teacher-supplied, verbatim), teacher-approved lecture transcript excerpts, scope limits and grading notes into the fixed format with the standing grading rules; freeze on teacher approval; trial it with a source-bound generating sub-agent and a separate clean-context grading sub-agent (open gate 5/5 completeness and 5/5 accuracy, or a recorded teacher override); upload it to the grading worker by content hash, manage its lifecycle (list, show, open, close, retire, new version), and generate the verified student link for Canvas.'
+category: Work and knowledge
+include_in_prompt: true
+availability:
+  confidential_vm: true
+  needs_speech: false
+skill_improvement:
+  managed: true
+  status: active
+  needs_review: false
+  evidence_handles:
+  - ~/workspace/custom-skills/local-prompt-package-builder/SKILL.md
+  - ~/MEMORY.md
+  - assistant-msg-5eab7f4b-6433-451c-85c8-4c3422896ceb
+  - 482cb5dc-db59-4792-a090-379a542788e7
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In prompt-package authoring runs in the 30 days after install, homework text is sourced from the teacher paste or the existing worker record copy with zero Canvas fetch attempts, and every opened package still passes the 5/5 + 5/5 trial gate or a recorded teacher override.
+    window_days: 30
+  rationale: 'Reviewed this recovered note against the 2026-11-11 evidence. Its standing grading rules and its replacement-check lifecycle note already match the rebuilt packages and the deployed worker, so the method stays. The deployed worker now stands at 2.12.0, and the SKILL.md behaviour anchors, including the lifecycle note first written against Worker 2.5.0, remain valid against it: no later Worker version changed the behaviour they state (2.12.0 added only the student-facing route POST /package/homework). One instruction is stale: Collect the inputs still tells the agent to fetch the homework text from Canvas, but Canvas access for Muse was revoked on 2026-11-11 and verified with a 401 Revoked access token response, and the teacher rebuilt the live packages from the worker record copies instead. The update makes the teacher paste, or the existing worker record copy for a rebuild, the source, and states the no-Canvas boundary in the skill itself. The 13 learned skills were reviewed for consolidation and left separate: the prompt-package builder and the grading poll are role-separated, and no confusion between them appears in the window. The deterministic candidates concern objective-loop prompts, cadence and unattributed tool failures, which a skill change cannot address.'
+  review_after: 2027-01-05T17:13:15.603017+00:00
+  reviewed_at: 2026-12-06T17:13:15.603017+00:00
+  run_id: sirun_01b7228b02fd46698156aed891178383

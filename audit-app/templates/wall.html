@@ -1,0 +1,2389 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Wall — Teacher Audit</title>
+<script>try{if(localStorage.getItem("ta-privacy-v1")==="1")document.documentElement.classList.add("privacy-on")}catch(e){}</script>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#14181d;color:#eceff1}
+header{background:#243b53;color:#fff;padding:10px 18px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.wh-left{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:18px;margin:0} header a{color:#cde0f5;text-decoration:none;font-size:13.5px}
+header a:hover{text-decoration:underline}
+header .appver{font-size:12px;font-weight:400;color:#b8c7d4}
+main{padding:14px 16px 120px;max-width:none;margin:0}
+.grid{display:grid;gap:12px}
+.tile{background:#1e242c;border:1px solid #39424e;border-radius:8px;padding:8px;cursor:pointer}
+.tile video{width:100%;aspect-ratio:16/9;background:#000;border-radius:5px;display:block}
+.tile .nm{font-weight:600;font-size:14px;margin:7px 0 2px}
+.badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;background:#39424e;color:#dfe6ec;margin-right:4px}
+.demo{background:#7a5a2e}.ok{background:#2e5e3a}.bad{background:#8f2d2d}.warn{background:#7a642e}
+.mut{color:#9fb0bd;font-size:12px}.err{color:#ff9d9d;white-space:pre-wrap}
+#master{position:fixed;left:0;right:0;bottom:0;background:#20262e;border-top:1px solid #39424e;padding:10px 16px;z-index:5}
+#master input[type=range]{width:100%;height:28px}
+#master .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{background:#33506e;color:#fff;border:0;border-radius:5px;padding:8px 13px;font-size:14px;cursor:pointer}
+button.secondary{background:#39424e}
+button:disabled{opacity:.45}
+select{background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px}
+.wall-topbar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 16px;margin:4px 0 10px}
+#viewctl{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:end;margin:0}
+#viewctl label{font-size:12px;color:#b8c7d4}
+#viewctl select,#viewctl input{display:block;margin-top:3px;background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px;color-scheme:dark}
+#viewctl button{margin:0}
+.wall-hints{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#1d242d;border:1px solid #354150;border-radius:7px;padding:6px 10px;font-size:12px;color:#dce6ef}
+.wall-hints .wh-chip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.wall-hints kbd{background:#2d3846;border:1px solid #4d5d70;border-radius:4px;padding:1px 5px;font-family:inherit;font-size:11.5px;font-weight:600;color:#fff}
+.wall-hints .wh-sep{color:#5d6e82}
+.ghead{grid-column:1/-1;background:#20262e;border:1px solid #39424e;border-radius:6px;padding:7px 12px;font-weight:600;font-size:14px}
+#zoom{display:none}
+#zoomwrap{display:flex;gap:0;flex-wrap:nowrap;height:calc(100vh - 140px);min-height:430px;align-items:stretch}
+#zoomvid{flex:1 1 0;min-width:320px;height:100%;min-height:0;display:flex;flex-direction:column;background:#000;border-radius:8px;overflow:hidden}
+#zvwrap{flex:1;min-height:0;position:relative}
+#zvwrap video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#zbar{flex:none;display:flex;gap:10px;align-items:center;background:#20262e;padding:8px 10px}
+#zbar input[type=range]{flex:1;height:24px}
+#zbar button{padding:5px 10px}
+#zoominfo{flex:0 0 460px;width:460px;min-width:260px;height:100%;display:flex;flex-direction:column;gap:0;min-height:0}
+#studentcard{background:#1e242c;border:1px solid #39424e;border-radius:8px;padding:10px 14px;flex:0 0 auto;min-height:60px;overflow-y:auto;box-sizing:border-box}
+#studentcard input.fin2{background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px;width:64px}
+#studentcard input.fin2.diff{background:#f7ecd2;color:#1c1c1a}
+.panel{background:#1e242c;border:1px solid #39424e;border-radius:8px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-sizing:border-box}
+.panel[data-state="collapsed"] .panel-body{display:none}
+.panel-head{flex:none;display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid #39424e;cursor:pointer}
+.panel-head h3{margin:0;font-size:15px}
+.pbtn{background:#39424e;padding:2px 9px;font-size:13px;margin-left:5px}
+.panel-body{overflow-y:auto;padding:8px 12px 10px;min-height:0;position:relative;flex:1}
+.w-vsplit{flex:0 0 12px;width:12px;cursor:col-resize;position:relative;user-select:none;touch-action:none;align-self:stretch}
+.w-vsplit::after{content:"";position:absolute;top:4px;bottom:4px;left:5px;width:2px;border-radius:2px;background:#2d3642;transition:background .12s}
+.w-vsplit:hover::after,.w-vsplit.dragging::after{background:#9fc3e8}
+.w-hsplit{flex:0 0 10px;height:10px;cursor:row-resize;position:relative;user-select:none;touch-action:none}
+.w-hsplit::after{content:"";position:absolute;left:12px;right:12px;top:4px;height:2px;border-radius:2px;background:#2d3642;transition:background .12s}
+.w-hsplit:hover::after,.w-hsplit.dragging::after{background:#9fc3e8}
+@media (max-width:900px){#zoomwrap{height:auto;flex-direction:column;gap:12px}#zoominfo{flex:none;width:100%}#zvwrap{min-height:280px}.panel-body{max-height:45vh}.w-vsplit,.w-hsplit{display:none}}
+.chunk{padding:6px 8px;border-radius:5px;cursor:pointer;font-size:13.5px;line-height:1.45}
+.chunk:hover{background:#2a323c}.chunk.active{background:#33506e}
+.chunk .t{color:#9fc3e8;font-size:12px;margin-right:6px}
+#novideo{aspect-ratio:16/9;background:#0c0f12;border-radius:5px;display:flex;align-items:center;justify-content:center;color:#9fb0bd;font-size:13px;text-align:center;padding:10px}
+.tile.sel{outline:2px solid #9fc3e8;outline-offset:-2px}
+#wallwrap{display:flex;gap:0;align-items:flex-start}
+#wallwrap .grid{flex:1;min-width:0}
+#hoverpanel{flex:0 0 380px;width:380px;position:sticky;top:12px;height:calc(100vh - 140px);max-height:calc(100vh - 140px);display:flex;flex-direction:column;gap:0;min-height:0}
+#hoverpanel .hpanel{flex:1 1 0;background:#1e242c;border:1px solid #39424e;border-radius:8px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-sizing:border-box}
+#hoverpanel .panel-body{flex:1}
+#hoverpanel .panel-head{cursor:pointer}
+#hoverpanel .hpanel.collapsed{flex:0 0 auto}
+#hoverpanel .hpanel.collapsed .panel-body{display:none}
+#hpcard{background:#1e242c;border:1px solid #39424e;border-radius:8px;padding:10px 14px;flex:0 0 auto;min-height:60px;overflow-y:auto;box-sizing:border-box}
+#znovideo{aspect-ratio:16/9;background:#0c0f12;border-radius:5px;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:#9fb0bd;font-size:13px;text-align:center;padding:10px}
+#selbar{background:#243b53;color:#fff;border-radius:8px;padding:9px 14px;margin:0 0 10px}
+#selbar button{margin-left:10px}
+@media (max-width:900px){#wallwrap{flex-direction:column}#hoverpanel{flex:none;width:100%;position:static;height:auto;max-height:none}#hoverpanel .hpanel{flex:none}#hoverpanel .panel-body{max-height:40vh}}
+#privbtn{background:#39424e;color:#fff}
+#privbtn[aria-pressed="true"]{background:#f7ecd2;color:#8f2d2d;font-weight:600}
+html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
+html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
+html.privacy-on input.priv{pointer-events:none}
+html.privacy-on input.priv::placeholder{color:transparent!important;opacity:0!important}
+</style></head><body>
+<header><div class="wh-left"><h1>Video Wall</h1><span class="appver">Teacher Audit · @@APP_VERSION@@</span><a href="/">← Back to audit</a></div>
+<button id="privbtn" aria-pressed="false">Hide names &amp; grades</button></header>
+<main>
+<p id="werr" class="err"></p>
+<div id="zoom">
+  <p><button class="secondary" id="backbtn">← Back to wall</button> <button class="secondary" id="prevstu">← Prev student</button> <button class="secondary" id="nextstu">Next student →</button> <span id="zoomtitle"></span> <span class="mut" id="fpsinfo"></span> <span class="mut">Tab / Shift-Tab: next / previous student (a changed grade is saved on the way) · Right-button drag on the video scrubs</span></p>
+  <div id="zoomwrap">
+    <div id="zoomvid">
+      <div id="zvwrap"><video id="zv" playsinline disablepictureinpicture></video></div>
+      <div id="zbar">
+        <button id="zplay" title="play / pause">▶</button>
+        <input type="range" id="zseek" min="0" max="1000" value="0">
+        <span id="ztime">--:-- / --:--</span>
+        <button id="zmute" title="mute / unmute">🔊</button>
+        <button id="zfull" title="fullscreen — the position bar stays">⛶</button>
+      </div>
+    </div>
+    <div class="w-vsplit" id="zoomsplit" role="separator" aria-orientation="vertical" title="Drag to resize video vs. inspector · double-click to reset"></div>
+    <div id="zoominfo">
+      <div id="studentcard"></div>
+      <div class="w-hsplit" data-zsplit="0" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
+      <section class="panel" data-panel="marks" data-state="collapsed">
+        <div class="panel-head"><h3 id="zmarks-title">Time marks</h3><span><button class="pbtn" data-expand title="expand / restore this panel">⤢</button><button class="pbtn" data-collapse title="collapse / expand this panel">▸</button></span></div>
+        <div class="panel-body">
+          <p style="margin-top:0"><button id="markbtn">⏱ Mark this time</button> <input id="marknote" placeholder="note (optional)" style="background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:6px;width:42%"> <span class="mut">or press M</span></p>
+          <div id="zmarks"></div>
+        </div>
+      </section>
+      <div class="w-hsplit" data-zsplit="1" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
+      <section class="panel" data-panel="critique" data-state="normal">
+        <div class="panel-head"><h3>Critique</h3><span><button class="pbtn" data-expand title="expand / restore this panel">⤢</button><button class="pbtn" data-collapse title="collapse / expand this panel">▾</button></span></div>
+        <div class="panel-body"><p id="zcritique" style="font-size:13.5px;line-height:1.5;margin-top:0;white-space:pre-line"></p></div>
+      </section>
+      <div class="w-hsplit" data-zsplit="2" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
+      <section class="panel" data-panel="transcript" data-state="normal">
+        <div class="panel-head"><h3>Transcript</h3><span><button class="pbtn" data-expand title="expand / restore this panel">⤢</button><button class="pbtn" data-collapse title="collapse / expand this panel">▾</button></span></div>
+        <div class="panel-body" id="transcriptbody"><div id="ztrans"></div></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div id="wall">
+  <div id="selbar" style="display:none"></div>
+  <div class="wall-topbar">
+  <div id="viewctl">
+  <label>Course <select id="fcourse"><option value="">All courses</option></select></label>
+  <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
+  <label>Student <input type="text" id="fstudent" placeholder="name or ID contains…"></label>
+  <label>Submitted from <input type="date" id="ffrom"></label>
+  <label>to <input type="date" id="fto"></label>
+  <label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
+  <label>Graded <select id="fgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
+  <label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
+  <button class="secondary" id="fdir" title="reverse the sort direction">Ascending ↑</button>
+  <label>Group by <select id="fgroup"><option value="none">No grouping</option><option value="course">Course</option><option value="hw">Homework</option><option value="date">Date submitted</option><option value="examined">Examined</option><option value="graded">Graded</option></select></label>
+  <button class="secondary" id="freset">Reset view</button>
+  <span class="mut" id="fcount"></span>
+  </div>
+  <div class="wall-hints" aria-label="Controls">
+    <span class="wh-chip"><kbd>Hover</kbd> hear audio</span><span class="wh-sep">·</span>
+    <span class="wh-chip"><kbd>Right-drag</kbd> scrub all</span><span class="wh-sep">·</span>
+    <span class="wh-chip"><kbd>Click</kbd> zoom</span><span class="wh-sep">·</span>
+    <span class="wh-chip"><kbd>Space</kbd> play/pause</span><span class="wh-sep">·</span>
+    <span class="wh-chip"><kbd>←/→</kbd> frame</span>
+  </div>
+  </div>
+  <p style="margin:6px 0 8px"><label>Zoom <input type="range" id="tilesize" min="220" max="680" step="20" value="340" style="vertical-align:middle;width:200px"></label> <span class="mut" id="zoomlabel"></span>
+  <button class="secondary" id="prevp">← Prev</button> <span id="pageinfo"></span> <button class="secondary" id="nextp">Next →</button>
+  <span class="mut" id="wallcount"></span>
+  <button class="secondary" id="exportmarks">Export marks (.txt)</button> <span class="mut" id="markcount"></span>
+  <button class="secondary" id="attbtn" style="display:none">All attempts</button> <span class="mut" id="attstatus"></span></p>
+  <div id="wallwrap">
+  <div class="grid" id="grid"></div>
+  <div class="w-vsplit" id="wallsplit" role="separator" aria-orientation="vertical" title="Drag to resize right panel · double-click to reset"></div>
+  <aside id="hoverpanel" aria-label="Selected take details">
+    <div id="hpcard"></div>
+    <div class="w-hsplit" data-hsplit="0" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
+    <section class="hpanel" data-hpanel="marks"><div class="panel-head"><h3 id="hpmarks-title">Time marks</h3><span><button class="pbtn" data-hcollapse title="collapse / expand this section">▸</button></span></div><div class="panel-body"><div id="hpmarks"></div></div></section>
+    <div class="w-hsplit" data-hsplit="1" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
+    <section class="hpanel" data-hpanel="critique"><div class="panel-head"><h3>Critique</h3><span><button class="pbtn" data-hcollapse title="collapse / expand this section">▾</button></span></div><div class="panel-body"><p id="hpcritique" style="font-size:13.5px;line-height:1.5;margin-top:0;white-space:pre-line"></p></div></section>
+    <div class="w-hsplit" data-hsplit="2" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
+    <section class="hpanel" data-hpanel="transcript"><div class="panel-head"><h3>Transcript</h3><span><button class="pbtn" data-hcollapse title="collapse / expand this section">▾</button></span></div><div class="panel-body"><div id="hptrans"></div></div></section>
+  </aside>
+  </div>
+</div>
+</main>
+<div id="master">
+  <div class="row">
+    <button id="playall">▶ Play all</button>
+    <button class="secondary" id="pauseall">⏸ Pause all</button>
+    <strong id="pctlabel">0%</strong>
+    <span class="mut">master scrub — every showing video moves to the same fraction of its own length · Keys: Space = play/pause, ←/→ = step one frame (in zoom: one frame at the measured rate; Tab / Shift-Tab = next / previous student)</span>
+    <label>Speed <select id="speed"><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select></label>
+    <span class="mut" id="syncinfo"></span>
+  </div>
+  <input type="range" id="scrub" min="0" max="1000" value="0">
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let STUDENTS=[], page=0, zoomId=null, raf=null, MARKS={}, SCRUB=null, ZSCRUB=null;
+// ---- Privacy toggle (v45): same stored choice and root
+// class as the dashboard (see there). Hides student names
+// and grades behind grey bars on the tiles, in the side
+// panel and in the zoom view, at once and on later renders.
+const PRIVKEY="ta-privacy-v1";
+let PRIV=false;
+try{ PRIV=localStorage.getItem(PRIVKEY)==="1"; }catch(e){}
+function applyPrivacy(){
+  document.documentElement.classList.toggle("privacy-on",PRIV);
+  const b=$("privbtn");
+  if(b){ b.setAttribute("aria-pressed",PRIV?"true":"false");
+    b.textContent=PRIV? "Privacy on — names & grades hidden · Show them"
+                      : "Hide names & grades"; }
+  document.querySelectorAll("input.fin2").forEach(i=>{ i.disabled=PRIV; });
+}
+window.addEventListener("storage",e=>{
+  if(e.key===PRIVKEY){ PRIV=e.newValue==="1"; applyPrivacy(); } });
+// WALLPLAY (v42): the ids of the wall tiles that were playing
+// when the zoom view opened; Back restores exactly that set,
+// so the wall comes back as it was.
+let WALLPLAY=new Set();
+// WALLDIRTY (v60): the full load replaced the wall's data
+// while the zoom view was open (load() does not render
+// then). Back rebuilds the wall in that case only; on an
+// ordinary return the tiles are kept alive, frames and
+// buffered ranges intact.
+let WALLDIRTY=false;
+// ---- The wall's desired state (v69): the one place the
+// wall's playback intent lives. The master fraction every
+// showing tile should sit at (or advance from, while
+// playing), the wall-level play intent (Play all), the
+// tiles individually set playing (a hover, the zoom
+// return) or individually paused by the teacher, and the
+// speed. (The grouping/filter selection is desired state
+// too and stays where it has lived since v29: the
+// persisted shared VIEW below.) Before v69 intent was
+// scattered across per-element flags (_wantPlay,
+// _autoplay) that the v64–v68 stall watchdog's case
+// branches each read differently, and tiles stranded in
+// states no branch covered; now the helpers below express
+// intent here, and the periodic reconciler
+// (reconcileWall) is the only mechanism that corrects
+// tiles toward it. The state is persisted, so the zoom
+// round trip and a page reload restore the wall where
+// the teacher left it — the fraction always; the playing
+// intent too (the tiles are muted, which both Chrome
+// and Firefox allow to autoplay; a browser that refuses
+// leaves the tiles paused at the right fraction, and
+// the first click plays them).
+const WALLSTATEKEY="ta-wallstate-v1";
+const WALLSTATE={frac:0, playing:false, speed:1,
+                 playIds:new Set(), pausedIds:new Set()};
+function saveWallState(){
+  try{ localStorage.setItem(WALLSTATEKEY, JSON.stringify({
+    frac:WALLSTATE.frac, playing:WALLSTATE.playing,
+    speed:WALLSTATE.speed,
+    playIds:[...WALLSTATE.playIds],
+    pausedIds:[...WALLSTATE.pausedIds]})); }catch(e){}
+}
+try{ const ws=JSON.parse(localStorage.getItem(WALLSTATEKEY)||"null");
+  if(ws){
+    WALLSTATE.frac=Math.min(1,Math.max(0,+ws.frac||0));
+    WALLSTATE.playing=!!ws.playing;
+    if(+ws.speed>0) WALLSTATE.speed=+ws.speed;
+    if(Array.isArray(ws.playIds))
+      WALLSTATE.playIds=new Set(ws.playIds.map(String));
+    if(Array.isArray(ws.pausedIds))
+      WALLSTATE.pausedIds=new Set(ws.pausedIds.map(String));
+  } }catch(e){}
+let _wsSavedAt=0;
+function tileIdOf(v){
+  const t=v && v.closest ? v.closest(".tile") : null;
+  return t? t.dataset.id : null;
+}
+function desiredPlaying(v){
+  // A tile should be playing iff it has not ended, the
+  // teacher has not individually paused it, and the wall
+  // wants it playing — wall-level, or the tile was
+  // individually set playing. The zoom video is a single
+  // persistent element, never rebuilt, so its intent
+  // register lives on the element itself (_wantPlay,
+  // written by its play/pause paths and playAfterSeek).
+  if(v.ended) return false;
+  const id=tileIdOf(v);
+  if(id===null) return !!v._wantPlay;
+  if(WALLSTATE.pausedIds.has(id)) return false;
+  return WALLSTATE.playing || WALLSTATE.playIds.has(id);
+}
+function intentOn(v){
+  // The desire check the deferred-play path consults when
+  // it fires: a play a later pause has replaced does
+  // not run.
+  return v===$("zv")? !!v._wantPlay : desiredPlaying(v);
+}
+function projectIntent(v){
+  // Write the desired state onto the element's intent
+  // register, so anything that reads _wantPlay (the error
+  // recovery, the harness timelines) reads the wall's one
+  // desire, never a second opinion.
+  const id=tileIdOf(v); if(id===null) return;
+  const d=desiredPlaying(v);
+  v._wantPlay=d; v._projPlay=d;
+}
+function syncIntent(v){
+  // Fold an out-of-band write to a tile's intent register
+  // (a path that still writes _wantPlay directly) into
+  // WALLSTATE, then project. The wall's own writers go
+  // through the state helpers, so adoption only ever
+  // fires for a write that bypassed them — either way
+  // there is exactly one desired state afterwards.
+  const id=tileIdOf(v); if(id===null) return;
+  if(v._projPlay!==undefined && !!v._wantPlay!==v._projPlay){
+    if(v._wantPlay){ WALLSTATE.playIds.add(id);
+                     WALLSTATE.pausedIds.delete(id); }
+    else { WALLSTATE.pausedIds.add(id);
+           WALLSTATE.playIds.delete(id); }
+    saveWallState();
+  }
+  projectIntent(v);
+}
+// ---- Shared submission view (v29): select / sort / filter /
+// group by course, student, date, homework, examined and graded.
+// The same stored view drives the dashboard's submissions table;
+// "graded" means a grade is present (the signed grade, or a
+// teacher final grade).
+const VIEWKEY="ta-view-v1";
+const VIEWDEF={course:"",hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
+let VIEW={...VIEWDEF};
+try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
+let VIEWLIST=[];
+// ---- Table → wall selection hand-off (v33): when the
+// dashboard's "View selected on wall" activated a ticked set,
+// the wall shows exactly those units; the shared view's filters
+// are overridden (its sort still orders the selection) until
+// Clear selection is used.
+const SELKEY="ta-wall-selection-v1";
+let SELMODE=false, SELSET=new Set();
+try{ const v=JSON.parse(localStorage.getItem(SELKEY)||"null");
+  if(v&&v.active&&Array.isArray(v.keys)&&v.keys.length){ SELMODE=true; SELSET=new Set(v.keys); } }catch(e){}
+function saveSelW(){ try{ localStorage.setItem(SELKEY,JSON.stringify({keys:[...SELSET],active:SELMODE})); }catch(e){} }
+function saveView(){ try{ localStorage.setItem(VIEWKEY,JSON.stringify(VIEW)); }catch(e){} }
+function isGradedW(s){ return s.score!=null || s.final_score!=null; }
+function effGradeW(s){ return s.final_score ?? s.score; }
+function cmpRank(a,b){ return a<b?-1:a>b?1:0; }
+function dayLabelW(ts){ if(!ts) return "No date"; const d=new Date(ts);
+  return isNaN(d)? "No date" : d.toLocaleDateString(undefined,{weekday:"short",year:"numeric",month:"short",day:"numeric"}); }
+function groupLabelW(s){
+  switch(VIEW.group){
+    case "course": return s.course_name || (s.source==="demo"? "Test examples":"No course");
+    case "hw": return s.assignment_name || (s.source==="demo"? "Test examples":"No homework");
+    case "date": return dayLabelW(s.submitted_at);
+    case "examined": return s.examined? "Examined":"Not examined";
+    case "graded": return isGradedW(s)? "Graded":"Not graded";
+  } return "";
+}
+function groupRankW(s){
+  switch(VIEW.group){
+    case "examined": return s.examined?1:0;
+    case "graded": return isGradedW(s)?1:0;
+    case "date": { const t=Date.parse(s.submitted_at||"");
+      return isNaN(t)? Number.POSITIVE_INFINITY : -Math.floor(t/86400000); }
+    case "course": return (s.course_name || (s.source==="demo"? "￾":"￿")).toLowerCase();
+    case "hw": return (s.assignment_name || (s.source==="demo"? "￾":"￿")).toLowerCase();
+  } return 0;
+}
+function sortValW(s){
+  switch(VIEW.sort){
+    case "student": return (s.name||"").toLowerCase();
+    case "course": return (s.course_name||"").toLowerCase();
+    case "hw": return (s.assignment_name||"").toLowerCase();
+    case "examined": return s.examined?1:0;
+    case "date": { const t=Date.parse(s.submitted_at||""); return isNaN(t)? null:t; }
+    case "grade": return effGradeW(s);
+  } return 0;
+}
+function cmpSortW(a,b){
+  const va=sortValW(a), vb=sortValW(b);
+  if(va==null && vb==null) return 0;
+  if(va==null) return 1; if(vb==null) return -1;
+  return cmpRank(va,vb)*VIEW.dir;
+}
+function matchesW(s){
+  if(VIEW.course && (s.course_name||"")!==VIEW.course) return false;
+  if(VIEW.hw && (s.assignment_name||"")!==VIEW.hw) return false;
+  if(VIEW.student){ const q=VIEW.student.toLowerCase();
+    if(!(s.name||"").toLowerCase().includes(q)
+       && !String(s.user_id??s.id).toLowerCase().includes(q)) return false; }
+  if(VIEW.from || VIEW.to){ const t=Date.parse(s.submitted_at||"");
+    if(isNaN(t)) return false;
+    if(VIEW.from && t<new Date(VIEW.from+"T00:00:00").getTime()) return false;
+    if(VIEW.to && t>new Date(VIEW.to+"T23:59:59.999").getTime()) return false; }
+  if(VIEW.exam==="examined" && !s.examined) return false;
+  if(VIEW.exam==="unexamined" && s.examined) return false;
+  if(VIEW.graded==="graded" && !isGradedW(s)) return false;
+  if(VIEW.graded==="ungraded" && isGradedW(s)) return false;
+  return true;
+}
+function arrangeW(list){
+  const out=list.filter(matchesW);
+  out.sort((a,b)=>{
+    if(VIEW.group!=="none"){ const c=cmpRank(groupRankW(a),groupRankW(b)); if(c) return c; }
+    const c=cmpSortW(a,b); if(c) return c;
+    return cmpRank((a.name||"").toLowerCase(), (b.name||"").toLowerCase());
+  });
+  return out;
+}
+function setOptsW(id, vals, allLabel, cur){
+  const el=$(id); if(!el) return cur;
+  const all=(cur && !vals.includes(cur))? [...vals,cur] : vals;
+  el.innerHTML='<option value="">'+allLabel+"</option>"+
+    all.map(x=>'<option value="'+esc(x)+'"'+(x===cur?" selected":"")+">"+esc(x)+"</option>").join("");
+  return cur;
+}
+function syncViewOptionsW(){
+  const courses=[...new Set(STUDENTS.map(s=>s.course_name).filter(Boolean))].sort();
+  VIEW.course=setOptsW("fcourse",courses,"All courses",VIEW.course);
+  const hws=[...new Set(STUDENTS.filter(s=>!VIEW.course || s.course_name===VIEW.course)
+    .map(s=>s.assignment_name).filter(Boolean))].sort();
+  VIEW.hw=setOptsW("fhw",hws,"All homework",VIEW.hw);
+}
+function paintViewControlsW(){
+  const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
+  set("fcourse",VIEW.course); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
+  set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
+  set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
+  const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
+}
+function bindViewW(){
+  $("fcourse").onchange=e=>{ VIEW.course=e.target.value; saveView(); page=0; render(); };
+  $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); page=0; render(); };
+  $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); page=0; render(); };
+  $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); page=0; render(); };
+  $("fto").onchange=e=>{ VIEW.to=e.target.value; saveView(); page=0; render(); };
+  $("fexam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); page=0; render(); };
+  $("fgraded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); page=0; render(); };
+  $("fsort").onchange=e=>{ VIEW.sort=e.target.value;
+    VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade")? -1:1; saveView(); page=0; render(); };
+  $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); render(); };
+  $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); page=0; render(); };
+  $("freset").onclick=()=>{ VIEW={...VIEWDEF}; saveView(); page=0; render(); };
+}
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+// ---- Critique grade redaction (v47): the critique is
+// free text that can itself state the grades. Only the
+// numerical grades are wrapped in priv spans — the
+// fraction forms (4/5, 9/10, 4 out of 5) wherever they
+// appear, and a number following completeness,
+// accuracy, score, grade, mark, earned or awarded
+// within a short gap, with an optional fraction, out-of
+// or % suffix. The rest of the text, content numbers
+// included, stays readable while privacy is on. A grade
+// written as words is not caught.
+const GRADE_RE=/\d+(?:\.\d+)?\s*(?:\/\s*(?:5|10)\b|out of\s+(?:5|10)\b)|((?:completeness|accuracy|score|grade|marks?|earned|awarded)\b[^0-9]{0,20}?)(\d+(?:\.\d+)?)(\s*(?:\/\s*(?:5|10)\b|out of\s+(?:5|10)\b|%))?/gi;
+function critiqueHtml(text){
+  return esc(text).replace(GRADE_RE,(m,pre,num,suf)=>{
+    if(num===undefined) return '<span class="priv">'+m+"</span>";
+    return pre+'<span class="priv">'+num+(suf||"")+"</span>"; });
+}
+// ---- Transcript name redaction (v76): a transcript is
+// free text that can itself state a student's name or
+// ID. The two transcript blocks (#hptrans on the hover
+// panel, #ztrans in the zoom view) no longer carry the
+// priv class — the v66 whole-bar treatment of these two
+// blocks no longer applies — and each chunk is rendered
+// through transcriptHtml, which wraps only specific
+// names in priv spans, so the rest of the transcript
+// stays readable while privacy is on. One regular
+// expression is built from the wall roster (STUDENTS,
+// the data the wall page already holds), cached and
+// rebuilt when the roster changes, as the dashboard's
+// activityRegex is: for each student the full name, its
+// "Last, First" form, each individual name part (first
+// name and last name separately, length over 1), and
+// the student ID (the user_id and the unit id, as
+// present in the wall payload) — longest first, each
+// alternative regex-escaped. Matching is
+// case-insensitive (a name at a sentence start against
+// the roster's capitalisation, and ASR lower-casing),
+// and the transcript's original casing is preserved
+// inside the span. A match flanked by more letters (a
+// name) or more digits (an ID) is not a match, the
+// same flank guard as activityMsgNode, so longer words
+// and longer numbers are untouched. The helper is
+// called at render time, after the roster has loaded,
+// so a roster that arrives after the page does is
+// covered on the next render. Every piece of the
+// transcript text is escaped as it is copied out, so
+// no transcript text reaches the page as markup. A
+// name the roster does not hold is not caught.
+let TRANSRE=null, TRANSREKEY="";
+function transcriptRegex(){
+  const vals=new Set();
+  STUDENTS.forEach(s=>{ const nm=(s.name||"").trim();
+    if(nm){ vals.add(nm);
+      const parts=nm.split(/\s+/);
+      if(parts.length>1) vals.add(parts[parts.length-1]+", "+parts.slice(0,-1).join(" "));
+      parts.forEach(p=>{ if(p.length>1) vals.add(p); }); }
+    if(s.user_id!=null && String(s.user_id)) vals.add(String(s.user_id));
+    if(s.id!=null && String(s.id)) vals.add(String(s.id)); });
+  const arr=[...vals].filter(v=>v.length>1)
+    .sort((a,b)=>b.length-a.length);
+  const key=arr.join("\n");
+  if(key!==TRANSREKEY){ TRANSREKEY=key;
+    TRANSRE=arr.length? new RegExp(arr.map(v=>
+      v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|"),"gi") : null; }
+  return TRANSRE;
+}
+function transcriptHtml(text){
+  const src=String(text??"");
+  const re=transcriptRegex();
+  if(!re) return esc(src);
+  let out="", last=0, m; re.lastIndex=0;
+  while((m=re.exec(src))){
+    const before=src[m.index-1]||"", after=src[m.index+m[0].length]||"";
+    const bad=/^\d+$/.test(m[0])
+      ? (/\d/.test(before)||/\d/.test(after))
+      : (/[A-Za-z]/.test(before)||/[A-Za-z]/.test(after));
+    if(bad) continue;
+    out+=esc(src.slice(last,m.index))
+      +'<span class="priv">'+esc(m[0])+"</span>";
+    last=m.index+m[0].length;
+    if(m[0].length===0) re.lastIndex++;
+  }
+  out+=esc(src.slice(last));
+  return out;
+}
+function fmt(s){if(s==null||isNaN(s))return "--:--";s=Math.round(s);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");}
+let CAP=6;
+function capacity(){
+  const wpx=parseInt($("tilesize").value||"340"), gap=12;
+  const main=document.querySelector("main");
+  const availW=(main? main.clientWidth:1200)-32-(window.innerWidth>900? 352:0);
+  const cols=Math.max(1,Math.floor((availW+gap)/(wpx+gap)));
+  const tileH=wpx*9/16+66;
+  const rows=Math.max(1,Math.floor((window.innerHeight-215+gap)/(tileH+gap)));
+  return cols*rows;
+}
+function pageSize(){return CAP;}
+function pages(){return Math.max(1,Math.ceil(VIEWLIST.length/pageSize()));}
+function showing(){return VIEWLIST.slice(page*pageSize(), page*pageSize()+pageSize());}
+function vids(){return [...document.querySelectorAll("#grid video")];}
+function frac(v){return v.duration? v.currentTime/v.duration : 0;}
+// Every tile and zoom video element ever created (v64).
+// Rebuilding the grid discards its elements from the
+// document, and a discarded element that was playing keeps
+// playing — audibly — while no document query can reach it
+// (the stuck-audio defect: a Group by change, a sort, a
+// filter or a page turn rebuilt the grid under a playing
+// tile, and the orphan sounded on under the next hovered
+// tile). The registry is the backstop: claimAudio() and
+// the stall watchdog also sweep registered elements that
+// are no longer in the document, muting and pausing them;
+// an element found paused and detached is pruned.
+const WALLVIDS=new Set();
+// The video element that currently owns the audio (v68):
+// claimAudio() is the wall's one audio choke point — every
+// unmute is preceded by a claim — so it records the owner
+// here, and refDuration() rates the tiles against the
+// owner's duration, so the audible tile plays at exactly
+// the wall speed. Null when no element owns the audio (or
+// the owner is the zoom video, which is not a tile).
+let AUDIOOWNER=null;
+function registerVid(v){ if(v) WALLVIDS.add(v); return v; }
+function sweepDetachedVids(except){
+  WALLVIDS.forEach(v=>{
+    if(v!==except && !v.isConnected){
+      v.muted=true;
+      if(!v.paused) v.pause();
+      if(v.paused) WALLVIDS.delete(v);
+    } });
+}
+function teardownGridVids(){
+  // Stop every video the grid is about to discard (v64):
+  // pause, mute and unload each one, mirroring the zoom
+  // view's teardown in closeZoom. Called at the start of
+  // render() and renderAttemptTiles(), before the grid's
+  // innerHTML is replaced.
+  if(AUDIOOWNER && vids().indexOf(AUDIOOWNER)>=0) AUDIOOWNER=null;
+  vids().forEach(v=>{ v.pause(); v.muted=true; v._wantPlay=false;
+    v.removeAttribute("src"); v.load(); });
+}
+function claimAudio(v){ AUDIOOWNER=v; document.querySelectorAll("video").forEach(o=>{ if(o!==v) o.muted=true; }); sweepDetachedVids(v); setSpeed(); }
+async function markExamined(id, via){
+  // Hovering a tile (its audio plays) or opening the zoom view
+  // marks the student examined. The badge flips in place; the
+  // unviewed-first order applies on the next load, so tiles never
+  // jump around under the mouse.
+  const s=STUDENTS.find(x=>x.id===id); if(!s||s.examined) return;
+  s.examined=true;
+  document.querySelectorAll('[data-exam="'+id+'"]').forEach(el=>{
+    el.innerHTML='<span class="badge ok">examined ✓</span>'; });
+  try{ await fetch("/api/examined",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({id:id,examined:true,via:via})}); }catch(e){}
+}
+function bindTiles(){
+  // Tile bindings shared by the student wall and the attempts
+  // wall (v32). Hovering a tile selects it for the side panel
+  // (a tap selects it too, on the way to opening the zoom view);
+  // the panel itself never touches playback or audio.
+  document.querySelectorAll(".tile").forEach(t=>{
+    t.addEventListener("mouseenter",()=>selectTile(t.dataset.id)); });
+  document.querySelectorAll(".tile").forEach(t=>t.onclick=e=>{
+    if(e.target.dataset.dl) return; openZoom(t.dataset.id);});
+  document.querySelectorAll(".tile video").forEach(v=>{
+    registerVid(v);
+    // Seek timing for the reconciler's stuck-seek rule
+    // (v60): when the current seek began, cleared when
+    // one completes; a completed seek also restores the
+    // tile's retry budget.
+    v.addEventListener("seeking",()=>{ v._seekSince=performance.now(); });
+    // v66/v69: an ended tile is out of the desired state
+    // (the reconciler must not revive it) — its register
+    // is projected from WALLSTATE, not written here. A
+    // tile whose duration arrives re-takes its
+    // fraction-true rate — the reference duration is the
+    // longest showing tile, which is only known once
+    // metadata lands.
+    v.addEventListener("ended",()=>{ projectIntent(v); });
+    // Error bookkeeping (v67, v69): the fraction is
+    // captured as the error fires, before any reload can
+    // reset the position; the correction itself is the
+    // reconciler's error rule (recoverErroredTile),
+    // applied on its tick — the event records, it does
+    // not act, so no code path fights the reconciler.
+    // Before v67 no 'error' handler existed and an
+    // errored tile stayed black for the session. A frame
+    // arriving restores the retry budget, the error
+    // having proved transient.
+    v.addEventListener("error",()=>{ if(v._errFrac===undefined) v._errFrac=effFrac(v); });
+    v.addEventListener("loadeddata",()=>{ v._errRetries=0; v._errFrac=undefined; });
+    // A duration arrival can change the reference (the
+    // longest showing tile), so every tile's rate is
+    // recomputed, not just this tile's: a tile whose
+    // metadata landed while a longer tile was still
+    // loading would otherwise keep the rate computed
+    // against the shorter reference for the session.
+    v.addEventListener("loadedmetadata",()=>{ setSpeed(); });
+    v.addEventListener("durationchange",()=>{ setSpeed(); });
+    v.addEventListener("seeked",()=>{ v._seekSince=0; v._stallRetries=0;
+      // A landed scrub target is discharged (v65): the tile
+      // is at the position the wall asked for, so the badge
+      // and the reconciler go back to the real position.
+      if(v._targetFrac!==undefined && v.duration
+          && Math.abs(v.currentTime/v.duration-v._targetFrac)<=0.06){
+        delete v._targetFrac; v._stallWindow=undefined; } });
+    v.addEventListener("mouseenter",()=>{ if(SCRUB) return;
+      claimAudio(v); v.muted=false;
+      markExamined(v.closest(".tile").dataset.id,"hover");
+      // A tile already slated to play (a deferred play from
+      // the Back restore) is not claimed as a hover play, so
+      // the pointer leaving it again does not stop it.
+      if(v.paused && !desiredPlaying(v)){ v.dataset.hoverplay="1"; playTile(v); } });
+    v.addEventListener("mouseleave",()=>{ if(SCRUB && SCRUB.v===v) return;
+      v.muted=true;
+      // Hover leave releases the audio (v68): with no
+      // audible tile, the rate reference returns to the
+      // longest showing tile, so the tiles re-rate here.
+      if(AUDIOOWNER===v){ AUDIOOWNER=null; setSpeed(); }
+      // v69: a hover play ends as an individual pause in
+      // WALLSTATE (the wall-level intent is untouched);
+      // the pause is immediate here and the reconciler
+      // holds it from then on.
+      if(v.dataset.hoverplay){ const id=tileIdOf(v);
+        if(id!==null){ WALLSTATE.playIds.delete(id);
+          WALLSTATE.pausedIds.add(id); saveWallState(); }
+        v._autoplay=false; v.pause(); projectIntent(v);
+        delete v.dataset.hoverplay; } });
+    v.addEventListener("mousedown",e=>{
+      // Right-button drag scrubs: horizontal motion moves every
+      // showing video to the same fraction of its own length
+      // (one tile width of travel = the whole take), while the
+      // hovered video keeps the focus and the audio. The left
+      // button is untouched: a click still opens the zoom view.
+      if(e.button!==2) return;
+      e.preventDefault();
+      claimAudio(v); v.muted=false;
+      SCRUB={v:v, x0:e.clientX, f0:frac(v),
+             w:Math.max(50, v.getBoundingClientRect().width)};
+      document.body.style.cursor="ew-resize";
+    });
+  });
+  document.querySelectorAll("[data-dl]").forEach(b=>b.onclick=async e=>{
+    e.stopPropagation(); b.disabled=true; b.textContent="Downloading…";
+    try{ const r=await fetch("/api/videos/download",{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({id:b.dataset.dl})}); const j=await r.json();
+      if(!r.ok) throw new Error(j.error);
+      if(ATT.on && ATT.key) await loadAttempts(ATT.key); else await load(); }
+    catch(err){ const msg=String(err.message||err);
+      // The error appears beside this button, where the teacher
+      // is looking (and in the header line as well).
+      $("werr").textContent=msg;
+      let sib=b.nextElementSibling;
+      if(!sib||!sib.classList.contains("err")){ sib=document.createElement("p"); sib.className="err"; b.after(sib); }
+      sib.textContent=msg; if(sib.scrollIntoView) sib.scrollIntoView({block:"nearest"});
+      b.disabled=false; b.textContent="Download at medium resolution (480p)"; }});
+}
+let HOVER={id:null, cache:{}};
+let ATT={on:false, key:null, rows:[]};
+// ATTKEEP (v33): a focus deep link may open the attempts view
+// for a unit the shared view has not narrowed to; while it is
+// set, render() does not clear the attempts view for that.
+let ATTKEEP=false;
+function currentTiles(){ return ATT.on? ATT.rows : showing(); }
+function findTile(id){
+  return STUDENTS.find(x=>x.id===id) || ATT.rows.find(x=>x.id===id) || null;
+}
+function selectTile(id){
+  const s=findTile(id); if(!s) return;
+  HOVER.id=id;
+  if(!HOVER.cache[id]) HOVER.cache[id]=s;
+  renderHoverPanel();
+  document.querySelectorAll(".tile").forEach(t=>
+    t.classList.toggle("sel", t.dataset.id===id));
+}
+function renderHoverPanel(){
+  // The wall's side panel (v32): the selected tile's text
+  // information in the zoom view's form — student card, time
+  // marks, critique, transcript — while the collage stays up.
+  // Text only: selecting never changes which tile plays or is
+  // audible. The zoom view's per-student data (the wall payload,
+  // plus the marks store) is the source, cached per student.
+  const s=HOVER.id? findTile(HOVER.id):null;
+  if(!s){
+    $("hpcard").innerHTML='<p class="mut" style="margin:2px 0">No takes in the current view.</p>';
+    $("hpmarks").innerHTML=""; $("hpcritique").textContent="—";
+    $("hptrans").innerHTML=""; return;
+  }
+  if(!HOVER.cache[s.id]) HOVER.cache[s.id]=s;
+  const d=HOVER.cache[s.id];
+  $("hpcard").innerHTML=
+    '<p style="margin:2px 0"><strong class="priv">'+esc(d.name)+'</strong></p>'+
+    (d.context? '<p class="mut" style="margin:2px 0">'+esc(d.context)+'</p>':"")+
+    (d.pkg? '<p class="mut" style="margin:2px 0">package '+esc(d.pkg)+'</p>':"")+
+    (d.pkg_mismatch? '<p style="margin:2px 0"><span class="badge bad">package mismatch</span> <span class="mut">submitted under '+esc(d.pkg||"")+" · this assignment expects "+esc(d.expected_pkg||"")+'</span></p>':"")+
+    (d.submitted_at? '<p class="mut" style="margin:2px 0">submitted '+esc(dayLabelW(d.submitted_at))+'</p>':"")+
+    (d.attempt!=null && !d.attempt_label? '<p class="mut" style="margin:2px 0">attempt '+esc(d.attempt)+'</p>':"")+
+    (d.attempt_label? '<p class="mut" style="margin:2px 0">'+esc(d.attempt_label)+'</p>':"")+
+    '<p style="margin:4px 0"><span class="badge '+(d.source==="demo"?"demo":"")+'">'+esc(d.source==="demo"?"DEMO":d.source)+'</span>'+
+    '<span class="badge '+(d.integrity==="clean"?"ok":d.integrity==="not checked"?"":"bad")+'">'+esc(d.integrity)+'</span>'+
+    (d.examined? '<span class="badge ok">examined ✓</span>':"")+"</p>"+
+    "<p style='margin:4px 0'><strong>Grade:</strong> <span class='priv'>"+(d.score==null?"—":esc(d.score)+" / 10")+
+    (d.completeness!=null? ' <span class="mut">(completeness '+esc(d.completeness)+", accuracy "+esc(d.accuracy)+")</span>":"")+
+    (d.final_score!=null? ' · <strong>final '+esc(d.final_score)+" / 10</strong>":"")+"</span></p>"+
+    (d.youtube? '<p style="margin:2px 0"><a href="'+esc(d.youtube)+'" target="_blank" rel="noopener" style="color:#9fc3e8">Open on YouTube ↗</a></p>':"");
+  const marks=(MARKS[d.id]&&MARKS[d.id].marks)||[];
+  if($("hpmarks-title")) $("hpmarks-title").textContent=marks.length? "Time marks ("+marks.length+")" : "Time marks";
+  if(hpMarksManualId!==d.id){
+    if(marks.length>0) HPCOLLAPSED.delete("marks");
+    else HPCOLLAPSED.add("marks");
+    applyHoverCollapsed();
+  }
+  $("hpmarks").innerHTML= marks.length
+    ? marks.map(m=>'<div class="chunk"><span class="t">'+fmt(m.t)+'</span>'+esc(m.note||"")+"</div>").join("")
+    : '<p class="mut" style="margin:0">No time marks.</p>';
+  $("hpcritique").innerHTML=critiqueHtml(d.critique||"—");
+  HOVER.lastAct=-1;
+  $("hptrans").innerHTML=(d.transcript&&d.transcript.length)
+    ? d.transcript.map((c,i)=>'<div class="chunk" data-i="'+i+'"><span class="t">'+fmt(c.t)+'</span>'+transcriptHtml(c.text)+"</div>").join("")
+    : '<p class="mut" style="margin:0">No transcript.</p>';
+}
+function syncHoverTranscript(){
+  // The wall panel's transcript follows the selected tile
+  // while it plays (v44), as the zoom view's transcript
+  // follows its video: the chunk being spoken is marked
+  // and kept visible inside the transcript section.
+  const id=HOVER.id; if(!id) return;
+  const v=tileVideo(id); if(!v || v.paused) return;
+  const s=findTile(id);
+  if(!s || !s.transcript || !s.transcript.length) return;
+  const t=v.currentTime; let act=-1;
+  s.transcript.forEach((c,i)=>{ if(c.t<=t) act=i; });
+  if(act<0 || act===HOVER.lastAct) return;
+  const body=document.querySelector(
+    '[data-hpanel="transcript"] .panel-body');
+  // A collapsed section's body is display:none: nothing can
+  // be scrolled into view, and recording the chunk as seen
+  // would leave it off-screen when the section is expanded
+  // again — wait for a later frame instead.
+  if(body && body.clientHeight===0) return;
+  HOVER.lastAct=act;
+  const chunks=document.querySelectorAll("#hptrans .chunk");
+  chunks.forEach((el,i)=>el.classList.toggle("active", i===act));
+  const el=chunks[act]; if(!el || !body) return;
+  const br=body.getBoundingClientRect(),
+        er=el.getBoundingClientRect();
+  if(er.top<br.top || er.bottom>br.bottom)
+    body.scrollTop=Math.max(0,
+      body.scrollTop+(er.top-br.top)-body.clientHeight/2);
+}
+function syncHoverSelection(){
+  const tiles=currentTiles();
+  if(!tiles.length){ HOVER.id=null; renderHoverPanel(); return; }
+  if(!tiles.some(s=>s.id===HOVER.id)) selectTile(tiles[0].id);
+  else selectTile(HOVER.id);
+}
+// Collapsible hover-panel sections (v34): the same collapse the
+// zoom view's panels have, in the simpler form the fixed-height
+// column needs — a collapsed section is its title bar only and
+// the sections still expanded share the freed height. The
+// student card is not a section and never collapses. State is
+// wall-local (ta-wall-hover-v1) and restored on load.
+const WLAYOUTKEY="ta-wall-layout-v1";
+const WLAYOUT_DEF=()=>({
+  wallPanelW: Math.round(Math.max(340, Math.min(460, window.innerWidth*0.22))),
+  hpCardH: null,
+  hpWeights: {marks:0.6, critique:1, transcript:1},
+  zoomPanelW: Math.round(Math.max(360, Math.min(620, window.innerWidth*0.34))),
+  zCardH: null,
+  zWeights: {marks:0.6, critique:1, transcript:1},
+});
+let WLAYOUT=WLAYOUT_DEF();
+try{
+  const wl=JSON.parse(localStorage.getItem(WLAYOUTKEY)||"null");
+  if(wl && typeof wl==="object"){
+    if(+wl.wallPanelW>0) WLAYOUT.wallPanelW=+wl.wallPanelW;
+    if(+wl.hpCardH>0) WLAYOUT.hpCardH=+wl.hpCardH;
+    if(wl.hpWeights && typeof wl.hpWeights==="object") WLAYOUT.hpWeights={...WLAYOUT.hpWeights,...wl.hpWeights};
+    if(+wl.zoomPanelW>0) WLAYOUT.zoomPanelW=+wl.zoomPanelW;
+    if(+wl.zCardH>0) WLAYOUT.zCardH=+wl.zCardH;
+    if(wl.zWeights && typeof wl.zWeights==="object") WLAYOUT.zWeights={...WLAYOUT.zWeights,...wl.zWeights};
+  }
+}catch(e){}
+function saveWallLayout(){ try{ localStorage.setItem(WLAYOUTKEY,JSON.stringify(WLAYOUT)); }catch(e){} }
+const HPKEY="ta-wall-hover-v1";
+let HPCOLLAPSED=new Set(["marks"]);
+let hpMarksManualId=null;
+try{ const hv=JSON.parse(localStorage.getItem(HPKEY)||"null");
+  if(Array.isArray(hv)) HPCOLLAPSED=new Set(hv.filter(x=>x!=="marks").concat(["marks"])); }catch(e){}
+function applyHoverLayout(){
+  const hp=$("hoverpanel"); if(!hp) return;
+  if(window.innerWidth>900){
+    const wrap=$("wallwrap");
+    const maxW=wrap&&wrap.clientWidth? Math.max(300, Math.round(wrap.clientWidth*0.55)) : 700;
+    const w=Math.round(Math.max(260, Math.min(maxW, WLAYOUT.wallPanelW)));
+    hp.style.flex="0 0 "+w+"px"; hp.style.width=w+"px";
+  } else {
+    hp.style.flex=""; hp.style.width="";
+  }
+  const card=$("hpcard");
+  if(card){
+    if(window.innerWidth>900 && WLAYOUT.hpCardH){
+      card.style.height=Math.round(WLAYOUT.hpCardH)+"px";
+      card.style.flex="0 0 auto";
+    } else {
+      card.style.height=""; card.style.flex="0 0 auto";
+    }
+  }
+  document.querySelectorAll("#hoverpanel .hpanel").forEach(p=>{
+    const name=p.dataset.hpanel;
+    const off=HPCOLLAPSED.has(name);
+    p.classList.toggle("collapsed", off);
+    if(off){ p.style.flex="0 0 auto"; }
+    else {
+      const wt=Math.max(0.15, Number(WLAYOUT.hpWeights[name])||1);
+      p.style.flex=wt+" 1 0";
+    }
+    const b=p.querySelector("[data-hcollapse]");
+    if(b) b.textContent= off? "▸":"▾";
+  });
+}
+function applyHoverCollapsed(){ applyHoverLayout(); }
+function toggleHoverSection(name){
+  if(name==="marks") hpMarksManualId=HOVER.id;
+  if(HPCOLLAPSED.has(name)) HPCOLLAPSED.delete(name);
+  else HPCOLLAPSED.add(name);
+  try{ localStorage.setItem(HPKEY,JSON.stringify([...HPCOLLAPSED].filter(x=>x!=="marks"))); }catch(e){}
+  applyHoverCollapsed();
+}
+document.querySelectorAll("#hoverpanel .hpanel").forEach(p=>{
+  const head=p.querySelector(".panel-head");
+  head.addEventListener("click", e=>{
+    if(e.target.closest("button")) return;
+    toggleHoverSection(p.dataset.hpanel);
+  });
+  const btn=p.querySelector("[data-hcollapse]");
+  if(btn) btn.addEventListener("click", ()=>toggleHoverSection(p.dataset.hpanel));
+});
+applyHoverLayout();
+function narrowedUnit(){
+  // Exactly one student and one homework in the current view
+  // (test examples excluded) — the attempts toggle's condition.
+  if(VIEW.group!=="none") return null;
+  const rows=VIEWLIST.filter(s=>s.source!=="demo");
+  if(!rows.length) return null;
+  if(new Set(rows.map(s=>s.user_id??s.id)).size!==1) return null;
+  if(new Set(rows.map(s=>s.assignment_name)).size!==1) return null;
+  return rows[0];
+}
+function syncAttBtn(){
+  const b=$("attbtn"); if(!b) return;
+  if(ATT.on){ b.style.display=""; b.textContent="Back to all students"; return; }
+  const u=narrowedUnit();
+  b.style.display=u? "":"none";
+  b.textContent="All attempts";
+}
+async function openAttempts(key){
+  $("attstatus").textContent="Loading attempts…";
+  try{
+    let r=await fetch("/api/wall/attempts?key="+encodeURIComponent(key));
+    let j=await r.json();
+    let rows=j.attempts||[];
+    if(rows.length<=1){
+      // Previous attempts are not on disk yet: fetch them on
+      // demand, beside the toggle that asked.
+      $("attstatus").textContent="Fetching previous attempts from Canvas…";
+      r=await fetch("/api/wall/attempts/fetch",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({key:key})});
+      j=await r.json(); if(!r.ok) throw new Error(j.error||"fetch failed");
+      rows=j.attempts||[];
+    }
+    ATT={on:true, key:key, rows:rows};
+    HOVER.id=null;
+    $("attstatus").textContent=rows.length+ " attempt(s) for this homework";
+    render();
+  }catch(e){ $("attstatus").textContent=String(e.message||e); }
+}
+async function loadAttempts(key){
+  const r=await fetch("/api/wall/attempts?key="+encodeURIComponent(key));
+  const j=await r.json(); ATT.rows=j.attempts||[]; render();
+}
+$("attbtn").onclick=()=>{
+  if(ATT.on){ ATT={on:false, key:null, rows:[]}; ATTKEEP=false; HOVER.id=null;
+    $("attstatus").textContent=""; render(); return; }
+  const u=narrowedUnit(); if(u) openAttempts(u.id);
+};
+function render(){
+  syncViewOptionsW(); paintViewControlsW();
+  if(SELMODE){
+    // A ticked selection from the table overrides the shared
+    // view's filters and grouping; its sort still applies (v33).
+    VIEWLIST=STUDENTS.filter(s=>SELSET.has(s.id));
+    VIEWLIST.sort((a,b)=>{ const c=cmpSortW(a,b); if(c) return c;
+      return cmpRank((a.name||"").toLowerCase(),(b.name||"").toLowerCase()); });
+    const sb=$("selbar");
+    sb.style.display="";
+    sb.innerHTML="Showing your "+VIEWLIST.length+" selected student(s) ticked in the submissions table"+
+      (SELSET.size>VIEWLIST.length? " — "+(SELSET.size-VIEWLIST.length)+" ticked unit(s) are not on the wall (not downloaded)":"")+
+      ". The view filters above are overridden while a selection is shown."+
+      '<button class="secondary" id="selclearw">Clear selection</button>';
+    $("selclearw").onclick=()=>{ SELMODE=false; saveSelW(); render(); };
+  } else {
+    VIEWLIST=arrangeW(STUDENTS);
+    $("selbar").style.display="none";
+  }
+  if(ATT.on && !ATTKEEP){ const u=narrowedUnit();
+    if(!u || u.id!==ATT.key){ ATT={on:false, key:null, rows:[]}; }
+  }
+  syncAttBtn();
+  if(ATT.on){ renderAttemptTiles(); return; }
+  CAP=capacity();
+  if(page>pages()-1) page=pages()-1;
+  if(page<0) page=0;
+  const sh=showing();
+  teardownGridVids();
+  const gcounts={};
+  if(VIEW.group!=="none") VIEWLIST.forEach(s=>{ const g=groupLabelW(s); gcounts[g]=(gcounts[g]||0)+1; });
+  const prevLast=(page>0 && VIEWLIST.length)? VIEWLIST[Math.min(page*pageSize()-1, VIEWLIST.length-1)] : null;
+  let lastGroup=null;
+  $("grid").style.gridTemplateColumns = "repeat(auto-fill,minmax("+parseInt($("tilesize").value||"340")+"px,1fr))";
+  $("zoomlabel").textContent=CAP+" per screen at this size";
+  $("grid").innerHTML=sh.map(s=>{
+    const g= s.score==null? "—" : s.score+" / 10";
+    const fin= s.final_score!=null? ' · final '+s.final_score+" / 10" : "";
+    let ghead="";
+    if(VIEW.group!=="none"){ const gl=groupLabelW(s);
+      if(gl!==lastGroup){ const cont=lastGroup===null && prevLast && groupLabelW(prevLast)===gl;
+        lastGroup=gl;
+        ghead='<div class="ghead">'+esc(gl)+' <span class="mut">· '+gcounts[gl]+" shown"+(cont?" · continued":"")+"</span></div>"; } }
+    return ghead+'<div class="tile" data-id="'+esc(s.id)+'">'+
+    (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
+      : '<div id="novideo">YouTube take not downloaded yet<br><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>')+
+    '<div class="nm"><span class="priv">'+esc(s.name)+'</span></div>'+
+    (s.context? '<div class="mut">'+esc(s.context)+'</div>':"")+
+    (s.pkg? '<div class="mut">package '+esc(s.pkg)+'</div>':"")+
+    (s.submitted_at? '<div class="mut">submitted '+esc(dayLabelW(s.submitted_at))+'</div>':"")+
+    '<span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+
+    '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
+    (s.pkg_mismatch? '<span class="badge bad">package mismatch</span>':"")+
+    '<span class="badge priv" data-gradebadge="'+esc(s.id)+'">grade '+g+fin+'</span>'+
+    '<span data-exam="'+esc(s.id)+'">'+(s.examined? '<span class="badge ok">examined ✓</span>' : '')+'</span>'+
+    '<span class="badge pct" id="pct_'+esc(s.id)+'">0% · '+fmt(s.duration_s)+'</span>'+
+    (s.youtube? ' <a class="mut" href="'+esc(s.youtube)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">YouTube ↗</a>':"")+
+    '</div>';}).join("");
+  bindTiles();
+  // v69: rebuilt tiles start at the wall's persisted
+  // fraction (the zoom round trip's Back path, a page
+  // change, a filter change) — before v69 a rebuild
+  // restarted every tile at 0 and only refit's manual
+  // capture/restore held positions. The deferred-seek
+  // plumbing (seekFrac) lands each tile as its metadata
+  // arrives; the reconciler holds the position after.
+  if(WALLSTATE.frac>0 && !ATT.on)
+    vids().forEach(v=>seekFrac(v,WALLSTATE.frac));
+  $("pageinfo").textContent="Screen "+(page+1)+" of "+pages();
+  $("wallcount").textContent=VIEWLIST.length+" of "+STUDENTS.length+" students shown ("+VIEWLIST.filter(s=>s.source==="demo").length+" demo shown)"+(SELMODE? " · selection from the table — the view filters are overridden":"");
+  $("fcount").textContent=VIEWLIST.length? "" : (STUDENTS.length? "No takes match the current view — change the selections above, or Reset view." : "");
+  $("prevp").disabled=page<=0; $("nextp").disabled=page>=pages()-1;
+  setSpeed(); updateMaster();
+  syncHoverSelection();
+  applyPrivacy();
+}
+function renderAttemptTiles(){
+  const g=$("grid");
+  teardownGridVids();
+  g.style.gridTemplateColumns="repeat(auto-fill,minmax("+parseInt($("tilesize").value||"340")+"px,1fr))";
+  g.innerHTML=ATT.rows.map(s=>{
+    const gr= s.score==null? "—" : s.score+" / 10";
+    return '<div class="tile" data-id="'+esc(s.id)+'">'+
+    (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
+      : '<div id="novideo">YouTube take not downloaded yet<br><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>')+
+    '<div class="nm"><span class="priv">'+esc(s.name)+'</span></div>'+
+    '<div><span class="badge '+(s.is_current?"ok":"warn")+'">'+esc(s.attempt_label)+'</span>'+
+    '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
+    (s.pkg_mismatch? '<span class="badge bad">package mismatch</span>':"")+
+    '<span class="badge priv">grade '+gr+'</span></div>'+
+    (s.pkg? '<div class="mut">package '+esc(s.pkg)+'</div>':"")+
+    (s.submitted_at? '<div class="mut">submitted '+esc(dayLabelW(s.submitted_at))+'</div>':"")+
+    (s.youtube? ' <a class="mut" href="'+esc(s.youtube)+'" target="_blank" rel="noopener" onclick="event.stopPropagation()">YouTube ↗</a>':"")+
+    '</div>';}).join("");
+  bindTiles();
+  $("pageinfo").textContent="Attempts view";
+  const nm=ATT.rows.length? ATT.rows[0].name : "";
+  $("wallcount").innerHTML=ATT.rows.length+' attempt(s) of <span class="priv">'+esc(nm)+"</span> for this homework";
+  $("fcount").textContent="";
+  syncHoverSelection();
+  applyPrivacy();
+}
+function playAfterSeek(v){
+  // Play once no seek is in flight (v52): a seek that lands
+  // while a play() request is pending cancels the request
+  // (the promise rejects with AbortError) and leaves the
+  // video paused — and on a long take, whose seek takes
+  // seconds of range fetching, the cancelled play can take
+  // the frame fetch with it, leaving the tile black. The
+  // v42 fix played as soon as the deferred seek was
+  // assigned, which is still inside that window: the seek
+  // has then only just started. Deferring to the seeked
+  // event closes it.
+  // v69: the desire is the caller's to have set (playTile,
+  // the reconciler, the zoom paths); the zoom video keeps
+  // its register on the element, a tile's is projected
+  // from WALLSTATE. The deferred finish consults the
+  // desire when it fires (intentOn), so a play a pause
+  // has since replaced never runs.
+  if(v===$("zv")) v._wantPlay=true;
+  if(!v.seeking){ const p=v.play(); if(p) p.catch(()=>{}); return; }
+  // The wait is time-boxed (v60): a seek whose range fetch
+  // has stalled never fires seeked at all, and an unboxed
+  // wait left the tile refusing to play until a reload.
+  // After 1.5 s the play goes ahead anyway — the browser
+  // starts playback when the frame arrives, and the
+  // reconciler re-issues the seek behind it. One wait per
+  // element at a time.
+  if(v._playWait) return;
+  v._playWait=true;
+  let done=false;
+  const finish=(timedOut)=>{
+    if(done) return; done=true;
+    v._playWait=false;
+    v.removeEventListener("seeked",onSeeked);
+    if(!timedOut && v.seeking){ playAfterSeek(v); return; }
+    if(!intentOn(v)) return;
+    const p=v.play(); if(p) p.catch(()=>{}); };
+  const onSeeked=()=>finish(false);
+  v.addEventListener("seeked",onSeeked);
+  setTimeout(()=>finish(true),1500);
+}
+function seekFrac(v,f){
+  // The intended fraction is recorded on the element (v65):
+  // while it is unlanded the badge shows it (never a reset
+  // 0%) and the reconciler owes the tile recovery toward
+  // it for as long as it takes — a far seek on a long take
+  // legitimately needs longer than the old 3 s patience,
+  // and a tile must not be abandoned at 0 with its target
+  // forgotten. A fresh target also earns a fresh patience
+  // window, and voids any earlier settled-position record
+  // (v69). The seeked handler in bindTiles discharges the
+  // target once the tile lands on it.
+  v._targetFrac=f; v._stallWindow=undefined; v._posSettled=undefined;
+  // A freshly rendered tile has no metadata yet (duration 0),
+  // so a seek aimed at it is remembered on the element and
+  // applied when loadedmetadata fires, instead of being
+  // dropped (v40: Back from the zoom view rebuilds the tiles
+  // with render() and then seeks — every tile used to land
+  // back at 0 because the seek ran before any duration
+  // existed).
+  if(v.duration){ v.currentTime=f*v.duration; return; }
+  v._wantFrac=f;
+  if(v._fracHook) return;
+  v._fracHook=true;
+  const land=()=>{
+    if(v._wantFrac!==undefined && v.duration){
+      const want=v._wantFrac; v._wantFrac=undefined;
+      v.currentTime=want*v.duration;
+      // A play requested while the seek was pending is
+      // honoured once the seek has completed, not when it
+      // is assigned (v52; the v42 form played at assignment
+      // and the seek landing cancelled it — the followed
+      // student's tile, and the wall's other playing tiles,
+      // came back stopped after Back from the zoom view,
+      // some of them black at a frame that then had no
+      // reason to load).
+      if(v._autoplay){ v._autoplay=false; playAfterSeek(v); }
+    } else if(v._wantFrac===undefined && v._autoplay){
+      v._autoplay=false; playAfterSeek(v); }
+  };
+  // durationchange as well as loadedmetadata: a file whose
+  // duration only arrives with durationchange would
+  // otherwise keep its deferred seek — and every play
+  // deferred behind it — for ever (v52).
+  v.addEventListener("loadedmetadata",land);
+  v.addEventListener("durationchange",land);
+}
+function playTile(v){
+  // Play a wall tile without racing a pending seek (see
+  // seekFrac): if a deferred seek has not been assigned
+  // yet, record the intent and let its landing play; if a
+  // seek is in flight, wait for it to complete; otherwise
+  // play at once.
+  // v69: the intent is recorded in WALLSTATE — the tile is
+  // individually set playing and no longer individually
+  // paused — and projected onto the element's register.
+  // The reconciler resumes a tile the state says should
+  // play and never revives one it says should not; every
+  // user pause action expresses itself in the state the
+  // same way (pauseall, hover leave, frame step,
+  // toggle-all).
+  const id=tileIdOf(v);
+  if(id!==null){ WALLSTATE.playIds.add(id);
+    WALLSTATE.pausedIds.delete(id); saveWallState(); }
+  projectIntent(v);
+  if(v._wantFrac!==undefined){ v._autoplay=true; return; }
+  playAfterSeek(v);
+}
+function tileVideo(id){
+  // The video element of one student's tile, found by id:
+  // position in vids() does NOT match position in the tile
+  // list, because a tile whose take is not downloaded yet
+  // has no <video> element at all (v42 review).
+  const t=[...document.querySelectorAll(".tile")]
+    .find(x=>x.dataset.id===id);
+  return t? t.querySelector("video") : null;
+}
+function refreshTileGrade(id){
+  // A final grade saved in the zoom view changes the tile's
+  // grade badge; refresh it in place (v60), the way the
+  // examined badge already flips in place, so returning
+  // from the zoom view needs no wall rebuild for it.
+  const s=STUDENTS.find(x=>x.id===id); if(!s) return;
+  const b=document.querySelector('[data-gradebadge="'+id+'"]');
+  if(!b) return;
+  const g= s.score==null? "—" : s.score+" / 10";
+  const fin= s.final_score!=null? ' · final '+s.final_score+" / 10" : "";
+  b.textContent="grade "+g+fin;
+}
+function setFracAll(f){
+  // v69: the master fraction is desired state — recorded
+  // and persisted (the attempts view is a per-student
+  // detour and does not move the wall's position) — then
+  // expressed on every tile through the seek plumbing.
+  if(!ATT.on){ WALLSTATE.frac=f; saveWallState(); }
+  vids().forEach(v=>seekFrac(v,f));
+  $("scrub").value=Math.round(f*1000); $("pctlabel").textContent=Math.round(f*100)+"%";
+}
+function effFrac(v){
+  // The fraction a tile is accounted at (v65): its scrub
+  // target while that target is still unlanded (a deferred
+  // seek pending, or the position visibly short of it),
+  // else its real position. A tile whose element was
+  // reloaded mid-recovery reads currentTime 0 while its
+  // target sits in _wantFrac/_targetFrac; reporting the
+  // real 0 is what made scrubbed tiles look lost at "0%"
+  // in the teacher's report.
+  if(v._wantFrac!==undefined) return v._wantFrac;
+  if(v._targetFrac!==undefined && v.duration
+      && Math.abs(v.currentTime/v.duration-v._targetFrac)>0.06)
+    return v._targetFrac;
+  return frac(v);
+}
+function updateMaster(){
+  let vs=vids(); if(!vs.length) return;
+  // An ended tile sits at fraction 1; while others still
+  // play it must not pin the master average (v66) — the
+  // master position continues from the still-playing
+  // tiles. When every tile has ended, the average of all
+  // is 1 and the wall reads complete.
+  const live=vs.filter(v=>!v.ended);
+  if(live.length) vs=live;
+  const f=vs.reduce((a,v)=>a+effFrac(v),0)/vs.length;
+  // v69: the observed average is the wall's master
+  // fraction — the desired state's position follows where
+  // the tiles actually are while they play (the attempts
+  // view is a detour and does not move it). The save is
+  // throttled; the value itself is current every frame.
+  if(!ATT.on){ WALLSTATE.frac=f;
+    const _now=Date.now();
+    if(_now-_wsSavedAt>2000){ _wsSavedAt=_now; saveWallState(); } }
+  $("scrub").value=Math.round(f*1000); $("pctlabel").textContent=Math.round(f*100)+"%";
+  // Badges are paired to tiles by media file name, not by
+  // position (v65): position in vids() does not match the
+  // tile order when a tile has no video (the warning on
+  // tileVideo), so the old index pairing could write one
+  // tile's position onto another tile's badge. A tile
+  // playing its wall proxy (v69) pairs by the proxy's
+  // file name as well.
+  vs.forEach(v=>{ const s=showing().find(x=>x.video_url&&(v.src.endsWith(x.video_url.split("/").pop())||(x.video_proxy_url&&v.src.endsWith(x.video_proxy_url.split("/").pop()))));
+    if(!s) return; const el=$("pct_"+s.id); if(!el) return;
+    const ef=effFrac(v), dur=v.duration||s.duration_s;
+    el.textContent=Math.round(ef*100)+"% · "+fmt(dur? ef*dur : v.currentTime)+" / "+fmt(dur); });
+  $("syncinfo").textContent=vs.length+" videos · lengths "+vs.map(v=>fmt(v.duration||0)).join(", ");
+}
+// Error recovery (v67). A tile whose video element errors
+// — a fatal fetch failure or a decode failure, a state
+// many tiles fetching and decoding at once can produce —
+// had no recovery before v67: no 'error' handler existed
+// anywhere on the wall, and every branch of the stall
+// watchdog below passes an errored tile by (the target
+// branch needs an unlanded target, the v66 intent branch
+// and the generic branch both need a duration, which an
+// error early in the load destroys). Such a tile stayed
+// black for the rest of the session while its neighbours
+// played on — the teacher's stranded tiles. Recovery
+// reloads the element at the fraction captured when the
+// error fired (its scrub target while one is unlanded,
+// else its position), with its play intent preserved: a tile
+// that was playing, or carries the intent, is set to play
+// when the reloaded seek lands. It is bounded — a
+// per-element budget of ERR_RETRY_MAX retries with a
+// growing delay (1.5 s doubling), restored when a frame
+// arrives (the 'loadeddata' binding in bindTiles) — so a
+// file that can never play is retried a handful of times
+// over about ninety seconds, not for ever. Since v69 the
+// reconciler's error rule routes an errored tile here —
+// the only correction path — which also covers an error
+// that fired before its binding was attached.
+const ERR_RETRY_MAX=6;
+function recoverErroredTile(v){
+  if(!v || !v.isConnected || !v.src) return;
+  if((v._errRetries||0)>=ERR_RETRY_MAX) return;
+  if(v._errTimer) return;
+  const delay=1500*Math.pow(2, v._errRetries||0);
+  v._errTimer=setTimeout(()=>{
+    v._errTimer=null;
+    if(!v.isConnected || !v.error) return;
+    v._errRetries=(v._errRetries||0)+1;
+    // The fraction captured when the error fired (the
+    // 'error' binding stores it in _errFrac before any
+    // reload can reset the position), else the fraction
+    // the tile is accounted at now.
+    const f=(v._errFrac!==undefined) ? v._errFrac : effFrac(v);
+    const want=!v.paused || !!v._autoplay || !!v._wantPlay;
+    if(want){ v._wantPlay=true; v._autoplay=true; }
+    v.load();
+    if(f>0) seekFrac(v,f);
+  }, delay);
+}
+function reconcileWall(list){
+  // The wall's one supervisor (v69). Before v69 the stall
+  // watchdog (reviveStalledTiles, v52–v68) had accreted a
+  // branch per failure state — a target branch, an intent
+  // branch with an escalation counter, an error branch,
+  // a stuck-seek branch, a no-frame nudge — each reading
+  // the per-element intent flags (_wantPlay, _autoplay)
+  // in its own way, and tiles still stranded in states no
+  // branch covered: the teacher's report that every video
+  // plays at first and develops problems over a session.
+  // Now there is one desired state (WALLSTATE: the master
+  // fraction, the wall-level and per-tile play intent, the
+  // speed — persisted, so the zoom round trip and a page
+  // reload restore the wall where the teacher left it)
+  // and this reconciler: on a fixed interval it compares
+  // each showing tile with the desired state and applies
+  // the one matching correction from the decision table
+  // in reconcileTile. The seek and play helpers express
+  // intent in WALLSTATE and give it a head start; this is
+  // the only mechanism that corrects tiles, so no code
+  // path fights it. The per-tile rules keep the measured
+  // patience of the branches they replace — a far seek on
+  // a long take legitimately takes longer than a short
+  // one (v65), a stuck seek is re-issued rather than
+  // nudged (v60), an errored element is reloaded at its
+  // accounted fraction with a bounded, growing retry
+  // budget (v67) — but they are one table over one state
+  // now, not five branches over scattered flags.
+  const now=performance.now();
+  if(!list) sweepDetachedVids(null);
+  (list||vids()).forEach(v=>reconcileTile(v, now));
+}
+function reconcileTile(v, now){
+  // Adopt any out-of-band intent write, then project the
+  // desired state onto the element's register, so every
+  // rule below — and anything else that reads the
+  // register — judges the wall's one desire.
+  syncIntent(v);
+  // Rule 1 — error (v67): an errored element is owed the
+  // error recovery before any other rule judges it; no
+  // other rule can revive it (they need a target or a
+  // duration, which an early error destroys). The
+  // recovery's own timer and budget govern the retries.
+  if(v.error && v.src){ recoverErroredTile(v); return; }
+  // Rule 2 — an unlanded seek target (v65): the tile is
+  // owed recovery toward its target for as long as the
+  // target is unlanded — no retry cap, and a patience
+  // window that starts at 10 s (a far seek on a long take
+  // legitimately takes longer than a short patience) and
+  // doubles to a 30 s cap. The v64 form reloaded a stalled
+  // tile at 3 s: the reload discarded the in-flight seek
+  // fetch (and the metadata fetch behind the deferred
+  // re-seek), reset the tile to black at 0%, and after
+  // three such cycles the retry cap left it there for the
+  // session — the teacher's stranded tiles (wall
+  // regression v65 traces: readyState 0, retries 3, the
+  // target still pending in _wantFrac, badge "0%").
+  const tgt=(v._targetFrac!==undefined) ? v._targetFrac
+    : (v._wantFrac!==undefined ? v._wantFrac : null);
+  if(tgt!==null && v.src){
+    if(v.duration && !v.seeking
+        && Math.abs(v.currentTime/v.duration-tgt)<=0.06){
+      delete v._targetFrac; v._stallWindow=undefined;
+      v._metaSince=undefined;
+      // fall through: the position is settled; the play
+      // rules below still owe this tile its desired state
+    } else {
+      const win=v._stallWindow||10000;
+      if(v.seeking && now-(v._seekSince||now)<win)
+        return;  // its fetch is still young: leave it alone
+      if(!v.seeking && v.readyState<2 && v.networkState===2){
+        // A deferred seek's metadata fetch is in flight;
+        // land() assigns the seek when it arrives. Only a
+        // fetch older than the window counts as stuck.
+        if(!v._metaSince){ v._metaSince=now; return; }
+        if(now-v._metaSince<win) return;
+      }
+      if(v._stallNudge && now-v._stallNudge<win) return;
+      v._stallNudge=now;
+      v._metaSince=undefined;
+      if(v.readyState>=2 && !v.seeking && v.duration){
+        // Framed but short of the target: re-assign in
+        // place — no reload, so no frame is discarded. Only
+        // once per target: if the re-seek also lands short
+        // (the nearest keyframe is what it is), the target
+        // is discharged, the position is recorded settled,
+        // and the tile keeps that position instead of
+        // re-seeking for the rest of the session.
+        if(v._shortSeekFor===tgt){
+          delete v._targetFrac; v._shortSeekFor=undefined;
+          v._posSettled=tgt;
+          // fall through to the play rules
+        } else {
+          seekFrac(v, tgt);
+          v._shortSeekFor=tgt;
+          return;
+        }
+      } else {
+        v._stallRetries=(v._stallRetries||0)+1;
+        v._stallWindow=Math.min(30000, win*2);
+        v._seekSince=now;
+        const wasPlaying=!v.paused || !!v._autoplay;
+        if(wasPlaying) v._autoplay=true;
+        // The deferred seek is registered BEFORE the
+        // reload, so the target survives it: land()
+        // applies _wantFrac when the new metadata arrives.
+        v._wantFrac=tgt;
+        v.load();
+        seekFrac(v, tgt);
+        return;
+      }
+    }
+  }
+  // Rule 3 — a seek stuck with no frame and no target
+  // (v60): the v52 form returned early for exactly this
+  // state, so a seek whose range fetch stalled or was
+  // aborted — seeking stays true, readyState stays 1, the
+  // frame stays black — had no recovery but a page
+  // reload. A seek that has run for over three seconds
+  // with no frame data counts as stalled and is
+  // re-issued: the reload discards the stuck fetch
+  // outright (re-assigning the same currentTime starts
+  // no new fetch while a seek to that position is in
+  // flight — measured in the v60 browser regression),
+  // and the deferred-seek path re-seeks. Re-issues are
+  // capped per element (a completed seek restores the
+  // budget); past the cap the tile is left alone, and
+  // pressing play still works because playAfterSeek no
+  // longer waits for seeked for ever.
+  if(v.src && v.readyState<2 && v.duration && v.seeking){
+    if(!v._seekSince){ v._seekSince=now; return; }
+    if(now-v._seekSince<3000) return;
+    if((v._stallRetries||0)>=3) return;
+    if(v._stallNudge && now-v._stallNudge<5000) return;
+    v._stallNudge=now;
+    v._stallRetries=(v._stallRetries||0)+1;
+    v._seekSince=now;
+    const f=(v._wantFrac!==undefined) ? v._wantFrac
+      : v.currentTime/v.duration;
+    // A video that was playing resumes once the re-issued
+    // seek lands (v61): the reload discards its playback
+    // along with the stuck fetch, and a paused black tile
+    // is only half a recovery — this is the state the one
+    // playing tile on the wall was left in when a scrub of
+    // the whole wall stalled its seek. The zoom video's
+    // open-time seek handler is dropped for the same
+    // reason: its captured fraction is stale by now.
+    const wasPlaying=!v.paused || !!v._autoplay;
+    if(wasPlaying) v._autoplay=true;
+    if(v===$("zv")) v.onloadedmetadata=null;
+    v.load();
+    seekFrac(v, f);
+    return;
+  }
+  // Rule 4 — play state against the desired state.
+  if(v.src && !v.ended && v.duration && !v.seeking){
+    if(desiredPlaying(v)){
+      // Should be playing (v66): before v66 nothing tied
+      // recovery to the wall's playing intent, so a stall
+      // that left a tile paused — a rejected play, a seek
+      // rescue that landed paused, a buffer underrun on a
+      // long take — simply ended that tile's playback
+      // while the rest played on. With data ready, play
+      // again; starved of data past a 10 s patience,
+      // reload at the current fraction and let the
+      // deferred play start it.
+      if(v.readyState>=2){ v._playStallSince=0;
+        if(v.paused){
+          // Escalation (v67): a plain play() does not
+          // always restart a tile in this state — the
+          // state was observed standing across many
+          // watchdog visits in the v67 browser probes
+          // (intent set, readyState 3, not seeking,
+          // fraction at its scrub target, still paused
+          // half a minute after a scrub while playing,
+          // intermittently), each visit's play() either
+          // cancelled by a seek still settling or not
+          // taking, with no stronger remedy. After three
+          // visits the recovery escalates to the reload
+          // the starved case below uses, which re-enters
+          // resource selection and plays on landing; the
+          // counter restarts whenever the tile is seen
+          // playing.
+          if((v._resumeTries=(v._resumeTries||0)+1)>=3){
+            v._resumeTries=0; v._autoplay=true;
+            const f=frac(v); v.load(); seekFrac(v,f);
+          } else playAfterSeek(v);
+        } else v._resumeTries=0;
+      } else {
+        if(!v._playStallSince){ v._playStallSince=now; return; }
+        if(now-v._playStallSince>10000){
+          v._playStallSince=0; v._autoplay=true;
+          const f=frac(v); v.load(); seekFrac(v,f); }
+      }
+    } else if(!v.paused){
+      // Should be paused but is playing: pause it. This
+      // direction had no branch before v69 — a tile set
+      // playing outside the wall's intent (a stray play,
+      // a browser resuming on its own) played on against
+      // the wall's state for the rest of the session.
+      v.pause();
+    }
+  }
+  // Rule 5 — position (v69): a grid tile away from the
+  // master fraction, with no seek in flight and data
+  // ready, is sought to it. Before v69 nothing held a
+  // tile at the wall's position once its own seek had
+  // landed: a tile that drifted, or was left behind by a
+  // correction that moved the wall, stayed where it was.
+  // The tolerance is tighter for a paused tile (its
+  // position is exact) than for a playing one (fractions
+  // advance together but not in lockstep). A tile whose
+  // target was discharged short (rule 2) is settled at
+  // that target and is not fought while the master
+  // fraction is still that target.
+  if(!ATT.on && tileIdOf(v)!==null && v.duration && !v.seeking
+      && v.readyState>=2 && !v.error){
+    const drift=Math.abs(frac(v)-WALLSTATE.frac);
+    const tol=v.paused? 0.06 : 0.15;
+    if(drift>tol
+        && !(v._posSettled!==undefined
+             && Math.abs(v._posSettled-WALLSTATE.frac)<=0.06
+             && Math.abs(frac(v)-v._posSettled)<=0.06))
+      seekFrac(v, WALLSTATE.frac);
+  }
+  // Rule 6 — a tile that never got its frame (v52): the
+  // browser has stopped fetching (network idle) with no
+  // frame to show — the state a cancelled seek/play
+  // sequence can leave behind on a long take, whose frame
+  // sits deep in a large file. Re-assigning the position
+  // restarts the fetch. At most one nudge per element per
+  // five seconds.
+  if(!v.src || v.readyState>=2 || !v.duration || v.seeking)
+    return;
+  if(v.networkState!==1) return;
+  if(v._stallNudge && now-v._stallNudge<5000) return;
+  v._stallNudge=now;
+  v.currentTime=v.currentTime;
+}
+// The reconciler runs on a fixed one-second interval
+// (v69), independent of the render loop: the corrections
+// it owes are measured in seconds of patience, and a
+// fixed cadence keeps them so under any frame rate. The
+// zoom video is reconciled while the zoom view is open,
+// the wall's tiles otherwise.
+setInterval(()=>{
+  if(zoomId){ const zv=$("zv");
+    if(zv && zv.getAttribute("src")) reconcileWall([zv]); }
+  else reconcileWall();
+}, 1000);
+function loop(){ updateMaster(); if(zoomId){ syncZoomTranscript(); syncZBar(); } else { syncHoverTranscript(); } raf=requestAnimationFrame(loop); }
+function syncZBar(){
+  // The zoom position bar lives in the page layout under the video
+  // (not as a video overlay), so it never fades or disappears.
+  const zv=$("zv"); if(!zv.duration) return;
+  if(document.activeElement!==$("zseek")) $("zseek").value=Math.round(zv.currentTime/zv.duration*1000);
+  $("ztime").textContent=fmt(zv.currentTime)+" / "+fmt(zv.duration);
+  $("zplay").textContent=zv.paused? "▶":"⏸";
+  $("zmute").textContent=zv.muted? "🔇":"🔊";
+}
+// Fraction-true playback (v66). The wall's model is
+// fraction-based — the master scrub seeks every tile to
+// the same fraction and the badges show fractions — but
+// before v66 every tile played at the same playbackRate,
+// so fractions necessarily diverged (a 19:44 tile advanced
+// in fraction about 2.5x faster than a 50:35 tile) and the
+// shortest tile ended and stopped while the rest played
+// on. Now a tile's rate is the wall speed scaled by its
+// duration against the reference duration — the longest
+// showing tile, so no tile needs a rate above the wall
+// speed — clamped to 0.25x–3x the wall speed; a tile
+// outside the clamp cannot hold exact sync and drifts at
+// the clamp rate. The zoom view keeps its single-video
+// rate (the plain wall speed).
+//
+// v68: while one tile owns the audio, that tile is the
+// reference. Fraction-true rating gives every tile a
+// different playbackRate, so the tile the teacher is
+// listening to (the hover-audio owner) itself sounded
+// sped up or slowed down. The differing rates are the
+// app's own scaling: a recording's frame rate does not
+// drive HTML5 playback timing — the player follows the
+// media timeline, and playbackRate scales it — so the
+// fix is in the reference, not in any frame-rate
+// accommodation. Rating against the owner's duration
+// gives the owner exactly the wall speed, and the muted
+// tiles are rated relative to it; with no audible tile
+// the reference is the longest showing tile, as in v66.
+// claimAudio() records the owner and re-rates through
+// setSpeed(), and hover leave releases the ownership and
+// re-rates the same way, so every rate always comes from
+// tileRate. Pitch is preserved (preservesPitch is set
+// explicitly in setSpeed; it is Chrome's default made
+// deliberate) — tempo follows the rate, pitch does not.
+function refDuration(){
+  const vs=vids();
+  if(AUDIOOWNER && vs.indexOf(AUDIOOWNER)>=0
+      && AUDIOOWNER.duration && isFinite(AUDIOOWNER.duration))
+    return AUDIOOWNER.duration;
+  let d=0; vs.forEach(v=>{ if(v.duration&&isFinite(v.duration)&&v.duration>d) d=v.duration; });
+  return d;
+}
+function tileRate(v){
+  const wall=parseFloat($("speed").value)||1;
+  const ref=refDuration();
+  if(!v.duration||!isFinite(v.duration)||!ref) return wall;
+  const r=wall*(v.duration/ref);
+  return Math.min(3*wall, Math.max(0.25*wall, r));
+}
+function setSpeed(){ vids().forEach(v=>{ v.preservesPitch=true; v.playbackRate=tileRate(v); }); const zv=$("zv"); zv.preservesPitch=true; zv.playbackRate=parseFloat($("speed").value); }
+$("scrub").oninput=e=>WALLSEEK.push(e.target.value/1000);
+// After a drag, focus leaves the seek bars, so the keyboard
+// belongs to playback again without a further click.
+$("scrub").addEventListener("change",e=>{ WALLSEEK.flush(); e.target.blur(); });
+$("zseek").addEventListener("change",e=>{ ZSEEK.flush(); e.target.blur(); });
+// Right-button drag on the zoom video scrubs it, like a tile
+// on the wall (v41): horizontal motion moves the video to
+// that fraction of its own length (one video width of travel
+// = the whole take), and the position bar follows through
+// syncZBar. The left button is untouched.
+function seekZoomFrac(f){
+  const zv=$("zv"); if(!zv.duration) return;
+  zv.currentTime=Math.min(1,Math.max(0,f))*zv.duration;
+}
+function seekGate(apply){
+  // Coalesce a stream of seek requests (v43). A scrub drag
+  // produces a seek per pointer movement — far more than
+  // the media pipeline can service: each seek to an
+  // unbuffered position aborts the fetch the previous one
+  // started, so on a loaded machine no seek ever completes
+  // and the video hangs in the seeking state, and the same
+  // churn meets the wall's tiles on return. The gate issues
+  // at most one seek per interval, always delivers the
+  // latest position, and flush() delivers it at once.
+  let last=0, timer=null, pending=null;
+  const issue=f=>{ last=Date.now(); apply(f); };
+  return {
+    push(f){ pending=f;
+      const wait=200-(Date.now()-last);
+      if(wait<=0){ issue(f); pending=null; }
+      else if(!timer){ timer=setTimeout(()=>{
+        timer=null;
+        if(pending!==null){ issue(pending); pending=null; } }, wait); } },
+    flush(){ if(timer){ clearTimeout(timer); timer=null; }
+      if(pending!==null){ issue(pending); pending=null; } }
+  };
+}
+const WALLSEEK=seekGate(f=>setFracAll(f));
+const ZSEEK=seekGate(f=>seekZoomFrac(f));
+// Seek timing for the zoom video's reconciler rules
+// (v61): the same fields the wall tiles carry, so the
+// reconciler treats the zoom video exactly like a tile.
+// Until v61 nothing watched the zoom video at all: a seek
+// whose range fetch stalled left it black for the rest of
+// the session, where a wall tile in the same state
+// recovered.
+$("zv").addEventListener("seeking",()=>{ const zv=$("zv"); zv._seekSince=performance.now(); });
+$("zv").addEventListener("seeked",()=>{ const zv=$("zv"); zv._seekSince=0; zv._stallRetries=0; });
+// The zoom video gets the wall tiles' error rule (v67,
+// v69): an errored zoom video was as stranded as an
+// errored tile; the event records the fraction and the
+// reconciler's error rule applies the recovery.
+$("zv").addEventListener("error",()=>{ const zv=$("zv"); if(zv._errFrac===undefined) zv._errFrac=effFrac(zv); });
+$("zv").addEventListener("loadeddata",()=>{ const zv=$("zv"); zv._errRetries=0; zv._errFrac=undefined; });
+$("zv").addEventListener("mousedown",e=>{
+  if(e.button!==2) return;
+  e.preventDefault();
+  const zv=$("zv");
+  ZSCRUB={x0:e.clientX, f0:frac(zv),
+          w:Math.max(50, zv.getBoundingClientRect().width)};
+  document.body.style.cursor="ew-resize";
+});
+$("zvwrap").addEventListener("contextmenu",e=>e.preventDefault());
+function playAll(){
+  // Play all (v69): the wall-level intent goes on and the
+  // per-tile pauses are cleared — Play all means every
+  // showing tile — then each tile is given its head start
+  // through playTile, which also re-expresses the intent
+  // per tile. The reconciler holds the state from here.
+  WALLSTATE.playing=true; WALLSTATE.pausedIds.clear();
+  saveWallState();
+  vids().forEach(v=>playTile(v));
+}
+function pauseAll(){
+  // Pause all (v69): the wall-level intent goes off and
+  // the per-tile plays are cleared, the elements pause at
+  // once, and the registers are projected — the
+  // reconciler holds the pause from here (its rule 4
+  // pauses any tile found playing against the state).
+  WALLSTATE.playing=false; WALLSTATE.playIds.clear();
+  saveWallState();
+  vids().forEach(v=>{ v._autoplay=false; v.pause(); projectIntent(v); });
+}
+$("playall").onclick=playAll;
+$("pauseall").onclick=pauseAll;
+// The speed is desired state (v69): the select starts at
+// the persisted speed when it names one of its options,
+// and a change is stored as well as applied.
+(function(){ const sel=$("speed");
+  const want=String(WALLSTATE.speed);
+  if([...sel.options].some(o=>o.value===want)) sel.value=want; })();
+$("speed").onchange=()=>{ WALLSTATE.speed=parseFloat($("speed").value)||1;
+  saveWallState(); setSpeed(); };
+function refit(){
+  // Rebuilding the wall destroys every tile's video element,
+  // so a rebuild happens only when the per-screen count
+  // actually changes (v44): a tile-size change with the same
+  // count is just the grid's column width, applied in place
+  // by the slider handler with the videos untouched. When
+  // the count does change, each tile's position and playing
+  // state are captured first and restored onto the rebuilt
+  // tiles — before this, one drag of the Zoom slider
+  // rebuilt the wall per input step and every video came
+  // back black, stopped and reset to 0.
+  const first=page*CAP, nc=capacity();
+  if(nc===CAP){
+    $("grid").style.gridTemplateColumns=
+      "repeat(auto-fill,minmax("+parseInt($("tilesize").value||"340")+"px,1fr))";
+    return;
+  }
+  const keep={};
+  currentTiles().forEach(s=>{ const v=tileVideo(s.id);
+    // A tile still waiting for its metadata carries its
+    // position and play intent in the v42 fields, not in
+    // currentTime/paused — capture those too, or a tile a
+    // Back restore has just set up reads as 0 and stopped.
+    if(v) keep[s.id]={f:v._wantFrac!==undefined ? v._wantFrac : frac(v),
+                      playing:!v.paused || !!v._autoplay,
+                      audible:!v.muted}; });
+  CAP=nc; page=Math.floor(first/Math.max(1,CAP));
+  render();
+  Object.keys(keep).forEach(id=>{ const v=tileVideo(id); if(!v) return;
+    const k=keep[id];
+    if(k.f>0) seekFrac(v,k.f);
+    if(k.playing){ if(k.audible){ claimAudio(v); v.muted=false; }
+      playTile(v); } });
+}
+let tilesizeT=null;
+$("tilesize").oninput=()=>{
+  // The tiles resize live through the grid's column width
+  // alone; the capacity check (and any rebuild) runs once
+  // the drag settles (v44).
+  $("grid").style.gridTemplateColumns=
+    "repeat(auto-fill,minmax("+parseInt($("tilesize").value||"340")+"px,1fr))";
+  clearTimeout(tilesizeT); tilesizeT=setTimeout(refit,200);
+};
+let resizeT=null;
+window.addEventListener("resize",()=>{ if(zoomId){ layoutPanels(); return; }
+  clearTimeout(resizeT); resizeT=setTimeout(refit,200); });
+document.addEventListener("mousemove",e=>{
+  // A drag whose button was released outside the window
+  // never saw its mouseup: the next movement with no
+  // button held ends it, instead of seeking on every
+  // later mouse movement (v43).
+  if(ZSCRUB){
+    if(!(e.buttons&2)){ ZSEEK.flush(); ZSCRUB=null;
+      document.body.style.cursor=""; return; }
+    ZSEEK.push(ZSCRUB.f0+(e.clientX-ZSCRUB.x0)/ZSCRUB.w); return; }
+  if(!SCRUB) return;
+  if(!(e.buttons&2)){ WALLSEEK.flush(); SCRUB=null;
+    document.body.style.cursor=""; return; }
+  WALLSEEK.push(Math.min(1, Math.max(0,
+    SCRUB.f0+(e.clientX-SCRUB.x0)/SCRUB.w)));
+});
+document.addEventListener("mouseup",e=>{
+  if(ZSCRUB && e.button===2){
+    ZSEEK.push(ZSCRUB.f0+(e.clientX-ZSCRUB.x0)/ZSCRUB.w); ZSEEK.flush();
+    ZSCRUB=null; document.body.style.cursor=""; return; }
+  if(!SCRUB || e.button!==2) return;
+  WALLSEEK.push(Math.min(1, Math.max(0,
+    SCRUB.f0+(e.clientX-SCRUB.x0)/SCRUB.w))); WALLSEEK.flush();
+  SCRUB=null; document.body.style.cursor="";
+});
+window.addEventListener("blur",()=>{
+  // Leaving the window mid-drag ends any scrub (v43).
+  if(ZSCRUB){ ZSEEK.flush(); ZSCRUB=null; document.body.style.cursor=""; }
+  if(SCRUB){ WALLSEEK.flush(); SCRUB=null; document.body.style.cursor=""; }
+});
+// The right button is a scrub control on the wall, so its menu is
+// suppressed there (it still works everywhere else in the app).
+$("grid").addEventListener("contextmenu",e=>e.preventDefault());
+function toggleAll(){
+  // Space toggles the wall (v69: through the same named
+  // state changes as the Play/Pause all buttons).
+  const vs=vids(); if(!vs.length) return;
+  if(vs.some(v=>!v.paused)) pauseAll(); else playAll();
+}
+function stepFrac(d){
+  const vs=vids(); if(!vs.length) return;
+  const f=vs.reduce((a,v)=>a+frac(v),0)/vs.length;
+  setFracAll(Math.min(1,Math.max(0,f+d)));
+}
+function stepFrame(d){
+  // Frame-by-frame motion (the teacher's direction, 2026-11-08):
+  // an arrow press pauses the showing videos and steps each one
+  // frame - 1/30 s, the nominal frame interval of the student
+  // recordings. (The wall's scrub keys used to jump 5%.)
+  // v69: the pause is desired state (wall-level off, per-tile
+  // plays cleared, every showing tile individually paused) so
+  // the reconciler holds it; the master fraction follows the
+  // stepped position.
+  const vs=vids(); if(!vs.length) return;
+  WALLSTATE.playing=false; WALLSTATE.playIds.clear();
+  vs.forEach(v=>{ const id=tileIdOf(v);
+    if(id!==null) WALLSTATE.pausedIds.add(id);
+    v._autoplay=false; v.pause(); projectIntent(v);
+    if(v.duration) v.currentTime=Math.min(v.duration,Math.max(0,v.currentTime+d/30)); });
+  if(!ATT.on && vs.length)
+    WALLSTATE.frac=vs.reduce((a,v)=>a+frac(v),0)/vs.length;
+  saveWallState();
+}
+document.addEventListener("keydown",e=>{
+  const t=e.target;
+  // Tab / Shift-Tab moves between students while zoomed (the
+  // teacher's requested grading flow: grade, Tab, grade, Tab).
+  // Exempt only the mark-note fields, where Tab keeps its usual
+  // meaning while a note is being typed.
+  if(zoomId && e.key==="Tab" && t.id!=="marknote"
+     && !(t.tagName==="INPUT" && t.closest && t.closest("#zmarks"))){
+    e.preventDefault(); switchStudent(e.shiftKey? -1:1); return; }
+  // The two playback seek bars (#scrub on the wall, #zseek in
+  // the zoom view) must not keep the arrow keys for themselves:
+  // a focused range input moves its own thumb natively, so the
+  // frame step below never ran after a bar had been clicked or
+  // dragged (the teacher's report, 2026-11-09: "arrow keys seem
+  // to be tied to zoom bar"). They fall through to the playback
+  // keys, whose preventDefault stops the native move. Every
+  // other input keeps its keys.
+  const seekBar = t.id==="scrub" || t.id==="zseek";
+  if(!seekBar && t.matches("input,select,textarea")) return;
+  if(zoomId){
+    const zv=$("zv");
+    if(e.code==="Space"){ e.preventDefault(); if(zv.paused) zv.play(); else zv.pause(); }
+    else if(e.key==="ArrowRight"){ e.preventDefault(); zv.pause(); zv.currentTime+=1/ZFPS; }
+    else if(e.key==="ArrowLeft"){ e.preventDefault(); zv.pause(); zv.currentTime-=1/ZFPS; }
+    else if(e.key==="m"||e.key==="M"){ addMark(); }
+    else if(e.key==="Escape"){ $("backbtn").click(); }
+    return;
+  }
+  if(e.code==="Space"){ e.preventDefault(); toggleAll(); }
+  else if(e.key==="ArrowRight"){ e.preventDefault(); stepFrame(1); }
+  else if(e.key==="ArrowLeft"){ e.preventDefault(); stepFrame(-1); }
+});
+$("prevp").onclick=()=>{ if(page>0){ page--; render(); } };
+$("nextp").onclick=()=>{ if(page<pages()-1){ page++; render(); } };
+let zoomHist=false;
+function openZoom(id, opts){
+  registerVid($("zv"));
+  const s=STUDENTS.find(x=>x.id===id) || ATT.rows.find(x=>x.id===id);
+  if(!s) return;
+  const wasOpen=!!zoomId;
+  markExamined(id,"zoom");
+  opts=opts||{};
+  // Playback state transfers with the student being followed, so
+  // the speaker never mutes or stops when the view changes: from a
+  // tile, the tile's state (or Play-all) carries over; between
+  // students in zoom, the zoom player's state carries over.
+  let f, playing;
+  if(opts.frac!==undefined){ f=opts.frac; playing=!!opts.playing; }
+  else{
+    const tv=tileVideo(id);
+    f=tv? frac(tv):0;
+    playing=(tv?!tv.paused:false) || vids().some(v=>!v.paused);
+    WALLPLAY=new Set(vids().filter(v=>!v.paused)
+      .map(v=>v.closest(".tile").dataset.id));
+    // v69: the tiles pause for the zoom view WITHOUT their
+    // intent being cleared — the desired state is the
+    // record of who was playing (WALLPLAY above is its
+    // session copy, kept for the Back restore), and
+    // clearing it here was one of the writes that left
+    // tiles stranded when the wall came back. Only the
+    // deferred-play mechanism is stood down.
+    vids().forEach(v=>{ v._autoplay=false; v.pause(); });
+  }
+  zoomId=id;
+  // Browser history (v61): opening the zoom view pushes a
+  // history entry, so the browser's Back button closes the
+  // zoom view and returns to the wall — the same close as
+  // the Back to wall button — instead of leaving the wall
+  // page for whatever came before it (the submissions
+  // table, when the wall was opened from there: the
+  // "sometimes" was which page the teacher had come from,
+  // and whether the zoom was opened from a tile or from a
+  // focus deep link — both paths run through here, so both
+  // push). Switching students replaces the entry, so one
+  // Back leaves the zoom view however many students were
+  // viewed; Forward after Back reopens it.
+  if(!wasOpen){
+    if(history.state && history.state.zoom===id){ zoomHist=true; }
+    else { try{ history.pushState({zoom:id},""); }catch(e){} zoomHist=true; }
+  } else {
+    try{ history.replaceState({zoom:id},""); }catch(e){}
+  }
+  $("wall").style.display="none"; $("master").style.display="none"; $("zoom").style.display="block";
+  $("zoomtitle").innerHTML="<strong class='priv'>"+esc(s.name)+"</strong>"+(s.attempt_label? ' <span class="mut">'+esc(s.attempt_label)+"</span>":"");
+  const zv=$("zv");
+  const hasVid=!!s.video_url;
+  $("zvwrap").style.display=hasVid? "":"none";
+  $("zbar").style.display=hasVid? "":"none";
+  let znv=$("znovideo");
+  if(hasVid){
+    if(znv) znv.style.display="none";
+    if(zv.getAttribute("src")!==s.video_url) zv.src=s.video_url;
+    claimAudio(zv); zv.muted=false;
+    const startAt=()=>{ zv.currentTime=f*(zv.duration||0);
+      if(playing){ playAfterSeek(zv); } };
+    zv.onloadedmetadata=startAt;
+    if(zv.readyState>=1) startAt();
+    ZFPS=30; zFpsDone=false; $("fpsinfo").textContent="";
+    zv.onplay=()=>{ claimAudio(zv); measureFps(); };
+  } else {
+    // No downloaded video (v33): the zoom still opens — student
+    // card, critique and transcript as usual — with the tile's
+    // no-video presentation and its download button where the
+    // player would be. A focus deep link lands here too.
+    zv.pause();
+    if(!znv){ znv=document.createElement("div"); znv.id="znovideo";
+      $("zoomvid").appendChild(znv); }
+    znv.style.display="";
+    znv.innerHTML="<span>YouTube take not downloaded yet</span>"+
+      (s.source==="demo"? "" :
+       '<button class="secondary" id="zdl">Download at medium resolution (480p)</button>');
+    const zb=$("zdl");
+    if(zb) zb.onclick=async()=>{ zb.disabled=true; zb.textContent="Downloading…";
+      try{ const r=await fetch("/api/videos/download",{method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({id:s.id})});
+        const j=await r.json(); if(!r.ok) throw new Error(j.error);
+        zoomId=null;
+        if(ATT.on && ATT.key) await loadAttempts(ATT.key); else await load();
+        openZoom(s.id);
+      }catch(err){ $("werr").textContent=String(err.message||err);
+        zb.disabled=false; zb.textContent="Download at medium resolution (480p)"; } };
+  }
+  lastAct=-1;
+  $("studentcard").innerHTML=
+    '<p style="margin:2px 0"><span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+
+    '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
+    (s.youtube? ' <a href="'+esc(s.youtube)+'" target="_blank" rel="noopener" style="color:#9fc3e8">Open on YouTube ↗</a>':"")+"</p>"+
+    (s.pkg? '<p class="mut" style="margin:2px 0">package '+esc(s.pkg)+'</p>':"")+
+    (s.pkg_mismatch? '<p style="margin:2px 0"><span class="badge bad">package mismatch</span> <span class="mut">submitted under '+esc(s.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"")+'</span></p>':"")+
+    "<p style='margin:6px 0'><strong>Student grade:</strong> <span class='priv'>"+(s.score==null?"—":esc(s.score)+" / 10")+"</span></p>"+
+    (s.pkg_mismatch
+      ? '<p class="mut" style="margin:6px 0">Package mismatch — no final grade is accepted for this submission here.</p>'
+      : s.is_current===false
+      ? '<p class="mut" style="margin:6px 0">'+esc(s.attempt_label||"Previous attempt")+" — the grade of record stays with the current attempt; this view is read-only.</p>"
+      : '<p style="margin:6px 0"><label><strong>Teacher final grade:</strong> '+
+        '<input class="fin2 priv" type="number" min="0" max="10" step="1" id="zgrade" value="'+(s.final_score!=null? esc(s.final_score):"")+'" placeholder="'+(s.score!=null? esc(s.score):"0–10")+'"></label> '+
+        '<span class="mut" id="zgrademsg"></span></p>');
+  applyPrivacy();
+  if($("zgrade")){
+    // Auto-save (v35): a changed field saves when it is left,
+    // as it already did on student switching; the field is
+    // shaded while its value differs from the student grade.
+    const zg=$("zgrade");
+    const paintZ=()=>{ const v=zg.value.trim(); const n=Number(v);
+      zg.classList.toggle("diff", s.score!=null&&v!==""
+        &&Number.isInteger(n)&&n!==s.score); };
+    zg.addEventListener("input",()=>{ zg.dataset.dirty="1"; paintZ(); });
+    zg.addEventListener("change",()=>saveZoomGrade(false));
+    zg.addEventListener("keydown",e=>{ e.stopPropagation(); });
+    paintZ();
+  }
+  $("zcritique").innerHTML=critiqueHtml(s.critique||"—");
+  $("ztrans").innerHTML=
+    (s.transcript||[]).map((c,i)=>'<div class="chunk" data-i="'+i+'" data-t="'+c.t+'"><span class="t">'+fmt(c.t)+'</span>'+transcriptHtml(c.text)+"</div>").join("");
+  document.querySelectorAll("#ztrans .chunk").forEach(ch=>ch.onclick=()=>{
+    $("zv").currentTime=parseFloat(ch.dataset.t); $("zv").play(); });
+  const zms=(MARKS[s.id]&&MARKS[s.id].marks)||[];
+  const mp=document.querySelector('#zoominfo .panel[data-panel="marks"]');
+  if(mp){
+    mp.dataset.state=zms.length>0? "normal":"collapsed";
+    const mb=mp.querySelector("[data-collapse]");
+    if(mb) mb.textContent=mp.dataset.state==="collapsed"? "▸":"▾";
+  }
+  renderMarks();
+  requestAnimationFrame(layoutPanels);
+}
+async function saveZoomGrade(silent){
+  // Saves the zoom view's teacher grade through the same endpoint
+  // as the dashboard's final-grade field. With silent=true an
+  // untouched or empty field is not an error (student switching
+  // auto-saves only a grade the teacher actually changed).
+  const inp=$("zgrade"); if(!inp||!zoomId) return true;
+  const s=STUDENTS.find(x=>x.id===zoomId); if(!s) return true;
+  if(inp.dataset.dirty!=="1"){ return true; }
+  const v=inp.value.trim();
+  if(v===""){ if(!silent) $("zgrademsg").textContent="enter 0–10 first"; return false; }
+  const score=parseInt(v);
+  if(isNaN(score)||score<0||score>10){ if(!silent) $("zgrademsg").textContent="whole number 0–10"; return false; }
+  try{
+    const r=await fetch("/api/final-grade",{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({user_id:zoomId,score:score})});
+    const j=await r.json(); if(!r.ok) throw new Error(j.error||"save failed");
+    s.final_score=score; delete inp.dataset.dirty;
+    $("zgrademsg").textContent="saved ✓";
+    return true;
+  }catch(err){ if(!silent) $("zgrademsg").textContent=String(err.message||err); return false; }
+}
+async function switchStudent(dir){
+  // Tab / Shift-Tab and the Prev/Next buttons. A changed grade is
+  // saved first; position (as a fraction of the take's length) and
+  // playing state carry to the next student, whose audio starts
+  // without a further click when the current one was playing.
+  if(!zoomId) return;
+  await saveZoomGrade(true);
+  // Prev / next follows the current view (v29); if the zoomed
+  // student is outside it, fall back to every playable take.
+  let playable=VIEWLIST.filter(x=>x.video_url);
+  if(!playable.some(x=>x.id===zoomId)) playable=STUDENTS.filter(x=>x.video_url);
+  if(playable.length<2) return;
+  const i=playable.findIndex(x=>x.id===zoomId);
+  const nxt=playable[(i+dir+playable.length)%playable.length];
+  const zv=$("zv");
+  openZoom(nxt.id,{frac:frac(zv),playing:!zv.paused});
+}
+function layoutPanels(){
+  // Each zoom panel (marks / critique / transcript) shares the
+  // vertical space below #studentcard by its adjustable weight
+  // (default 50/50 between critique and transcript when time
+  // marks is collapsed). Collapsed panels take only their title
+  // bar; #studentcard uses its dragged height or natural height.
+  const col=$("zoominfo");
+  const card=$("studentcard");
+  if(!zoomId || window.innerWidth<=900) {
+    if(col){ col.style.flex=""; col.style.width=""; }
+    if(card){ card.style.height=""; }
+    document.querySelectorAll(".panel").forEach(p=>{ p.style.height=""; p.style.flex=""; });
+    return;
+  }
+  if(!col) return;
+  const zw=$("zoomwrap");
+  const maxW=zw&&zw.clientWidth? Math.max(320, Math.round(zw.clientWidth*0.65)) : 800;
+  const cw=Math.round(Math.max(260, Math.min(maxW, WLAYOUT.zoomPanelW)));
+  col.style.flex="0 0 "+cw+"px"; col.style.width=cw+"px";
+  if(card){
+    if(WLAYOUT.zCardH){
+      const maxCard=Math.max(90, Math.round(col.clientHeight*0.45));
+      card.style.height=Math.round(Math.max(60, Math.min(maxCard, WLAYOUT.zCardH)))+"px";
+    } else {
+      card.style.height="";
+    }
+  }
+  const panels=[...document.querySelectorAll("#zoominfo .panel")];
+  const splitH=[...col.querySelectorAll(".w-hsplit")].reduce((a,s)=>a+s.offsetHeight,0);
+  const avail=col.clientHeight-(card?card.offsetHeight:0)-splitH;
+  if(avail<=0) return;
+  const items=panels.map(p=>{
+    const head=p.querySelector(".panel-head");
+    const st=p.dataset.state||"normal";
+    const name=p.dataset.panel;
+    const baseW=Math.max(0.15, Number(WLAYOUT.zWeights[name])||1);
+    const w=st==="expanded"? baseW*2 : baseW;
+    return {p,head,st,name,w,min:head.offsetHeight+(st==="collapsed"?0:44)};
+  });
+  const heights=items.map(it=>it.st==="collapsed"? it.head.offsetHeight : it.min);
+  const open=items.map((it,i)=>i).filter(i=>items[i].st!=="collapsed");
+  const left=Math.max(0, avail-heights.reduce((a,b)=>a+b,0));
+  if(open.length){
+    const wsum=open.reduce((a,i)=>a+items[i].w,0)||1;
+    open.forEach(i=>{ heights[i]+=left*items[i].w/wsum; });
+  }
+  items.forEach((it,i)=>{ it.p.style.height=Math.round(heights[i])+"px"; it.p.style.flex="none"; });
+}
+let ZFPS=30, zFpsDone=false, lastAct=-1;
+function measureFps(){
+  const zv=$("zv");
+  if(zFpsDone||!zv.requestVideoFrameCallback) return;
+  let frames=0, m0=null;
+  const cb=(now,meta)=>{
+    if(zoomId===null) return;
+    if(m0===null){ m0=meta.mediaTime; zv.requestVideoFrameCallback(cb); return; }
+    frames++;
+    const dm=meta.mediaTime-m0;
+    if(dm>=1){
+      const fps=frames/dm, std=[10,12,15,24,25,30,50,60]; let best=30;
+      std.forEach(s=>{ if(Math.abs(s-fps)<Math.abs(best-fps)) best=s; });
+      ZFPS=Math.abs(best-fps)<=2? best : Math.round(fps);
+      zFpsDone=true;
+      $("fpsinfo").textContent="· "+ZFPS+" fps (measured) — ←/→ step 1 frame";
+      return;
+    }
+    zv.requestVideoFrameCallback(cb);
+  };
+  zv.requestVideoFrameCallback(cb);
+}
+function renderMarks(){
+  const box=$("zmarks"); if(!box||!zoomId) return;
+  const ms=(MARKS[zoomId]||{}).marks||[];
+  if($("zmarks-title")) $("zmarks-title").textContent=ms.length? "Time marks ("+ms.length+")" : "Time marks";
+  box.innerHTML= ms.length? ms.map(m=>'<div class="chunk"><span class="t" data-seek="'+m.t+'" title="jump to this time">'+fmt(m.t)+'</span><span data-note="'+m.t+'" title="click to edit the note" style="cursor:text">'+esc(m.note||"")+'</span><span class="mut" data-edit="'+m.t+'" title="edit note" style="cursor:pointer"> ✎</span> <a href="#" data-del="'+m.t+'" style="color:#ff9d9d;float:right">✕</a></div>').join("") : '<p class="mut">No marks yet for this student.</p>';
+  box.querySelectorAll("[data-seek]").forEach(el=>el.onclick=()=>{ $("zv").currentTime=parseFloat(el.dataset.seek); });
+  const editNote=async el=>{
+    const t=parseFloat(el.dataset.note||el.dataset.edit); const m=ms.find(x=>Math.abs(x.t-t)<0.01); if(!m) return;
+    const span=box.querySelector('[data-note="'+t+'"]');
+    const inp=document.createElement("input"); inp.value=m.note||"";
+    inp.style.cssText="background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:4px;width:55%";
+    span.replaceWith(inp); inp.focus(); inp.select();
+    let done=false;
+    const save=async ok=>{
+      if(done) return; done=true;
+      if(ok){ const r=await fetch("/api/marks/note",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:t,note:inp.value})});
+        if(r.ok) MARKS=await r.json(); }
+      renderMarks();
+    };
+    inp.onkeydown=e=>{ if(e.key==="Enter") save(true); else if(e.key==="Escape") save(false); e.stopPropagation(); };
+    inp.onblur=()=>save(true);
+  };
+  box.querySelectorAll("[data-note],[data-edit]").forEach(el=>el.onclick=()=>editNote(el));
+  box.querySelectorAll("[data-del]").forEach(a=>a.onclick=async e=>{
+    e.preventDefault(); e.stopPropagation();
+    const r=await fetch("/api/marks/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:parseFloat(a.dataset.del)})});
+    if(r.ok){ MARKS=await r.json(); renderMarks(); updateMarkCount(); } });
+  layoutPanels();
+}
+async function addMark(){
+  const s=STUDENTS.find(x=>x.id===zoomId); if(!s) return;
+  const zv=$("zv");
+  const r=await fetch("/api/marks",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({id:zoomId,name:s.name,email:s.email||"",t:zv.currentTime,duration_s:zv.duration||s.duration_s||0,note:$("marknote")?$("marknote").value:""})});
+  if(r.ok){
+    MARKS=await r.json();
+    if($("marknote")) $("marknote").value="";
+    const mp=document.querySelector('#zoominfo .panel[data-panel="marks"]');
+    if(mp && mp.dataset.state==="collapsed"){
+      mp.dataset.state="normal";
+      const mb=mp.querySelector("[data-collapse]");
+      if(mb) mb.textContent="▾";
+    }
+    renderMarks(); updateMarkCount();
+  }
+}
+function updateMarkCount(){
+  const n=Object.values(MARKS).reduce((a,g)=>a+((g.marks||[]).length),0);
+  $("markcount").textContent=n? n+" mark(s) saved on this computer":"";
+}
+$("exportmarks").onclick=()=>{ window.location="/api/marks.txt"; };
+function syncZoomTranscript(){
+  const s=STUDENTS.find(x=>x.id===zoomId); if(!s) return;
+  const t=$("zv").currentTime; let act=-1;
+  (s.transcript||[]).forEach((c,i)=>{ if(c.t<=t) act=i; });
+  const chunks=document.querySelectorAll("#ztrans .chunk");
+  chunks.forEach((el,i)=>el.classList.toggle("active", i===act));
+  if(act>=0 && act!==lastAct && chunks[act]){
+    // Keep the spoken chunk visible inside the transcript panel
+    // (the panel body scrolls; its title stays in place).
+    const body=$("transcriptbody"), el=chunks[act];
+    const top=el.offsetTop, bot=top+el.offsetHeight;
+    if(top<body.scrollTop || bot>body.scrollTop+body.clientHeight)
+      body.scrollTop=Math.max(0, top-body.clientHeight/2);
+  }
+  lastAct=act;
+}
+$("markbtn").onclick=addMark;
+$("prevstu").onclick=()=>switchStudent(-1);
+$("nextstu").onclick=()=>switchStudent(1);
+$("zplay").onclick=()=>{ const zv=$("zv"); if(zv.paused){ claimAudio(zv); zv.muted=false; zv.play(); } else zv.pause(); };
+$("zv").addEventListener("click",()=>{ const zv=$("zv"); if(zv.paused){ claimAudio(zv); zv.muted=false; zv.play(); } else zv.pause(); });
+$("zseek").addEventListener("input",e=>{ ZSEEK.push(e.target.value/1000); });
+$("zmute").onclick=()=>{ const zv=$("zv"); zv.muted=!zv.muted; if(!zv.muted) claimAudio(zv); syncZBar(); };
+$("zfull").onclick=()=>{ const el=$("zoomvid"); if(el.requestFullscreen) el.requestFullscreen(); };
+document.querySelectorAll("#zoominfo .panel").forEach(p=>{
+  const toggleCol=()=>{
+    p.dataset.state=p.dataset.state==="collapsed"? "normal":"collapsed";
+    p.querySelector("[data-collapse]").textContent=p.dataset.state==="collapsed"? "▸":"▾";
+    layoutPanels();
+  };
+  p.querySelector(".panel-head").addEventListener("click",e=>{
+    if(e.target.closest("button")) return;
+    toggleCol();
+  });
+  p.querySelector("[data-collapse]").onclick=toggleCol;
+  p.querySelector("[data-expand]").onclick=()=>{
+    p.dataset.state=p.dataset.state==="expanded"? "normal":"expanded";
+    layoutPanels(); };
+});
+function initWallResizers(){
+  const bindVSplit=(el, getStartW, onDrag, onDone, onReset)=>{
+    if(!el) return;
+    el.addEventListener("pointerdown",e=>{
+      e.preventDefault();
+      el.classList.add("dragging");
+      el.setPointerCapture(e.pointerId);
+      const startX=e.clientX, startW=getStartW();
+      const onMove=ev=>{ onDrag(startW-(ev.clientX-startX)); };
+      const onUp=()=>{
+        el.classList.remove("dragging");
+        el.removeEventListener("pointermove",onMove);
+        el.removeEventListener("pointerup",onUp);
+        el.removeEventListener("pointercancel",onUp);
+        onDone();
+      };
+      el.addEventListener("pointermove",onMove);
+      el.addEventListener("pointerup",onUp);
+      el.addEventListener("pointercancel",onUp);
+    });
+    el.addEventListener("dblclick",onReset);
+  };
+  let wallRefitT=null;
+  bindVSplit(
+    $("wallsplit"),
+    ()=>$("hoverpanel").getBoundingClientRect().width,
+    w=>{
+      WLAYOUT.wallPanelW=w;
+      applyHoverLayout();
+      clearTimeout(wallRefitT);
+      wallRefitT=setTimeout(()=>{ if(typeof refit==="function") refit(); }, 120);
+    },
+    ()=>{ saveWallLayout(); if(typeof refit==="function") refit(); },
+    ()=>{ WLAYOUT.wallPanelW=WLAYOUT_DEF().wallPanelW; applyHoverLayout(); saveWallLayout(); if(typeof refit==="function") refit(); }
+  );
+  bindVSplit(
+    $("zoomsplit"),
+    ()=>$("zoominfo").getBoundingClientRect().width,
+    w=>{ WLAYOUT.zoomPanelW=w; layoutPanels(); },
+    ()=>{ saveWallLayout(); },
+    ()=>{ WLAYOUT.zoomPanelW=WLAYOUT_DEF().zoomPanelW; layoutPanels(); saveWallLayout(); }
+  );
+  const bindHSplit=(containerSel, splitAttr, cardEl, panelSel, isCollapsed, getName, getCardH, setCardH, getWeights, applyFn, resetFn)=>{
+    const cont=document.querySelector(containerSel); if(!cont) return;
+    cont.querySelectorAll("["+splitAttr+"]").forEach(sp=>{
+      const idx=parseInt(sp.getAttribute(splitAttr),10);
+      sp.addEventListener("pointerdown",e=>{
+        e.preventDefault();
+        sp.classList.add("dragging");
+        sp.setPointerCapture(e.pointerId);
+        const startY=e.clientY;
+        const panels=[...cont.querySelectorAll(panelSel)];
+        if(idx===0){
+          const startH=cardEl.getBoundingClientRect().height;
+          const maxH=Math.max(90, Math.round(cont.clientHeight*0.45));
+          const onMove=ev=>{
+            const nh=Math.round(Math.max(60, Math.min(maxH, startH+(ev.clientY-startY))));
+            setCardH(nh); applyFn();
+          };
+          const onUp=()=>{
+            sp.classList.remove("dragging");
+            sp.removeEventListener("pointermove",onMove);
+            sp.removeEventListener("pointerup",onUp);
+            sp.removeEventListener("pointercancel",onUp);
+            saveWallLayout();
+          };
+          sp.addEventListener("pointermove",onMove);
+          sp.addEventListener("pointerup",onUp);
+          sp.addEventListener("pointercancel",onUp);
+          return;
+        }
+        // Find nearest expanded panel above (<= idx-1) and below (>= idx).
+        let upIdx=-1, dnIdx=-1;
+        for(let i=idx-1;i>=0;i--) if(!isCollapsed(panels[i])){ upIdx=i; break; }
+        for(let i=idx;i<panels.length;i++) if(!isCollapsed(panels[i])){ dnIdx=i; break; }
+        if(upIdx<0 || dnIdx<0){
+          sp.classList.remove("dragging");
+          return;
+        }
+        const openPanels=panels.filter(p=>!isCollapsed(p));
+        const startHs=new Map(openPanels.map(p=>[p, p.getBoundingClientRect().height]));
+        const upP=panels[upIdx], dnP=panels[dnIdx];
+        const upStart=startHs.get(upP), dnStart=startHs.get(dnP);
+        const minP=76;
+        const totalOpenH=[...startHs.values()].reduce((a,b)=>a+b,0)||1;
+        const onMove=ev=>{
+          const dy=ev.clientY-startY;
+          const pair=upStart+dnStart;
+          const h1=Math.max(minP, Math.min(pair-minP, upStart+dy));
+          const h2=pair-h1;
+          const wts=getWeights();
+          openPanels.forEach(p=>{
+            const h= p===upP? h1 : p===dnP? h2 : startHs.get(p);
+            wts[getName(p)]=Math.max(0.15, (h/totalOpenH)*openPanels.length);
+          });
+          applyFn();
+        };
+        const onUp=()=>{
+          sp.classList.remove("dragging");
+          sp.removeEventListener("pointermove",onMove);
+          sp.removeEventListener("pointerup",onUp);
+          sp.removeEventListener("pointercancel",onUp);
+          saveWallLayout();
+        };
+        sp.addEventListener("pointermove",onMove);
+        sp.addEventListener("pointerup",onUp);
+        sp.addEventListener("pointercancel",onUp);
+      });
+      sp.addEventListener("dblclick",()=>{ resetFn(); applyFn(); saveWallLayout(); });
+    });
+  };
+  bindHSplit(
+    "#hoverpanel","data-hsplit",$("hpcard"),".hpanel",
+    p=>p.classList.contains("collapsed"),
+    p=>p.dataset.hpanel,
+    ()=>WLAYOUT.hpCardH,
+    h=>{ WLAYOUT.hpCardH=h; },
+    ()=>WLAYOUT.hpWeights,
+    applyHoverLayout,
+    ()=>{ WLAYOUT.hpCardH=null; WLAYOUT.hpWeights={marks:0.6,critique:1,transcript:1}; }
+  );
+  bindHSplit(
+    "#zoominfo","data-zsplit",$("studentcard"),".panel",
+    p=>p.dataset.state==="collapsed",
+    p=>p.dataset.panel,
+    ()=>WLAYOUT.zCardH,
+    h=>{ WLAYOUT.zCardH=h; },
+    ()=>WLAYOUT.zWeights,
+    layoutPanels,
+    ()=>{ WLAYOUT.zCardH=null; WLAYOUT.zWeights={marks:0.6,critique:1,transcript:1}; }
+  );
+  window.addEventListener("resize",()=>{ applyHoverLayout(); layoutPanels(); });
+}
+initWallResizers();
+$("backbtn").onclick=()=>{
+  // With a zoom history entry on the stack, the button goes
+  // through history.back() (v61), so the button and the
+  // browser's Back button are one path: the popstate
+  // handler below performs the close.
+  if(zoomHist){ history.back(); return; }
+  closeZoom();
+};
+window.addEventListener("popstate",e=>{
+  const z=e.state && e.state.zoom;
+  if(z){
+    zoomHist=true;
+    if(zoomId!==z) openZoom(z);
+  } else {
+    zoomHist=false;
+    if(zoomId) closeZoom();
+  }
+});
+function closeZoom(){
+  const zv=$("zv");
+  // v69: the wall's fraction on return is the persisted
+  // desired fraction, replaced by the zoom video's
+  // position only when the zoom video actually has one.
+  // Before v69 the zoom video's fraction was the return
+  // position unconditionally, so a zoom whose video never
+  // loaded (duration unknown, fraction read as 0) reset
+  // the whole wall to 0% — the teacher's report. The
+  // attempts view is a detour: its zoom does not move the
+  // wall's position either.
+  const f=(!ATT.on && zv.duration && isFinite(zv.duration)
+           && zv.currentTime>0)
+    ? zv.currentTime/zv.duration : WALLSTATE.frac;
+  const wasPlaying=!zv.paused, id=zoomId;
+  zv.pause(); zv.removeAttribute("src"); zv.load();
+  zoomId=null; $("zoom").style.display="none"; $("wall").style.display="block"; $("master").style.display="block";
+  if(WALLDIRTY){
+    // The wall's data was replaced while the zoom view was
+    // open: rebuild once, and land on the screen that holds
+    // the followed student (v42 — a rebuild re-sorts, and
+    // the followed student can rotate off this screen).
+    WALLDIRTY=false; render();
+    if(!ATT.on && id){
+      const vi=VIEWLIST.findIndex(x=>x.id===id);
+      if(vi>=0 && Math.floor(vi/pageSize())!==page){
+        page=Math.floor(vi/pageSize()); render(); }
+    }
+  } else {
+    // Keep the wall's tiles alive (v60): a rebuild discards
+    // every tile's decoded frame and buffered ranges, and
+    // each tile's recovery then depended on one burst seek
+    // completing — the failure behind the black wall after
+    // zoom, scrub, Back. The examined badge already flips
+    // in place and the order does not change under the
+    // mouse, so the only stale tile content is the followed
+    // student's grade badge (a final grade saved in the
+    // zoom view); refresh that one in place.
+    refreshTileGrade(id);
+  }
+  setFracAll(f);
+  // The speaker keeps speaking back on the wall: the followed
+  // student's tile resumes, with its audio, at the same fraction;
+  // every other tile stays muted (the single-audio rule). The
+  // wall's own playing set (Play all, a hover) is restored too
+  // (v42): the wall comes back as it was before the zoom opened.
+  // Resumes go through playTile, which waits for the deferred
+  // seek to land before playing — a direct play() here was
+  // cancelled by that seek and the tiles came back stopped.
+  if(wasPlaying){
+    const tv=tileVideo(id);
+    if(tv){ claimAudio(tv); tv.muted=false; playTile(tv); }
+  }
+  WALLPLAY.forEach(id2=>{ if(id2===id) return;
+    const wv=tileVideo(id2);
+    if(wv) playTile(wv); });
+  WALLPLAY=new Set();
+}
+// ---- Focus deep link (v33): /wall?focus=<unit key> opens the
+// zoom view on that unit once its data has loaded (the table's
+// student-name links); &attempt=<n> opens the unit's attempts
+// view with that attempt's zoom open (the table's previous-
+// attempt View links). Honoured once, from the prefill if the
+// unit is already on disk, otherwise after the full load.
+const FOCUSQ=new URLSearchParams(location.search);
+let focusDone=false;
+async function maybeFocus(){
+  if(focusDone) return;
+  const key=FOCUSQ.get("focus");
+  if(!key){ focusDone=true; return; }
+  const s=STUDENTS.find(x=>x.id===key);
+  if(!s) return; // not loaded yet; the full load retries
+  focusDone=true;
+  const att=FOCUSQ.get("attempt");
+  if(att){
+    ATTKEEP=true;
+    await openAttempts(key);
+    const row=ATT.rows.find(r=>String(r.attempt_no)===String(att))
+      || ATT.rows.find(r=>r.is_current);
+    if(row) openZoom(row.id);
+  } else {
+    openZoom(key);
+  }
+}
+let _browserNoted=false;
+async function load(){
+  // The browser in use is recorded once per page load
+  // (v69): one Activity-log line naming it, so a wall
+  // report carries its browser with it.
+  if(!_browserNoted){ _browserNoted=true;
+    try{ fetch("/api/browser-note",{method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({ua:navigator.userAgent})}); }
+    catch(e){} }
+  // Disk-only prefill first (v31): the downloaded takes paint
+  // at once, with no Canvas call; the full load that follows
+  // replaces the data (and leaves an open zoom view alone).
+  try{
+    const r0=await fetch("/api/wall?local=1"); const j0=await r0.json();
+    if(r0.ok && !STUDENTS.length){ STUDENTS=j0.students; render();
+      if(STUDENTS.length) $("wallcount").textContent+=" — refreshing from Canvas…"; }
+  }catch(e){ /* the full load below reports any real failure */ }
+  maybeFocus();
+  const r=await fetch("/api/wall"); const j=await r.json();
+  if(!r.ok){ $("werr").textContent=j.error; return; }
+  STUDENTS=j.students;
+  if(zoomId) WALLDIRTY=true;
+  if(!zoomId) render();
+  const mr=await fetch("/api/marks");
+  if(mr.ok){ MARKS=await mr.json(); updateMarkCount(); }
+  renderHoverPanel();
+  maybeFocus();
+}
+bindViewW();
+$("privbtn").onclick=()=>{ PRIV=!PRIV;
+  try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
+  applyPrivacy(); };
+applyPrivacy();
+load(); loop();
+</script></body></html>

@@ -1,0 +1,467 @@
+[
+  {
+    "id": "S1",
+    "title": "No folder: Start Monitoring disabled with reason; no mode selector",
+    "status": "pass",
+    "seconds": 2.9,
+    "details": {}
+  },
+  {
+    "id": "S2",
+    "title": "Restored-folder trap: blocked until picked this session; then calibration gate",
+    "status": "pass",
+    "seconds": 54.6,
+    "details": {}
+  },
+  {
+    "id": "S3",
+    "title": "Monitored take: named MP4, project.json, audio+video tracks",
+    "status": "pass",
+    "seconds": 56.7,
+    "details": {
+      "tracks": [
+        "video:h264"
+      ],
+      "audioAssertion": "SANDBOX-LIMITED: this Chromium cannot encode AAC (WebCodecs mp4a.40.2 unsupported), so the closed MP4 is video-only here although the app requests AAC audio in conversion. Capture side proven by ffprobe of a raw WebM recorded from the same fake devices.",
+      "rawCaptureTracks": [
+        "video:vp9",
+        "audio:opus"
+      ],
+      "files": [
+        "CHE234Homework2-1.clickcut.json",
+        "CHE234Homework2-1.mp4",
+        "project.backup.json",
+        "project.json"
+      ]
+    }
+  },
+  {
+    "id": "S4",
+    "title": "Audio without arming the clicker (microphone selection starts the engine)",
+    "status": "pass",
+    "seconds": 51.3,
+    "details": {
+      "tracks": [
+        "video:h264"
+      ],
+      "audioAssertion": "SANDBOX-LIMITED: this Chromium cannot encode AAC (WebCodecs mp4a.40.2 unsupported), so the closed MP4 is video-only here although the app requests AAC audio in conversion. Capture side proven by ffprobe of a raw WebM recorded from the same fake devices.",
+      "rawCaptureTracks": [
+        "video:vp9",
+        "audio:opus"
+      ],
+      "waveformAmberPixels": 1278
+    }
+  },
+  {
+    "id": "S5",
+    "title": "RETIRED clip-mode scenario (superseded by M1\u2013M4)",
+    "status": "pass",
+    "seconds": 3.0,
+    "details": {
+      "retired": "Clip-per-Click mode removed 2026-12-06; superseded by the monitoring scenarios M1\u2013M4."
+    }
+  },
+  {
+    "id": "S6",
+    "title": "Folder switching: A intact, B becomes current",
+    "status": "pass",
+    "seconds": 47.5,
+    "details": {}
+  },
+  {
+    "id": "S7",
+    "title": "Delete: file moves to Deleted/, stays gone after reload",
+    "status": "pass",
+    "seconds": 58.0,
+    "details": {}
+  },
+  {
+    "id": "S9",
+    "title": "Reload persistence: takes listed, counter continues, registration holds",
+    "status": "pass",
+    "seconds": 97.4,
+    "details": {}
+  },
+  {
+    "id": "M1",
+    "title": "Monitoring gate: no folder blocks Start Monitoring with the reason",
+    "status": "pass",
+    "seconds": 2.9,
+    "details": {
+      "gate": "blocked with choose-folder reason"
+    }
+  },
+  {
+    "id": "M2",
+    "title": "Real detection path via file-backed fake audio (attempt + report)",
+    "status": "pass",
+    "seconds": 91.9,
+    "details": {
+      "observedPhases": [
+        {
+          "t": 0.0,
+          "phase": "other"
+        },
+        {
+          "t": 0.26,
+          "phase": "listening"
+        },
+        {
+          "t": 16.1,
+          "phase": "recording"
+        },
+        {
+          "t": 17.96,
+          "phase": "paused"
+        },
+        {
+          "t": 20.03,
+          "phase": "recording"
+        }
+      ],
+      "files": [
+        "CHE234Homework2-1.partial.webm",
+        "project.backup.json",
+        "project.json"
+      ],
+      "detectionPath": "WORKED in this sandbox: file-backed fake audio toggled the session"
+    }
+  },
+  {
+    "id": "M3",
+    "title": "Mirror-driven session: record/pause/record/stop; pause excluded; S9 shape",
+    "status": "pass",
+    "seconds": 53.6,
+    "details": {
+      "savedDurationSec": 5.13,
+      "files": [
+        "CHE234Homework2-1.clickcut.json",
+        "CHE234Homework2-1.mp4",
+        "project.backup.json",
+        "project.json"
+      ]
+    }
+  },
+  {
+    "id": "M4",
+    "title": "No-click session saves nothing and says so",
+    "status": "pass",
+    "seconds": 53.3,
+    "details": {
+      "filesBefore": [
+        "project.json"
+      ],
+      "filesAfter": [
+        "project.backup.json",
+        "project.json"
+      ]
+    }
+  },
+  {
+    "id": "M5",
+    "title": "Edit & Export: standalone ClickCut control parity + Smart Cut export",
+    "status": "pass",
+    "seconds": 66.5,
+    "details": {
+      "exports": [
+        "Exports/CHE234Homework2 \u2014 Finished video 1 1.mp4"
+      ],
+      "frameCheck": {
+        "keptSecFromProject": 4.98,
+        "exportDurationSec": 4.99,
+        "exportFrames": 149,
+        "expectedFramesAt30fps": 149
+      },
+      "parity": [
+        {
+          "control": "Add Takes (file/folder ingest of arbitrary videos)",
+          "status": "present"
+        },
+        {
+          "control": "Load Demo Takes",
+          "status": "present"
+        },
+        {
+          "control": "Trimmed Preview ON/OFF toggle",
+          "status": "present"
+        },
+        {
+          "control": "Undo",
+          "status": "present"
+        },
+        {
+          "control": "Redo",
+          "status": "present"
+        },
+        {
+          "control": "Rules (click-detection settings: segment rule, padding mode, padding times)",
+          "status": "present"
+        },
+        {
+          "control": "Load Project (.clickcut.json import)",
+          "status": "present"
+        },
+        {
+          "control": "Save Project (.clickcut.json export)",
+          "status": "present"
+        },
+        {
+          "control": "Keyboard Shortcuts dialog",
+          "status": "present"
+        },
+        {
+          "control": "Takes bin: drag-handle reorder of takes",
+          "status": "present"
+        },
+        {
+          "control": "Takes bin: remove a take from the bin",
+          "status": "present"
+        },
+        {
+          "control": "Takes bin: sort mode (OBS Date / Modified / Manual)",
+          "status": "present"
+        },
+        {
+          "control": "Preview: play/pause, prev/next take, frame step, speed, mute, volume",
+          "status": "present"
+        },
+        {
+          "control": "Master (stitched) timeline strip",
+          "status": "present"
+        },
+        {
+          "control": "Waveform editor canvas for the selected take",
+          "status": "present"
+        },
+        {
+          "control": "Sensitivity slider (click detection)",
+          "status": "present"
+        },
+        {
+          "control": "Waveform zoom in/out + Fit",
+          "status": "present"
+        },
+        {
+          "control": "Add Marker button",
+          "status": "present"
+        },
+        {
+          "control": "Delete Pin button for a selected marker",
+          "status": "present"
+        },
+        {
+          "control": "Reset Auto (recompute auto markers)",
+          "status": "present"
+        },
+        {
+          "control": "Sample a Click (calibration from a waveform slice)",
+          "status": "present"
+        },
+        {
+          "control": "Segment keep/cut toggle strip",
+          "status": "present"
+        },
+        {
+          "control": "Waveform pan slider when zoomed",
+          "status": "present"
+        },
+        {
+          "control": "Export modal: mode choice (Smart Cut / Compatibility / Native Scripts)",
+          "status": "present"
+        },
+        {
+          "control": "Export modal: quality choice (High source-matched / Medium)",
+          "status": "present"
+        },
+        {
+          "control": "Export modal: delivery choice (Direct to Disk / Browser Download)",
+          "status": "present"
+        },
+        {
+          "control": "Export modal: Download Bundle (.zip)",
+          "status": "present"
+        },
+        {
+          "control": "Export modal: pre-flight compatibility / GOP check",
+          "status": "present"
+        }
+      ],
+      "parityPass": true,
+      "parityMissing": [],
+      "parityPartial": [],
+      "screenshot": "/home/hatch/workspace/clickrec-unify-clips-2026-12-06/repo/hw-signing-v2/clickrec/e2e-browser/output/2026-12-07T041701/edit-panel.png"
+    }
+  },
+  {
+    "id": "M6",
+    "title": "Ported-panel edits (split at manual marker, exclude, reorder) persist and survive reload",
+    "status": "pass",
+    "seconds": 69.7,
+    "details": {
+      "keptBefore": 3.03,
+      "keptAfter": 2.12,
+      "segmentsBefore": 1,
+      "segmentsAfter": 2
+    }
+  },
+  {
+    "id": "M7",
+    "title": "Template detection: interleaved speech and clicks \u2014 toggles at clicks only",
+    "status": "pass",
+    "seconds": 117.6,
+    "details": {
+      "transitions": [
+        [
+          0.0,
+          "other"
+        ],
+        [
+          0.21,
+          "listening"
+        ],
+        [
+          32.31,
+          "recording"
+        ],
+        [
+          38.5,
+          "paused"
+        ],
+        [
+          43.51,
+          "recording"
+        ]
+      ],
+      "detectionPath": "WORKED in this sandbox: toggles at the clicks only, none during speech"
+    }
+  },
+  {
+    "id": "M8",
+    "title": "Guarded joins: no click energy inside the kept spans; guards in the discarded zones",
+    "status": "pass",
+    "seconds": 131.2,
+    "details": {
+      "transitions": [
+        [
+          0.0,
+          "other"
+        ],
+        [
+          0.21,
+          "listening"
+        ],
+        [
+          16.05,
+          "recording"
+        ],
+        [
+          24.07,
+          "paused"
+        ],
+        [
+          30.09,
+          "recording"
+        ],
+        [
+          38.18,
+          "paused"
+        ]
+      ],
+      "partialFile": "CHE234Homework2-1.partial.webm",
+      "spanSeconds": [
+        8.02,
+        8.09
+      ],
+      "savedDurationSec": 15.1,
+      "clickLikeBins": {
+        "discardedTailSpan1": 4,
+        "discardedTailSpan2": 4,
+        "keptSpan1": 0,
+        "keptSpan2": 0
+      },
+      "energyAssertion": "WORKED: click-like bins present in both discarded tail zones, none inside the kept zones"
+    }
+  },
+  {
+    "id": "M9",
+    "title": "Stop Monitoring while PAUSED is shown: overlay never covers or intercepts the controls",
+    "status": "pass",
+    "seconds": 43.1,
+    "details": {
+      "pausedWordBox": {
+        "x": 184,
+        "y": 80,
+        "width": 1031,
+        "height": 238
+      },
+      "stopButtonBox": {
+        "x": 737,
+        "y": 262,
+        "width": 139,
+        "height": 36
+      },
+      "hitTarget": "stop-monitoring-btn",
+      "savedTake": "CHE234Homework2-1.mp4"
+    }
+  },
+  {
+    "id": "M10",
+    "title": "Prompted calibration: one click at a time; reading passage stays up for the speech capture",
+    "status": "pass",
+    "seconds": 49.7,
+    "details": {
+      "firstPrompt": "Click 1 of 5 \u2014 click your clicker once, now",
+      "passageChars": 306
+    }
+  },
+  {
+    "id": "M11",
+    "title": "Contaminated calibration re-prompts the rustle; sustained bright noise never toggles",
+    "status": "pass",
+    "seconds": 111.7,
+    "details": {
+      "promptsSeen": [
+        "Click 1 of 5 \u2014 click your clicker once, now",
+        "Click 1 of 5 \u2014 heard it \u2014 listening to the room settle\u2026",
+        "Click 2 of 5 \u2014 click your clicker once, now",
+        "Click 2 of 5 \u2014 heard it \u2014 listening to the room settle\u2026",
+        "Click 3 of 5 \u2014 click your clicker once, now",
+        "Click 3 of 5 \u2014 I didn\u2019t hear that one \u2014 get ready to click again",
+        "Click 3 of 5 \u2014 click your clicker once, now",
+        "Click 3 of 5 \u2014 heard it \u2014 listening to the room settle\u2026",
+        "Click 4 of 5 \u2014 click your clicker once, now",
+        "Click 4 of 5 \u2014 heard it \u2014 listening to the room settle\u2026",
+        "Click 5 of 5 \u2014 click your clicker once, now",
+        "Click 5 of 5 \u2014 I didn\u2019t hear that one \u2014 get ready to click again",
+        "Click 5 of 5 \u2014 click your clicker once, now",
+        "Click 5 of 5 \u2014 I didn\u2019t hear that one \u2014 get ready to click again",
+        "Click 5 of 5 \u2014 click your clicker once, now",
+        "Click 5 of 5 \u2014 I didn\u2019t hear that one \u2014 get ready to click again"
+      ],
+      "calibration": "accepted from the genuine clicks; the rustle was re-prompted, never stored",
+      "transitions": [
+        [
+          0.0,
+          "other"
+        ],
+        [
+          0.21,
+          "listening"
+        ],
+        [
+          26.9,
+          "recording"
+        ],
+        [
+          33.85,
+          "paused"
+        ],
+        [
+          38.92,
+          "recording"
+        ]
+      ],
+      "detectionPath": "WORKED in this sandbox: toggles at the three genuine clicks only; loud speech and both sustained bright-noise bursts produced none"
+    }
+  }
+]

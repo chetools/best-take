@@ -1,0 +1,21 @@
+# Local runtime data & browser profiles
+**/browser-profile/
+config.json
+
+# Python environments & caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Archives & media artifacts
+*.zip
+*.mp4
+!webapp/tests/fixtures/*.mp4
+
+# OS & logs
+.DS_Store
+*.log
+
+# Built release feeds
+dist/

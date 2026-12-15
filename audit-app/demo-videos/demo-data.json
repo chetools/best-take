@@ -1,0 +1,1 @@
+[{"id": "demo-t", "name": "Demo: Test T.", "source": "demo", "video_file": "demo-t.mp4", "duration_s": 42, "completeness": 4, "accuracy": 3, "integrity": "clean", "critique": "A test critique.", "transcript": [{"t": 0, "text": "hello"}, {"t": 20, "text": "world"}]}]

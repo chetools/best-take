@@ -1,0 +1,350 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  --bg-root: #0b0d10;
+  --bg-panel: #12151a;
+  --bg-surface: #181c23;
+  --bg-elevated: #222732;
+  --border-subtle: #262c36;
+  --border-strong: #343d4b;
+
+  --text-primary: #eef2f6;
+  --text-secondary: #9aa7b8;
+  --text-muted: #6e7b8e;
+
+  --accent-amber: #f59e0b;
+  --accent-amber-dim: #78350f;
+  --accent-teal: #14b8a6;
+  --accent-teal-dim: #115e59;
+  --accent-cut: #e11d48;
+  --accent-cut-dim: #4c0519;
+
+  --rec-red: #ef4444;
+  --rec-red-strong: #dc2626;
+  --rec-red-glow: rgba(239, 68, 68, 0.45);
+  --rec-red-dim: #450a0a;
+
+  --scrollbar-thumb: #394252;
+  --scrollbar-track: #12151a;
+
+  accent-color: var(--accent-amber);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-root);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Custom thin dark scrollbars per Modern Web Guidance */
+.studio-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .studio-scroll {
+    scrollbar-width: auto;
+  }
+  .studio-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .studio-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  .studio-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Native <dialog> modal scroll containment & top-layer styling */
+dialog.studio-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  max-width: min(760px, calc(100vw - 2rem));
+  width: 100%;
+  max-height: calc(100dvh - 2rem);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+dialog.studio-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.studio-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.studio-dialog::backdrop {
+  background: rgba(6, 8, 11, 0.74);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Accessible focus rings */
+:where(button, a, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+/* Styled native <input type="range"> (separate vendor blocks per MWG) */
+input[type="range"].studio-range {
+  --slider-track-size: 6px;
+  --slider-thumb-size: 16px;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: #2b3340;
+  --slider-fill-color: var(--accent-amber);
+  --slider-thumb-color: #fef3c7;
+
+  --attr-min: attr(min type(<number>), 0);
+  --attr-max: attr(max type(<number>), 100);
+  --control-value: attr(value type(<number>), 50);
+  --slider-progress: calc(
+    progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%
+  );
+
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 100%;
+  block-size: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+@supports not (opacity: progress(1, 0, 100)) {
+  input[type="range"].studio-range {
+    --slider-progress: calc(
+      (var(--control-value) - var(--attr-min)) /
+        max(0.0001, (var(--attr-max) - var(--attr-min))) * 100%
+    );
+  }
+}
+
+input[type="range"].studio-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    to right,
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+
+input[type="range"].studio-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc(
+    (var(--slider-track-size) - var(--slider-thumb-size)) / 2
+  );
+  border: 2px solid var(--accent-amber);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  transition: transform 120ms ease;
+}
+
+input[type="range"].studio-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"].studio-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+
+input[type="range"].studio-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+
+input[type="range"].studio-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 2px solid var(--accent-amber);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+}
+
+input[type="range"].studio-range:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 3px;
+}
+
+/* Native <progress> styling for calibration & meter bars */
+progress.studio-progress {
+  appearance: none;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background-color: #252b36;
+  overflow: hidden;
+}
+
+progress.studio-progress::-webkit-progress-bar {
+  background-color: #252b36;
+  border-radius: 999px;
+}
+
+progress.studio-progress::-webkit-progress-value {
+  background-color: var(--accent-teal);
+  border-radius: 999px;
+  transition: width 120ms linear;
+}
+
+progress.studio-progress::-moz-progress-bar {
+  background-color: var(--accent-teal);
+  border-radius: 999px;
+}
+
+/* Classroom REC border & HUD utilities */
+.rec-screen-border {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  border: 10px solid var(--rec-red);
+  box-shadow: inset 0 0 32px var(--rec-red-glow);
+}
+
+.rec-screen-border-paused {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  border: 10px solid var(--accent-amber);
+  box-shadow: inset 0 0 32px rgba(245, 158, 11, 0.35);
+}
+
+.rec-hud-pill-paused {
+  border-color: var(--accent-amber);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 24px rgba(245, 158, 11, 0.35);
+}
+
+.rec-screen-border-armed {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 55;
+  border: 4px solid rgba(245, 158, 11, 0.55);
+}
+
+.rec-screen-border-listening {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  border: 10px solid var(--accent-teal);
+  box-shadow: inset 0 0 32px rgba(45, 212, 191, 0.35);
+}
+
+.rec-hud-pill-listening {
+  border-color: var(--accent-teal);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 24px rgba(45, 212, 191, 0.35);
+}
+
+.rec-hud-paused-word {
+  font-size: clamp(4rem, 17vw, 15rem);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--accent-amber);
+  text-shadow: 0 6px 44px rgba(0, 0, 0, 0.85);
+}
+
+.rec-hud-pill {
+  background: rgba(11, 13, 16, 0.9);
+  border: 2px solid var(--rec-red);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 24px var(--rec-red-glow);
+  backdrop-filter: blur(8px);
+}
+
+.rec-hud-timer {
+  font-size: clamp(2.25rem, 5vw, 4.5rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+}
+
+@keyframes rec-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.88);
+  }
+}
+
+.rec-dot-pulse {
+  animation: rec-dot-pulse 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-dot-pulse {
+    animation: none;
+  }
+}
+
+.phone-tally-border {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  border: 12px solid var(--rec-red);
+  box-shadow: inset 0 0 40px var(--rec-red-glow);
+}
+
+.pip-draggable {
+  touch-action: none;
+  user-select: none;
+}

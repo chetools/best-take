@@ -1,0 +1,38 @@
+name: Publish Audit App Update CDN
+
+on:
+  push:
+    tags:
+      - 'audit-v*'
+  workflow_dispatch:
+
+jobs:
+  test-build-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run audit-app test suites
+        working-directory: audit-app
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+          python tests/test_web.py
+          python tests/test_audit.py
+
+      - name: Build and sign update feed
+        env:
+          AUDIT_UPDATE_ED25519_PRIVKEY_HEX: ${{ secrets.AUDIT_UPDATE_ED25519_PRIVKEY_HEX }}
+        run: python scripts/build_audit_feed.py --out dist/audit-feed
+
+      - name: Deploy feed to Cloudflare Pages (best-take-audit-updates)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist/audit-feed --project-name=best-take-audit-updates --branch=main

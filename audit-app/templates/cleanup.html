@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleanup — Teacher Audit</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1c1c1a}
+header{background:#243b53;color:#fff;padding:14px 20px}
+header h1{font-size:19px;margin:0} header p{margin:4px 0 0;font-size:13px;opacity:.85}
+header a{color:#cfe0f0}
+header .appver{font-size:12px;font-weight:400;opacity:.75}
+main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
+p.mut{max-width:80ch}
+section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px 18px;margin:14px 0}
+h2{font-size:16px;margin:0 0 10px} h3{font-size:14px;margin:16px 0 6px}
+label{font-size:13px;margin-right:10px}
+input[type=text],select{padding:7px 9px;border:1px solid #bbb;border-radius:5px;font-size:14px}
+button{background:#243b53;color:#fff;border:0;border-radius:5px;padding:8px 14px;font-size:14px;cursor:pointer;margin:4px 6px 4px 0}
+button.secondary{background:#e8e8e4;color:#1c1c1a;border:1px solid #bbb}
+button.danger{background:#8f2d2d}
+.mut{color:#666;font-size:12px}.err{color:#8f2d2d;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid #e3e3de;padding:5px 7px;text-align:left}
+th{background:#f0f0ec}
+td{overflow-wrap:anywhere}
+th{white-space:nowrap;font-size:12px}
+/* Privacy (v66): the same toggle as the dashboard and the
+   wall — kept in this browser (ta-privacy-v1) and shared
+   across the pages. A .priv span's text is barred: the
+   letters are transparent and unselectable, so nothing
+   shows through the bar. */
+html.privacy-on .priv{color:transparent!important;text-shadow:none!important;
+  background:#9a9a94;border-radius:2px;user-select:none}
+html.privacy-on .priv *{color:transparent!important;background:transparent!important}
+html.privacy-on input.priv{color:transparent!important}
+header button.privbtn{background:#fff;color:#243b53;border:1px solid #cfe0f0;
+  border-radius:5px;padding:4px 10px;font-size:12px;cursor:pointer;margin-left:10px}
+</style>
+<script>try{if(localStorage.getItem("ta-privacy-v1")==="1")document.documentElement.classList.add("privacy-on")}catch(e){}</script>
+</head><body>
+<header><h1>Cleanup — Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
+<p><a href="/">← Back to the dashboard</a> · Deleting here removes local working material only; nothing on Canvas is touched.<button type="button" class="privbtn" id="privbtn" title="Bar student names and grades wherever they appear">Hide names &amp; grades: off</button></p></header>
+<main>
+<p id="globalerr" class="err"></p>
+<section><h2>Downloaded submissions</h2>
+<p class="mut">Grouped by course and assignment. Tick whole groups or single students, filter the list, then delete exactly what is ticked: the submission folder, its wall video, its check result, final grade, examined tick and watermark entry go together. Grades already exported to Canvas are unaffected.</p>
+<p>
+<label>Course <select id="fcourse"><option value="">All courses</option></select></label>
+<label>Assignment <select id="fassign"><option value="">All assignments</option></select></label>
+<label>Student <input type="text" id="ftext" placeholder="name contains…"></label>
+<button class="secondary" id="selall">Tick all shown</button>
+<button class="secondary" id="selnone">Untick all</button>
+</p>
+<div id="groups"></div>
+</section>
+<section><h2>Other material</h2>
+<p><label style="display:block"><input type="checkbox" id="incexports" style="width:auto"> Coded exports and the code-to-student mapping (<span id="expinfo"></span>)</label></p>
+<p><label style="display:block"><input type="checkbox" id="incwatermark" style="width:auto"> Download watermark (<span id="wminfo"></span>) — deleting it makes the next pass download every package again</label></p>
+<div id="loose"></div>
+</section>
+<section>
+<p><button class="danger" id="delete">Delete ticked material</button> <span id="result"></span></p>
+<p class="mut">The delete is final. The confirmation states the exact count and size before anything is removed.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let INV=null;
+async function api(path, body){
+  $("globalerr").textContent="";
+  try{
+    const r=await fetch(path,{method:body?"POST":"GET",
+      headers:{"content-type":"application/json"},
+      body:body?JSON.stringify(body):undefined});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    return j;
+  }catch(e){ placeErr(String(e.message||e)); throw e; }
+}
+
+// Errors belong beside the control that was used, in the part of
+// the window on screen — not on a single line at the top of a long
+// page (teacher's rule, 2026-11-09). The page's one error element
+// moves: an api() call made within half a minute of a click or
+// change puts its error directly after that control's row; any
+// other error (page load, background refresh) goes back to the
+// element's home at the top and does not scroll the page.
+let errHome=null, lastAct=null, lastActAt=0;
+function noteAct(t){ const el=t&&t.closest?t.closest("button,a,input,select,textarea,label"):null;
+  if(el){ lastAct=el; lastActAt=Date.now(); } }
+document.addEventListener("click",e=>noteAct(e.target),true);
+document.addEventListener("change",e=>noteAct(e.target),true);
+function placeErr(msg){
+  const el=$("globalerr"); if(!errHome) errHome=el.parentNode;
+  el.textContent=msg;
+  const host=(lastAct&&document.contains(lastAct)
+    && Date.now()-lastActAt<30000)?lastAct:null;
+  if(host){ const anchor=host.closest(".row, tr, li, p")||host;
+    if(anchor.parentNode) anchor.after(el);
+    if(el.scrollIntoView) el.scrollIntoView({block:"nearest"});
+  } else if(el.parentNode!==errHome){ errHome.append(el); }
+}
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+// Privacy (v66): the dashboard's toggle, on this page too —
+// the choice is shared through localStorage, and the
+// storage event keeps an already-open page in step.
+const PRIVKEY="ta-privacy-v1";
+let PRIV=false;
+function applyPrivacy(){
+  document.documentElement.classList.toggle("privacy-on",PRIV);
+  const b=$("privbtn"); if(b) b.textContent="Hide names & grades: "+(PRIV?"on":"off");
+}
+try{ PRIV=localStorage.getItem(PRIVKEY)==="1"; }catch(e){}
+window.addEventListener("storage",e=>{ if(e.key===PRIVKEY){
+  PRIV=e.newValue==="1"; applyPrivacy(); }});
+document.addEventListener("DOMContentLoaded",()=>{
+  const b=$("privbtn"); if(b) b.onclick=()=>{ PRIV=!PRIV;
+    try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
+    applyPrivacy(); };
+  applyPrivacy();
+});
+function mb(b){ return b>=1048576? (b/1048576).toFixed(1)+" MB" : b>=1024? (b/1024).toFixed(1)+" kB" : b+" B"; }
+function gkey(g){ return g.course_id+"|"+g.assignment_id; }
+function shownGroups(){
+  const fc=$("fcourse").value, fa=$("fassign").value, ft=$("ftext").value.toLowerCase();
+  return INV.groups.map(g=>({...g, items:g.items.filter(it=>
+    (!fc||String(g.course_id)===fc)&&(!fa||String(g.assignment_id)===fa)&&
+    (!ft||it.name.toLowerCase().includes(ft)))})).filter(g=>g.items.length);
+}
+function render(){
+  const gs=shownGroups();
+  $("groups").innerHTML = gs.length? gs.map((g,gi)=>{
+    const bytes=g.items.reduce((a,it)=>a+it.bytes+it.video_bytes,0);
+    return "<h3><label><input type='checkbox' style='width:auto' data-group='"+gi+"' onchange='tickGroup(this)'> "+esc(g.course_name)+(g.assignment_name?" — "+esc(g.assignment_name):"")+"</label> <span class='mut'>"+g.items.length+" submission(s) · "+mb(bytes)+"</span></h3>"+
+    "<table><thead><tr><th></th><th>Student</th><th>Package</th><th>Video</th><th>Contains</th></tr></thead><tbody>"+
+    g.items.map(it=>"<tr><td><input type='checkbox' style='width:auto' class='unit' value='"+esc(it.key)+"'></td><td><span class='priv'>"+esc(it.name)+"</span></td><td>"+mb(it.bytes)+"</td><td>"+(it.video_bytes?mb(it.video_bytes):"—")+"</td><td class='mut'>"+[it.has_result?"check result":"",it.has_final?"final grade":"",it.examined?"examined":""].filter(Boolean).join(", ")+"</td></tr>").join("")+
+    "</tbody></table>";
+  }).join("") : '<p class="mut">Nothing downloaded matches the filters.</p>';
+  $("expinfo").textContent=INV.exports.files+" file(s), "+mb(INV.exports.bytes)+(INV.exports.mapping?", mapping present":"");
+  $("wminfo").textContent=INV.watermark_entries+" submission(s) marked downloaded";
+  $("loose").innerHTML = INV.loose_videos.length?
+    "<h3>Video files no submission claims</h3>"+INV.loose_videos.map(v=>"<p><label><input type='checkbox' style='width:auto' class='loosevideo' value='"+esc(v.name)+"'> <span class='priv'>"+esc(v.name)+"</span></label> <span class='mut'>"+mb(v.bytes)+"</span></p>").join("") : "";
+}
+window.tickGroup=cb=>{
+  const g=shownGroups()[parseInt(cb.dataset.group)];
+  const keys=new Set(g.items.map(it=>it.key));
+  document.querySelectorAll(".unit").forEach(u=>{ if(keys.has(u.value)) u.checked=cb.checked; });
+};
+$("selall").onclick=()=>{ document.querySelectorAll(".unit").forEach(u=>u.checked=true); };
+$("selnone").onclick=()=>{ document.querySelectorAll(".unit,.loosevideo").forEach(u=>u.checked=false); $("incexports").checked=false; $("incwatermark").checked=false; };
+["fcourse","fassign","ftext"].forEach(id=>{ $(id).oninput=render; $(id).onchange=render; });
+async function load(retry){
+  if(!INV) $("groups").innerHTML='<p class="mut">Loading the inventory… (read from this computer only — the Cleanup page never contacts Canvas)</p>';
+  try{
+    INV=await api("/api/cleanup/inventory");
+  }catch(e){
+    if(!retry){ setTimeout(()=>load(true),3000); }
+    $("groups").innerHTML='<p class="err">The inventory did not load'+(retry?"":" — retrying in 3 s")+'. <button class="secondary" onclick="load(true)">Retry now</button></p>';
+    return;
+  }
+  const cs=[...new Map(INV.groups.map(g=>[String(g.course_id),g.course_name])).entries()];
+  $("fcourse").innerHTML='<option value="">All courses</option>'+cs.map(([id,n])=>'<option value="'+id+'">'+esc(n)+"</option>").join("");
+  const as=[...new Map(INV.groups.map(g=>[String(g.assignment_id),g.assignment_name])).entries()];
+  $("fassign").innerHTML='<option value="">All assignments</option>'+as.map(([id,n])=>'<option value="'+id+'">'+esc(n)+"</option>").join("");
+  render();
+}
+window.load=load;
+$("delete").onclick=async ()=>{
+  const keys=[...document.querySelectorAll(".unit")].filter(u=>u.checked).map(u=>u.value);
+  const loose=[...document.querySelectorAll(".loosevideo")].filter(u=>u.checked).map(u=>u.value);
+  const ince=$("incexports").checked, incw=$("incwatermark").checked;
+  if(!keys.length&&!loose.length&&!ince&&!incw){ alert("Nothing is ticked."); return; }
+  const parts=[];
+  if(keys.length) parts.push(keys.length+" submission(s)");
+  if(loose.length) parts.push(loose.length+" loose video(s)");
+  if(ince) parts.push("the coded exports + mapping");
+  if(incw) parts.push("the download watermark");
+  if(!confirm("Delete "+parts.join(", ")+"? This cannot be undone.")) return;
+  const r=await api("/api/cleanup/delete",{keys:keys,loose_videos:loose,exports:ince,watermark:incw});
+  $("result").textContent="Deleted "+r.units+" submission(s), "+r.removed_files+" file(s), "+mb(r.freed_bytes)+" freed.";
+  await load();
+};
+load();
+</script></body></html>
