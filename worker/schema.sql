@@ -50,15 +50,19 @@ CREATE TABLE IF NOT EXISTS packages (
 -- (2.9.0) is the page's per-transcription run identifier, or the
 -- empty string when the submitting page sent none; it is part
 -- of the dedup key.
--- Columns dropped for new databases in 2.8.0 (they remain as
--- inert columns on live databases, and the Worker's INSERT still
--- lists them with constant values so it runs against live
--- databases): youtube_status, retrieval_name, retrieved_at,
--- code_salt, code_hash.
+-- Legacy columns dropped from use in 2.8.0 remain in the table as
+-- inert columns: the Worker's INSERT still lists them with constant
+-- values (retrieval_name '', code_salt/code_hash NULL,
+-- youtube_status 'none', retrieved_at NULL) so it runs against live
+-- databases, so a fresh database must carry them too or job
+-- creation fails on the INSERT.
 CREATE TABLE IF NOT EXISTS jobs (
   job_id TEXT PRIMARY KEY,
   pkg TEXT,
+  retrieval_name TEXT DEFAULT '',
   code_lookup TEXT,
+  code_salt TEXT,
+  code_hash TEXT,
   kind TEXT,
   status TEXT,
   transcript TEXT,
@@ -66,6 +70,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   transcript_sha256 TEXT,
   chromaprint TEXT,
   versions_json TEXT,
+  youtube_status TEXT DEFAULT 'none',
   youtube_video_sha256 TEXT,
   completeness INTEGER,
   accuracy INTEGER,
@@ -77,6 +82,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   claim_expires TEXT,
   created_at TEXT,
   graded_at TEXT,
+  retrieved_at TEXT,
   expires_at TEXT,
   run_id TEXT
 );
