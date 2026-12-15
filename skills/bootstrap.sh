@@ -59,22 +59,34 @@ copy_skill() {
 copy_skill "local-prompt-package-builder"
 copy_skill "local-grading-poll"
 
-# 3. Move user configs from ~/workspace/user/ if present
+# 3. Move user configs if present. Muse chat file attachments land in
+# ~/workspace/user/files/, while manually staged configs may sit directly in
+# ~/workspace/user/; check both, and leave no plaintext copy in either.
 USER_DIR="${HOME}/workspace/user"
 PKG_CONFIG="$CUSTOM_SKILLS_DIR/local-prompt-package-builder/config.json"
 GRADE_CONFIG="$CUSTOM_SKILLS_DIR/local-grading-poll/config.json"
 
-if [ -f "$USER_DIR/pkg-config.json" ]; then
-  mkdir -p "$(dirname "$PKG_CONFIG")"
-  mv -f "$USER_DIR/pkg-config.json" "$PKG_CONFIG"
-  echo "Moved $USER_DIR/pkg-config.json -> $PKG_CONFIG"
-fi
+migrate_config() {
+  local name="$1"
+  local dest="$2"
+  local src=""
+  if [ -f "$USER_DIR/files/$name" ]; then
+    src="$USER_DIR/files/$name"
+  elif [ -f "$USER_DIR/$name" ]; then
+    src="$USER_DIR/$name"
+  fi
+  if [ -n "$src" ]; then
+    mkdir -p "$(dirname "$dest")"
+    mv -f "$src" "$dest"
+    chmod 600 "$dest"
+    echo "Moved $src -> $dest"
+  fi
+  # Remove any duplicate plaintext copy left in the other location.
+  rm -f "$USER_DIR/files/$name" "$USER_DIR/$name"
+}
 
-if [ -f "$USER_DIR/grade-config.json" ]; then
-  mkdir -p "$(dirname "$GRADE_CONFIG")"
-  mv -f "$USER_DIR/grade-config.json" "$GRADE_CONFIG"
-  echo "Moved $USER_DIR/grade-config.json -> $GRADE_CONFIG"
-fi
+migrate_config "pkg-config.json" "$PKG_CONFIG"
+migrate_config "grade-config.json" "$GRADE_CONFIG"
 
 # 4. Enforce chmod 600 on any config.json present in either skill folder
 if [ -f "$PKG_CONFIG" ]; then

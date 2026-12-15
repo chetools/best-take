@@ -79,4 +79,4 @@ Three safeguards use a fingerprint at three points in the life of a submission. 
 
 ---
 
-System details: [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) · Engineering record: [ARCHITECTURE.md](ARCHITECTURE.md)
+System details: [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) · Engineering record: [ARCHITECTURE.md](ARCHITECTURE.md) · Fresh-account bootstrap: [skills/BOOTSTRAP.md](skills/BOOTSTRAP.md)

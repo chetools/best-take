@@ -14,6 +14,14 @@ import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 
+const graderOnly = process.argv.slice(2).includes("--grader-only");
+const unknownArgs = process.argv.slice(2).filter((a) => a !== "--grader-only");
+if (unknownArgs.length > 0) {
+  console.error("DOCTOR FAIL: unknown argument(s): " + unknownArgs.join(" "));
+  console.error("Usage: node skills/doctor.mjs [--grader-only]");
+  process.exit(1);
+}
+
 const homeDir = process.env.HOME || homedir();
 const customSkillsDir =
   process.env.CUSTOM_SKILLS_DIR || join(homeDir, "workspace", "custom-skills");
@@ -96,32 +104,44 @@ function checkConfig(filePath, requiredTokenKey) {
   return parsed;
 }
 
-// 1. Verify config files exist, have proper permissions, and contain valid keys
-console.log("Checking package builder config...");
-checkConfig(pkgConfigPath, "adminToken");
-console.log("PASS: package builder config valid (mode 0600, keys present)");
+// 1. Verify config files exist, have proper permissions, and contain valid keys.
+// --grader-only skips the package-builder (adminToken) checks for overflow /
+// hot-standby grader accounts that hold no admin config; every grading check
+// below still fails closed.
+if (graderOnly) {
+  console.log("SKIP: package builder config (--grader-only)");
+} else {
+  console.log("Checking package builder config...");
+  checkConfig(pkgConfigPath, "adminToken");
+  console.log("PASS: package builder config valid (mode 0600, keys present)");
+}
 
 console.log("Checking grading poll config...");
 checkConfig(gradeConfigPath, "gradingToken");
 console.log("PASS: grading poll config valid (mode 0600, keys present)");
 
-// 2. Verify worker connectivity with pkg_admin.mjs list and grade_jobs.mjs list
-console.log("Checking pkg_admin.mjs list against configured worker...");
-if (!existsSync(pkgAdminScript)) {
-  fail(`pkg_admin.mjs script not found at ${pkgAdminScript}`);
+// 2. Verify worker connectivity with pkg_admin.mjs list (unless
+// --grader-only) and grade_jobs.mjs list
+if (graderOnly) {
+  console.log("SKIP: pkg_admin.mjs list (--grader-only)");
+} else {
+  console.log("Checking pkg_admin.mjs list against configured worker...");
+  if (!existsSync(pkgAdminScript)) {
+    fail(`pkg_admin.mjs script not found at ${pkgAdminScript}`);
+  }
+  const pkgRun = spawnSync(process.execPath, [pkgAdminScript, "list"], {
+    cwd: pkgSkillDir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (pkgRun.status !== 0) {
+    const errOutput = (pkgRun.stderr || pkgRun.stdout || "").trim();
+    fail(
+      `pkg_admin.mjs list failed (exit code ${pkgRun.status})${errOutput ? ": " + errOutput : ""}`,
+    );
+  }
+  console.log("PASS: pkg_admin.mjs list exited 0");
 }
-const pkgRun = spawnSync(process.execPath, [pkgAdminScript, "list"], {
-  cwd: pkgSkillDir,
-  encoding: "utf8",
-  stdio: ["ignore", "pipe", "pipe"],
-});
-if (pkgRun.status !== 0) {
-  const errOutput = (pkgRun.stderr || pkgRun.stdout || "").trim();
-  fail(
-    `pkg_admin.mjs list failed (exit code ${pkgRun.status})${errOutput ? ": " + errOutput : ""}`,
-  );
-}
-console.log("PASS: pkg_admin.mjs list exited 0");
 
 console.log("Checking grade_jobs.mjs list against configured worker...");
 if (!existsSync(gradeJobsScript)) {
