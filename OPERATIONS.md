@@ -15,11 +15,11 @@ Double-click `Start-Setup.bat` (Windows) or `Start-Setup.command` (macOS) at the
 
 | Path | What it is | Hosted where |
 |---|---|---|
-| `webapp/` | Student submission app: static page, no build step, plain JS modules; in-browser transcription, grading-job send/retrieval, submission ZIP | Cloudflare Pages at `best-take.pages.dev`; `webapp/_headers` sets COOP `same-origin` + COEP `credentialless` (required for the transcription runtime) |
-| `clickrec/` | **BestTake Record**: browser two-camera recorder (laptop webcam = board view, phone paired via QR code = room view), pause/resume, Cut & Export smart rendering; React + Vite + TypeScript | Static build output (`clickrec/dist/`) served over HTTPS; no installation for students |
+| `webapp/` | Student submission app: static page, no build step, plain JS modules; in-browser transcription, grading-job send/retrieval, submission ZIP; links students to BestTake Record at `./record/` | Cloudflare Pages at `best-take.pages.dev` (root of the combined bundle); `webapp/_headers` sets COOP `same-origin` + COEP `credentialless` (required for the transcription runtime) |
+| `clickrec/` | **BestTake Record**: browser two-camera recorder (laptop webcam = board view, phone paired via QR code = room view), pause/resume, Cut & Export smart rendering; React + Vite + TypeScript | Served at `best-take.pages.dev/record/` from the combined bundle (`clickrec/dist/` built with `VITE_BASE_PATH=/record/`, service worker scoped to `/record/`); no installation for students |
 | `worker/` | Grading API Worker `hw-grading` (`worker/worker.js`) + D1 database(s): prompt packages, grading jobs, signed grade receipts; `worker/schema.sql` is the fresh-database schema | Cloudflare Workers + D1, bound as `DB` (see `worker/wrangler.toml`, placeholder `database_id` only) |
 | `audit-app/` | Teacher Audit: local review app (Windows-first; `run-web.bat` / `run-web.sh`, port 8766), Canvas download + cross-checks, signed-receipt verification | Runs locally on the teacher's machine; auto-updates from the Ed25519-signed static feed at `best-take-audit-updates.pages.dev` (Cloudflare Pages) |
-| `scripts/` | Release tooling: `scripts/build_audit_feed.py` builds and Ed25519-signs the Teacher Audit update feed | Run locally at release time; output deployed to the audit-updates Pages project |
+| `scripts/` | Release tooling: `scripts/build_audit_feed.py` builds and Ed25519-signs the Teacher Audit update feed; `scripts/build-pages-bundle.mjs` builds the combined `best-take.pages.dev` bundle (`webapp/` + `clickrec/` at `record/`) | Run locally at release time; audit feed deployed to the audit-updates Pages project, Pages bundle deployed to the `best-take` Pages project |
 | `skills/` | Muse skills + fresh-account bootstrap kit: `local-prompt-package-builder` (teacher package creation), `local-grading-poll` (grading poll/claim/post), `bootstrap.sh`, `doctor.mjs` | Installed into a Muse account at `~/workspace/custom-skills/`; primary grader polls every 15 s, overflow/hot-standby grader every 60 s |
 
 ## Build / deploy / release commands
@@ -28,13 +28,21 @@ Verified from the scripts and manifests in this repo. Deploy commands that
 publish to Cloudflare require the operator's own Cloudflare/Wrangler auth
 (see Bring-Your-Own-Secrets); nothing here embeds credentials.
 
-### Student webapp (`webapp/` → `best-take.pages.dev`)
-No build step. Deploy the folder as-is (the `_headers` file must ship with it):
+### Student webapp + BestTake Record (`webapp/` + `clickrec/` → `best-take.pages.dev`)
+Students use one link only: `https://best-take.pages.dev/` (the homework link
+in Canvas). The submission page links to BestTake Record at `./record/`, which
+opens in a new tab. Build and deploy both together as one Pages bundle —
+never deploy `webapp/` alone, or `/record/` will 404:
 ```bash
-npx wrangler pages deploy webapp --project-name best-take
+node scripts/build-pages-bundle.mjs            # build + assemble .pages-bundle/ (gitignored)
+node scripts/build-pages-bundle.mjs --deploy   # + wrangler pages deploy .pages-bundle --project-name best-take
 ```
+The script builds `clickrec/` with `VITE_BASE_PATH=/record/`, copies all of
+`webapp/` (including `_headers`) into `.pages-bundle/`, and copies
+`clickrec/dist/` to `.pages-bundle/record/`. Never commit `clickrec/dist/`
+or `.pages-bundle/`.
 
-### BestTake Record (`clickrec/`)
+### BestTake Record (`clickrec/`) — development
 ```bash
 cd clickrec
 npm install
@@ -43,9 +51,11 @@ npm run build    # tsc -b && vite build -> dist/
 npm run dev      # local development (vite)
 npm run preview  # preview the production build
 ```
-Serve `clickrec/dist/` over HTTPS as static files. For a subpath deployment,
-build with `VITE_BASE_PATH=/your/subpath/ npm run build` (see
-`clickrec/vite.config.ts`).
+For a subpath deployment, build with `VITE_BASE_PATH=/your/subpath/ npm run build`
+(see `clickrec/vite.config.ts`); the manifest (`start_url: "./"`) and the
+service worker (registered as `./sw.js`, fetch handler limited to its own
+registration scope) follow the base path, so under `/record/` they stay
+strictly inside `/record/` and never interfere with the root `webapp/` scope.
 
 ### Grading Worker + D1 (`worker/` → `hw-grading`)
 ```bash

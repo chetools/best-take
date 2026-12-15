@@ -290,8 +290,16 @@ async function runSetup({ deployPages }) {
       "pages", "project", "create", projectName,
       "--production-branch", "main",
     ]); // ignore "already exists"
+    // Prefer the combined bundle built by scripts/build-pages-bundle.mjs
+    // (webapp/ at the root plus BestTake Record at record/) when it exists,
+    // so a self-hosted copy also serves /record/; otherwise deploy webapp/
+    // alone, as before.
+    const bundleDir = join(repoRoot, ".pages-bundle");
+    const deployDir = existsSync(join(bundleDir, "record", "index.html"))
+      ? bundleDir
+      : join(repoRoot, "webapp");
     const pages = await runWrangler([
-      "pages", "deploy", join(repoRoot, "webapp"),
+      "pages", "deploy", deployDir,
       "--project-name", projectName, "--commit-dirty=true",
     ]);
     if (!pages.ok) {

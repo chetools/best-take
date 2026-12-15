@@ -19,3 +19,6 @@ __pycache__/
 
 # Built release feeds
 dist/
+
+# Combined Pages staging bundle (webapp/ + clickrec/dist/ at record/)
+.pages-bundle/

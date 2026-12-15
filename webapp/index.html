@@ -90,6 +90,12 @@
                        white-space: nowrap; }
   .row.oneline input { min-width: 0; }
   .row.oneline button { flex: 0 0 auto; }
+  .recordbanner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+                  border: 1px solid #b9d2ea; border-radius: 6px; background: #eef4fb;
+                  padding: 10px 14px; margin: 14px 0 4px; font-size: 0.95rem; }
+  .recordbanner a { font: inherit; padding: 8px 16px; border: 1px solid #1f5fa6;
+                    border-radius: 6px; background: #1f5fa6; color: #fff;
+                    text-decoration: none; white-space: nowrap; }
 </style>
 <script type="importmap">
 {
@@ -137,6 +143,11 @@
     <progress id="loadProg" value="0" max="1" hidden></progress>
     <span class="status" id="loadStatus"></span>
     <button id="loadBtn" hidden>Load model</button>
+  </div>
+
+  <div class="recordbanner">
+    <span>Need to record your two-camera video first?</span>
+    <a href="./record/" target="_blank" rel="noopener">Open BestTake Record ↗</a>
   </div>
 
   <h2>1. The recording file</h2>
