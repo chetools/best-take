@@ -26,16 +26,15 @@ The first view, the work view, has the board as its subject. The laptop webcam i
 
 The second view, the room view, has the setting as its subject. A phone camera takes in the room at a wide angle, including the recording laptop. The wide view shows the setting around the board work: material placed behind the laptop, notes on the floor, or prompts elsewhere in the room would be visible there. Together, the two views show both the work and the room in which the work is done.
 
-Both recording tools are free and open source, so the recording setup costs nothing. OBS Studio, a recording program on the laptop, records the combined video. VDO.Ninja, a browser-based tool, brings the phone camera picture into OBS Studio from an Android phone or iPhone.
+Recording is done with **BestTake Record** (the `clickrec/` app in this repository), entirely in the browser — no software installation is required. The laptop webcam provides the board view, and the phone camera is paired as the room view by scanning a QR code shown on the laptop. BestTake Record composites the two views, supports pause/resume while explaining, and finishes with **Cut & Export** smart rendering to produce the video file for submission.
 
-Setup has six steps:
+Setup has five steps:
 
 1. Place the laptop so that the webcam faces the whiteboard and the student writing on it, and place the phone so that the room view takes in the room at a wide angle, including the recording laptop.
-2. Open VDO.Ninja in the phone browser and follow the prompts to share the phone camera, which produces a link (the view link) for that camera.
-3. Add that link as a source in OBS Studio on the laptop, beside the webcam view.
-4. Set the sound source in OBS Studio to the laptop microphone only. The laptop is the closer device, and the phone contributes its picture only. A glance at the sound level in OBS Studio while speaking shows that the microphone is picking up sound.
-5. Before recording, check in the OBS Studio preview that both views are visible — the board and the student writing in one view, the room and the laptop in the other.
-6. After the preview check, start the combined recording in OBS Studio; pausing and resuming during the explanation use the recording controls in OBS Studio.
+2. Open BestTake Record in the laptop browser and allow camera and microphone access.
+3. Scan the QR code with the phone to pair its camera as the room view, and allow camera access on the phone.
+4. Before recording, check in the preview that both views are visible — the board and the student writing in one view, the room and the laptop in the other.
+5. Record the explanation, pausing and resuming as needed, then use Cut & Export to render the finished video.
 
 A short practice take is worthwhile before a first real recording. A minute of explanation, played back, confirms that both views are framed as intended and that the voice is recorded clearly.
 
@@ -79,4 +78,4 @@ Three safeguards use a fingerprint at three points in the life of a submission. 
 
 ---
 
-System details: [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) · Engineering record: [ARCHITECTURE.md](ARCHITECTURE.md) · Fresh-account bootstrap: [skills/BOOTSTRAP.md](skills/BOOTSTRAP.md)
+System details: [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) · Engineering record: [ARCHITECTURE.md](ARCHITECTURE.md) · Operations: [OPERATIONS.md](OPERATIONS.md) · Fresh-account bootstrap: [skills/BOOTSTRAP.md](skills/BOOTSTRAP.md)
