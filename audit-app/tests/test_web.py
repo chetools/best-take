@@ -878,6 +878,8 @@ def main():
     _fake_gen.generate = _fake_generate
     _real_gen_mod = sys.modules.get("make_demo_videos")
     sys.modules["make_demo_videos"] = _fake_gen
+    _real_find_ffmpeg = web.audit.find_ffmpeg
+    web.audit.find_ffmpeg = lambda: "/fake/ffmpeg"
     _real_demo_dir = web.DEMO_DIR
     # A bundled set from an earlier install: Remove must never
     # touch it (v22) — only generated examples are removed.
@@ -926,6 +928,7 @@ def main():
             sys.modules.pop("make_demo_videos", None)
         else:
             sys.modules["make_demo_videos"] = _real_gen_mod
+        web.audit.find_ffmpeg = _real_find_ffmpeg
         web.DEMO_DIR = _real_demo_dir
     status, wall_page = call("GET", "/wall", raw=True)
     check(b't.id==="scrub"' in wall_page
