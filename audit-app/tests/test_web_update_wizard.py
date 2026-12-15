@@ -56,7 +56,9 @@ class WebUpdateWizard(unittest.TestCase):
             "update_feed_url": "http://127.0.0.1:9/feed/manifest.json",
             "update_public_key_hex": PK_HEX}), encoding="utf-8")
         cls._old_pinned = updater.PINNED_PUBLIC_KEY_HEX
+        cls._old_feed = updater.DEFAULT_FEED_URL
         updater.PINNED_PUBLIC_KEY_HEX = PK_HEX
+        updater.DEFAULT_FEED_URL = ""
         cls._old_testconn = web.test_connection
         cls._old_kick = web.kick_auto
         web.test_connection = lambda cfg: {"id": 7, "name": "Fixture Teacher"}
@@ -72,6 +74,7 @@ class WebUpdateWizard(unittest.TestCase):
         web.kick_auto = cls._old_kick
         web.CONFIG_PATH = cls._old_cfg
         updater.PINNED_PUBLIC_KEY_HEX = cls._old_pinned
+        updater.DEFAULT_FEED_URL = cls._old_feed
         cls._tmp.cleanup()
 
     def test_01_update_status_not_checked_and_offline_check(self):

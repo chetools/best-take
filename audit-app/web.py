@@ -4850,7 +4850,9 @@ def _feed_fetch(feed_url):
         feed_url, allow_localhost=_feed_allow_localhost(feed_url))
     base = feed_url.rsplit("/", 1)[0] + "/"
     def fetch(rel):
-        with urllib.request.urlopen(base + rel, timeout=10) as resp:
+        req = urllib.request.Request(
+            base + rel, headers={"User-Agent": "TeacherAudit-Updater/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.read()
     return fetch
 

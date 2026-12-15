@@ -327,8 +327,13 @@ def check_for_update(feed_url, timeout=3, allow_localhost=False):
         validate_feed_url(feed_url, allow_localhost=allow_localhost)
     except UpdateRefused as exc:
         return {"status": "refused", "error": str(exc)}
+    url = feed_url.strip()
+    if url.endswith("/"):
+        url = url + "manifest.json"
     try:
-        with urllib.request.urlopen(feed_url, timeout=timeout) as resp:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "TeacherAudit-Updater/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return {"status": "ok", "manifest": json.loads(resp.read().decode("utf-8"))}
     except Exception as exc:  # offline, DNS, timeout, bad JSON on the wire
         return {"status": "offline", "error": str(exc)}
