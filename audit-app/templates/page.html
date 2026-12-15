@@ -13,7 +13,8 @@ header .appver{font-size:12px;font-weight:400;opacity:.75}
 .updatepill:hover{background:rgba(255,255,255,.24)}
 .updatepill.avail{background:#f5c542;color:#1c1c1a;border-color:#d4a31e;font-weight:700}
 .updatepill.avail:hover{background:#ffcf4d}
-.updatepill.ok{cursor:pointer;opacity:.85}
+.updatepill.uptodate{background:#1d5b4c;color:#f0faf4;border-color:#3a8f7a}
+.updatepill.uptodate:hover{background:#236e5c}
 main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
 section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px 18px;margin:14px 0}
 section p.mut,section details p{max-width:80ch}
@@ -1292,7 +1293,7 @@ async function refreshUpdateStatus(retry){
         }catch(e){ el.disabled=false; alert("Update failed: "+e); refreshUpdateStatus(false); }
       };
     }else if(s.status==="up_to_date"){
-      el.classList.add("ok");
+      el.classList.add("uptodate");
       el.textContent="✓ up to date";
       el.title="Verified against "+(s.feed_url||"update CDN")+" (v"+s.installed_version+"). Click to check again.";
       el.onclick=async()=>{ el.textContent="Checking…"; await fetch("/api/update/check",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}).catch(()=>{}); refreshUpdateStatus(false); };
