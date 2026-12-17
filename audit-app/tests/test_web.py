@@ -3296,6 +3296,10 @@ def main():
               and b"browser opens by itself" in raw37,
               f"v37: {bat37} no longer opens the browser "
               "before the app is ready")
+    if (web.HERE / "run-web.bat").exists() and (web.HERE / "run-web-portable.bat").exists():
+        raw85 = (web.HERE / "run-web.bat").read_bytes()
+        check(b'-c "pass"' in raw85 and b"uv venv --clear .venv" in raw85,
+              "v85: run-web.bat probes .venv python and rebuilds broken venvs")
     seq37 = web._ACTIVITY_SEQ[0]
     agg37 = web._DownloadLogSummary("Probe Course / Probe HW")
     agg37.record({"user_name": "Log Probe", "skipped": True,
@@ -4222,13 +4226,14 @@ def main():
     # v82: the version is v82.
     # v83: the version is v83.
     # v84: the version is v84.
-    check(web.APP_VERSION == "v84", "v84: APP_VERSION is v84")
+    # v85: the version is v85.
+    check(web.APP_VERSION == "v85", "v85: APP_VERSION is v85")
     status, st63 = call("GET", "/api/status")
-    check(status == 200 and st63.get("app_version") == "v84",
-          "v84: /api/status reports app_version v84")
+    check(status == 200 and st63.get("app_version") == "v85",
+          "v85: /api/status reports app_version v85")
     for _path63 in ("/", "/wall", "/cleanup", "/packages"):
         status, _pg63 = call("GET", _path63, raw=True)
-        check(status == 200 and b"v84" in _pg63
+        check(status == 200 and b"v85" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
     status, dash63 = call("GET", "/", raw=True)
@@ -4425,7 +4430,7 @@ def main():
           "tracks play intent for stall resume, and keeps "
           "ended tiles out of the master average")
     status, st66 = call("GET", "/api/status")
-    check(st66.get("app_version") == "v84",
+    check(st66.get("app_version") == "v85",
           "v66: /api/status reports the app version")
     check(b"hwgrid" in dash63
           and b"<strong>Warnings</strong>" in dash63

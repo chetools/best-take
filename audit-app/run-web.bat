@@ -23,8 +23,13 @@ rem profile keeps the teacher's own browser profile - its
 rem extensions and settings - out of the app window.
 
 cd /d "%~dp0"
-if exist ".venv\Scripts\python.exe" goto start_app
+if not exist ".venv\Scripts\python.exe" goto ensure_uv
+".venv\Scripts\python.exe" -c "pass" >nul 2>nul
+if not errorlevel 1 goto start_app
+echo Existing .venv is broken or was copied from another computer; rebuilding...
+rmdir /s /q ".venv" >nul 2>nul
 
+:ensure_uv
 where uv >nul 2>nul
 if not errorlevel 1 goto create_venv
 
@@ -34,7 +39,7 @@ set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 
 :create_venv
 echo Setting up for first use: creating .venv with uv...
-uv venv .venv
+uv venv --clear .venv
 if not errorlevel 1 goto start_app
 echo.
 echo uv could not create the virtual environment. See the messages above.
