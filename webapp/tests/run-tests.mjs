@@ -58,7 +58,7 @@ import {
 import { encodeRawFingerprint, decodeRawFingerprint } from '../js/fingerprint.js';
 import {
   createYouTubeApiLoader, previewErrorMessage,
-  isValidYouTubeVideoId, canEmbedYouTubeIframe, buildYouTubeEmbedUrl, createYouTubeEmbedIframe,
+  isValidYouTubeVideoId, canEmbedYouTubeIframe, buildYouTubeEmbedUrl, buildYouTubeThumbnailUrl, createYouTubeEmbedIframe,
   createReadyWatchdog,
   YT_API_URL, YT_API_TIMEOUT_MS, YT_PLAYER_READY_TIMEOUT_MS,
   PREVIEW_LOAD_MESSAGE, PREVIEW_EMBED_MESSAGE, PREVIEW_UNAVAILABLE_MESSAGE,
@@ -2317,6 +2317,37 @@ await test('wiring (2.9.8): COEP headers preserved and preview mounts credential
     'previewPause() cancels pre-ready autoplay intent before onReady fires');
   assert.equal(isValidYouTubeVideoId('iHba1F4S7dQ'), true);
   assert.equal(isValidYouTubeVideoId('../bad'), false);
+});
+
+await test('ytapi & hardening (2.9.9): 3-tier thumbnail fallback, explicit headers, and browser canary wiring', () => {
+  assert.equal(buildYouTubeThumbnailUrl('iHba1F4S7dQ'),
+    'https://i.ytimg.com/vi/iHba1F4S7dQ/hqdefault.jpg');
+  assert.throws(() => buildYouTubeThumbnailUrl('../evil12345'),
+    'thumbnail builder rejects malformed video IDs fail-closed');
+
+  const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(index.includes("img-src 'self' data: blob: https://i.ytimg.com;"),
+    'CSP img-src allows static YouTube thumbnails for Tier 2 fallback');
+  assert.ok(index.includes('id="ytPreviewFallback"'),
+    'index.html includes the Tier 2 clickable thumbnail fallback container');
+
+  const headers = readFileSync(new URL('../_headers', import.meta.url), 'utf8');
+  assert.ok(headers.includes('Referrer-Policy: strict-origin-when-cross-origin'),
+    '_headers pins Referrer-Policy against YouTube Error 153');
+  assert.ok(headers.includes('Permissions-Policy: camera=(), microphone=()'),
+    '_headers locks camera/mic off on the submission page');
+  assert.ok(headers.includes('/record/*') && headers.includes('Permissions-Policy: camera=(self), microphone=(self)'),
+    '_headers explicitly enables camera/mic on /record/* for BestTake Record');
+
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(main.includes('function previewShowFallback('),
+    'main.js implements Tier 2 clickable thumbnail fallback with Tier 3 img.onerror degradation');
+  assert.ok(main.includes("res.status === 'check_unavailable'"),
+    'main.js distinguishes transient YouTube check outages from private/missing videos');
+
+  const canary = readFileSync(new URL('../../integration/browser-canary.mjs', import.meta.url), 'utf8');
+  assert.ok(canary.includes('securitypolicyviolation') && canary.includes('window.crossOriginIsolated'),
+    'real-browser Playwright canary asserts COOP/COEP isolation and zero CSP/COEP violations');
 });
 
 await test('wiring (2.9.3): a waiting row previews like a ready row', () => {

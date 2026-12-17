@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://www.youtube.com 'sha256-mC4pxt/A5P7crd833V8h+oeOHFe32L81ZawH0lbCSaQ='; worker-src 'self' blob:; connect-src 'self' blob: data: https:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src https://www.youtube.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://www.youtube.com 'sha256-mC4pxt/A5P7crd833V8h+oeOHFe32L81ZawH0lbCSaQ='; worker-src 'self' blob:; connect-src 'self' blob: data: https:; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src https://www.youtube.com">
 <title>Best Take — graded feedback on practice recordings for Canvas submission</title>
 <style>
   html { background: #ffffff; }
@@ -56,6 +56,18 @@
   #ytPreviewOverlay { position: absolute; inset: 0; cursor: pointer; }
   #ytPreviewSlot iframe { flex: 1 1 auto; width: 100%; height: 100%; border: 0; display: block; }
   #ytPreviewHint { color: #555; font-size: 0.9rem; padding: 0 12px; text-align: center; }
+  #ytPreviewFallback { position: relative; display: block; width: 100%; height: 100%;
+                       text-decoration: none; color: #fff; background: #111; }
+  #ytPreviewFallback[hidden] { display: none; }
+  #ytPreviewFallback img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0.85; }
+  #ytPreviewFallback .ytfallback-badge { position: absolute; left: 50%; top: 44%;
+                                         transform: translate(-50%, -50%);
+                                         background: rgba(0, 0, 0, 0.78); color: #fff;
+                                         padding: 6px 12px; border-radius: 999px;
+                                         font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+  #ytPreviewFallback .ytfallback-note { position: absolute; left: 0; right: 0; bottom: 0;
+                                        background: rgba(0, 0, 0, 0.72); color: #f5f5f5;
+                                        font-size: 0.75rem; padding: 5px 8px; text-align: center; }
   @media (max-width: 620px) {
     .jobstable, .jobstable tbody, .jobstable tr, .jobstable td { display: block; width: 100%; box-sizing: border-box; }
     .jobstable thead { display: none; }
@@ -191,7 +203,7 @@
 
   <h2>5. Your grading jobs</h2>
   <div class="status" id="zipDone" role="status"></div>
-  <div id="ytPreviewArea"><div id="ytPreviewSlot"><div id="ytPreviewPlayer"></div><span id="ytPreviewHint">Hover a YouTube link to play it here</span><div id="ytPreviewOverlay" hidden></div></div></div>
+  <div id="ytPreviewArea"><div id="ytPreviewSlot"><div id="ytPreviewPlayer"></div><a id="ytPreviewFallback" target="_blank" rel="noopener noreferrer" hidden></a><span id="ytPreviewHint">Hover a YouTube link to play it here</span><div id="ytPreviewOverlay" hidden></div></div></div>
   <div class="box" id="jobsBox">No jobs sent from this browser yet.</div>
 </div>
 <script type="module" src="./js/main.js"></script>

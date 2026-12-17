@@ -75,7 +75,7 @@ import { buildZipAsync, submissionZipName, ZIP_ENTRY_HTML } from './zip.js';
 import {
   createYouTubeApiLoader, previewErrorMessage,
   isValidYouTubeVideoId, canEmbedYouTubeIframe, createYouTubeEmbedIframe,
-  createReadyWatchdog,
+  buildYouTubeThumbnailUrl, createReadyWatchdog,
   PREVIEW_LOAD_MESSAGE, PREVIEW_BROWSER_UNSUPPORTED_MESSAGE,
 } from './ytapi.js';
 
@@ -1005,7 +1005,51 @@ const previewReadyWatchdog = createReadyWatchdog();
 // is never left standing in for the idle state.
 const PREVIEW_IDLE_TEXT = 'Hover a YouTube link to play it here';
 
+function previewHideFallback() {
+  const fb = $('ytPreviewFallback');
+  if (!fb) return;
+  fb.hidden = true;
+  fb.textContent = '';
+  fb.removeAttribute('href');
+}
+
+// Tier 2 visual fallback (2.9.9): when an iframe cannot play
+// (unsupported COEP browser, watchdog timeout, or embed refusal),
+// render a clickable static thumbnail card pointing to YouTube.
+// If the thumbnail image itself fails to load (Tier 3), fall back
+// cleanly to the plain text message.
+function previewShowFallback(videoId, reasonText) {
+  const fb = $('ytPreviewFallback');
+  if (!fb || !isValidYouTubeVideoId(videoId)) {
+    previewShowMessage(reasonText);
+    return;
+  }
+  const thumbUrl = buildYouTubeThumbnailUrl(videoId);
+  fb.textContent = '';
+  fb.href = canonicalWatchUrl(videoId);
+  const img = document.createElement('img');
+  img.alt = 'YouTube video preview thumbnail';
+  img.onerror = () => {
+    if (fb.href === canonicalWatchUrl(videoId)) {
+      previewHideFallback();
+      previewShowMessage(reasonText);
+    }
+  };
+  img.src = thumbUrl;
+  const badge = document.createElement('span');
+  badge.className = 'ytfallback-badge';
+  badge.textContent = '▶ Open on YouTube ↗';
+  const note = document.createElement('span');
+  note.className = 'ytfallback-note';
+  note.textContent = reasonText;
+  fb.append(img, badge, note);
+  fb.hidden = false;
+  $('ytPreviewHint').hidden = true;
+  $('ytPreviewOverlay').hidden = true;
+}
+
 function previewShowMessage(text) {
+  previewHideFallback();
   const hint = $('ytPreviewHint');
   hint.textContent = text;
   hint.hidden = false;
@@ -1013,6 +1057,7 @@ function previewShowMessage(text) {
 }
 
 function previewShowIdle() {
+  previewHideFallback();
   const hint = $('ytPreviewHint');
   hint.textContent = PREVIEW_IDLE_TEXT;
   hint.hidden = false;
@@ -1029,7 +1074,7 @@ async function previewLoad(videoId, play, key) {
   const cap = canEmbedYouTubeIframe();
   if (!cap.supported) {
     previewClear();
-    previewShowMessage(PREVIEW_BROWSER_UNSUPPORTED_MESSAGE);
+    previewShowFallback(videoId, PREVIEW_BROWSER_UNSUPPORTED_MESSAGE);
     return;
   }
   const seq = ++previewLoadSeq;
@@ -1048,6 +1093,7 @@ async function previewLoad(videoId, play, key) {
   if (seq !== previewLoadSeq) return;
   try {
     const shouldPlay = Boolean(play) && previewWantPlay;
+    previewHideFallback();
     $('ytPreviewHint').textContent = PREVIEW_IDLE_TEXT;
     $('ytPreviewHint').hidden = true;
     $('ytPreviewOverlay').hidden = false;
@@ -1101,8 +1147,9 @@ async function previewLoad(videoId, play, key) {
       });
       previewReadyWatchdog.start(() => {
         if (gen !== previewPlayerGen || previewReady) return;
+        const failedId = previewVideoId;
         previewClear();
-        previewShowMessage(PREVIEW_LOAD_MESSAGE);
+        previewShowFallback(failedId, PREVIEW_LOAD_MESSAGE);
       });
     }
   } catch {
@@ -1119,9 +1166,12 @@ async function previewLoad(videoId, play, key) {
 function previewOnPlayerError(ev) {
   try {
     if (!previewPlayer || (ev && ev.target && ev.target !== previewPlayer)) return;
+    const failedId = previewVideoId;
     const message = previewErrorMessage(ev && ev.data);
+    const code = ev && ev.data;
     previewClear();
-    previewShowMessage(message);
+    if (code === 100) previewShowMessage(message);
+    else previewShowFallback(failedId, message);
   } catch { /* best effort */ }
 }
 
@@ -1435,6 +1485,11 @@ async function generateZipForRow(entry, bundle, btn) {
     } catch (err) {
       console.error(err);
       fail('Could not complete the check. Try again.');
+      return;
+    }
+    if (res && res.status === 'check_unavailable') {
+      fail('YouTube could not be reached for the link check. ' +
+        'Wait a few seconds and click Generate ZIP again.');
       return;
     }
     if (!res || res.status !== 'ok') {

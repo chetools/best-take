@@ -78,6 +78,16 @@ export function isValidYouTubeVideoId(videoId) {
 // Build a strict YouTube embed URL suitable for attaching YT.Player
 // to a pre-created <iframe> (enablejsapi=1). Rejects malformed IDs
 // fail-closed so untrusted strings never reach iframe.src.
+// Build a static YouTube thumbnail URL (Tier 2 fallback when
+// an iframe cannot run, e.g. Firefox under COEP or embed refusal).
+// Static <img> loads cleanly under COEP: credentialless.
+export function buildYouTubeThumbnailUrl(videoId) {
+  if (!isValidYouTubeVideoId(videoId)) {
+    throw new Error('invalid YouTube video ID');
+  }
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
 export function buildYouTubeEmbedUrl(videoId, { play = false, origin = '' } = {}) {
   if (!isValidYouTubeVideoId(videoId)) {
     throw new Error('invalid YouTube video ID');
