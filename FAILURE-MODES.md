@@ -162,6 +162,25 @@ Waves BT-1 through BT-5 (best-take-wave-bt6 turn 01).
   passed (test_web 485, test_audit 133 checks, webapp 176). Any future
   split or move runs the full suite, not only the moved module's tests.
 
+## 9. YouTube preview `<iframe>` blocked by `COEP: credentialless`
+
+- **Boundary:** Student webapp (`webapp/_headers` COOP/COEP isolation <->
+  YouTube IFrame Player API in `webapp/js/main.js` / `ytapi.js`).
+- **Symptom:** Valid, embeddable YouTube links rendered a grey sad-page
+  broken frame in Section 5 (`#ytPreviewSlot`) on `best-take.pages.dev`,
+  and `YT.Player`'s `onError` never fired.
+- **Root Cause:** `COEP: credentialless` relaxes subresources, not
+  cross-origin `<iframe>` documents. YouTube `/embed/*` sends only
+  `cross-origin-embedder-policy-report-only: require-corp` (not enforced),
+  and `new YT.Player('ytPreviewPlayer', ...)` injected a plain `<iframe>`
+  without the `credentialless` attribute.
+- **Prevention / Regression Test:** Keep `COOP`/`COEP` intact; pre-create
+  `<iframe id="ytPreviewPlayer" credentialless>` (setting `credentialless`
+  strictly before `src`) with `enablejsapi=1` before attaching `YT.Player`,
+  guard Firefox (`crossOriginIsolated && !('credentialless' in HTMLIFrameElement.prototype)`)
+  with a plain-text fallback, and arm a 10 s `onReady` watchdog. Covered in
+  `webapp/tests/run-tests.mjs` (`2.9.8` suite).
+
 ---
 
 ## Standing rules promoted from this ledger
@@ -180,3 +199,6 @@ Waves BT-1 through BT-5 (best-take-wave-bt6 turn 01).
    transcription feature's contract and are regression-tested with it.
 8. A module split is not done until every moved module imports its own
    names and the full suite — not the moved part alone — passes.
+9. Any cross-origin `<iframe>` embedded inside a `COEP`-isolated page must
+   be created with `credentialless` before `src`, guarded for unsupported
+   browsers, and paired with an `onReady` watchdog.

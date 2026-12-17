@@ -58,8 +58,11 @@ import {
 import { encodeRawFingerprint, decodeRawFingerprint } from '../js/fingerprint.js';
 import {
   createYouTubeApiLoader, previewErrorMessage,
-  YT_API_URL, YT_API_TIMEOUT_MS,
+  isValidYouTubeVideoId, canEmbedYouTubeIframe, buildYouTubeEmbedUrl, createYouTubeEmbedIframe,
+  createReadyWatchdog,
+  YT_API_URL, YT_API_TIMEOUT_MS, YT_PLAYER_READY_TIMEOUT_MS,
   PREVIEW_LOAD_MESSAGE, PREVIEW_EMBED_MESSAGE, PREVIEW_UNAVAILABLE_MESSAGE,
+  PREVIEW_BROWSER_UNSUPPORTED_MESSAGE,
 } from '../js/ytapi.js';
 
 let passed = 0, failed = 0, skipped = 0;
@@ -2160,6 +2163,160 @@ await test('wiring (2.9.2): preview failures surface as plain lines in the area'
     'the handler clears the player before showing the line, so another row can still load');
   assert.ok(main.includes('previewShowIdle()'),
     'clearing the area restores the idle line, never a stale failure line');
+});
+
+/* ---------------- COEP-safe YouTube preview iframe (2.9.8) ---------------- */
+
+await test('ytapi (2.9.8): canEmbedYouTubeIframe classifies Chromium, Safari, and Firefox under COEP', () => {
+  // Safari / non-isolated context: embed works normally without credentialless.
+  assert.deepEqual(
+    canEmbedYouTubeIframe({ crossOriginIsolated: false, iframeCredentiallessSupported: false }),
+    { supported: true, credentialless: false },
+    'non-isolated browsers embed normally without credentialless');
+  // Chromium under COOP/COEP: embed requires <iframe credentialless>.
+  assert.deepEqual(
+    canEmbedYouTubeIframe({ crossOriginIsolated: true, iframeCredentiallessSupported: true }),
+    { supported: true, credentialless: true },
+    'cross-origin isolated Chromium requires credentialless iframe');
+  // Firefox under COEP: crossOriginIsolated is true but iframe.credentialless is absent.
+  assert.deepEqual(
+    canEmbedYouTubeIframe({ crossOriginIsolated: true, iframeCredentiallessSupported: false }),
+    { supported: false, credentialless: false },
+    'isolated browser without iframe credentialless must fall back cleanly');
+  assert.ok(PREVIEW_BROWSER_UNSUPPORTED_MESSAGE.includes('YouTube'),
+    'unsupported-browser message points the student to the YouTube link');
+});
+
+await test('ytapi (2.9.8): buildYouTubeEmbedUrl validates IDs and builds JS-API embed URLs', () => {
+  const urlPlay = buildYouTubeEmbedUrl('iHba1F4S7dQ', {
+    play: true, origin: 'https://best-take.pages.dev',
+  });
+  const parsed = new URL(urlPlay);
+  assert.equal(parsed.origin, 'https://www.youtube.com');
+  assert.equal(parsed.pathname, '/embed/iHba1F4S7dQ');
+  assert.equal(parsed.searchParams.get('enablejsapi'), '1');
+  assert.equal(parsed.searchParams.get('autoplay'), '1');
+  assert.equal(parsed.searchParams.get('mute'), '1');
+  assert.equal(parsed.searchParams.get('playsinline'), '1');
+  assert.equal(parsed.searchParams.get('origin'), 'https://best-take.pages.dev');
+
+  const urlCue = buildYouTubeEmbedUrl('iHba1F4S7dQ', { play: false, origin: 'null' });
+  const parsedCue = new URL(urlCue);
+  assert.equal(parsedCue.searchParams.get('autoplay'), '0');
+  assert.equal(parsedCue.searchParams.get('origin'), null,
+    'non-http(s) origin is omitted instead of sending origin=null');
+
+  for (const bad of ['', 'short', '../evil12345', 'iHba1F4S7dQ?x=1', null, undefined]) {
+    assert.throws(() => buildYouTubeEmbedUrl(bad, { play: true }),
+      'invalid videoId is rejected fail-closed: ' + String(bad));
+  }
+});
+
+await test('ytapi (2.9.8): createYouTubeEmbedIframe sets credentialless strictly before src', () => {
+  function makeMockDoc() {
+    const ops = [];
+    const attrs = new Map();
+    let _src = '';
+    let _cred = false;
+    const el = {
+      id: '', width: '', height: '', title: '', allow: '', referrerPolicy: '',
+      set credentialless(v) { _cred = Boolean(v); ops.push('prop:credentialless=' + _cred); },
+      get credentialless() { return _cred; },
+      set src(v) { _src = String(v); ops.push('prop:src'); },
+      get src() { return _src; },
+      setAttribute(k, v) { attrs.set(k, String(v)); ops.push('attr:' + k); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    };
+    return {
+      ops,
+      el,
+      doc: { createElement(tag) { assert.equal(tag, 'iframe'); return el; } },
+    };
+  }
+
+  const iso = makeMockDoc();
+  const iframe = createYouTubeEmbedIframe('iHba1F4S7dQ', {
+    play: true,
+    origin: 'https://best-take.pages.dev',
+    credentialless: true,
+    doc: iso.doc,
+  });
+  assert.equal(iframe.id, 'ytPreviewPlayer');
+  assert.equal(iframe.credentialless, true);
+  assert.equal(iframe.getAttribute('credentialless'), '');
+  assert.equal(iframe.referrerPolicy, 'strict-origin-when-cross-origin');
+  assert.ok(iframe.allow.includes('autoplay'));
+  const credPropIdx = iso.ops.indexOf('prop:credentialless=true');
+  const credAttrIdx = iso.ops.indexOf('attr:credentialless');
+  const srcIdx = iso.ops.indexOf('prop:src');
+  assert.ok(credPropIdx !== -1 && credAttrIdx !== -1 && srcIdx !== -1);
+  assert.ok(credPropIdx < srcIdx && credAttrIdx < srcIdx,
+    'credentialless must be set before src so Chromium initiates a credentialless navigation');
+
+  const nonIso = makeMockDoc();
+  const plain = createYouTubeEmbedIframe('iHba1F4S7dQ', {
+    play: false,
+    origin: 'https://best-take.pages.dev',
+    credentialless: false,
+    doc: nonIso.doc,
+  });
+  assert.equal(plain.credentialless, false);
+  assert.equal(plain.getAttribute('credentialless'), null);
+});
+
+await test('ytapi (2.9.8): ready watchdog catches silent iframe blocks and cancels cleanly', () => {
+  const env = fakeYtEnv();
+  const watchdog = createReadyWatchdog(env);
+  let timeouts = 0;
+
+  // Fires if onReady never arrives.
+  watchdog.start(() => { timeouts += 1; });
+  assert.equal(env.lastTimerMs, YT_PLAYER_READY_TIMEOUT_MS);
+  assert.equal(env.timerCount(), 1);
+  env.fireTimers();
+  assert.equal(timeouts, 1, 'watchdog fires when iframe never signals ready');
+
+  // Cancelled when onReady arrives in time.
+  watchdog.start(() => { timeouts += 1; });
+  watchdog.cancel();
+  assert.equal(env.timerCount(), 0);
+  env.fireTimers();
+  assert.equal(timeouts, 1, 'cancelled watchdog does not fire');
+
+  // Re-arming replaces any prior timer without leaking.
+  watchdog.start(() => { timeouts += 10; });
+  watchdog.start(() => { timeouts += 100; });
+  assert.equal(env.timerCount(), 1, 're-arming leaves only one active timer');
+  env.fireTimers();
+  assert.equal(timeouts, 101, 'only the latest watchdog callback fires');
+});
+
+await test('wiring (2.9.8): COEP headers preserved and preview mounts credentialless iframe with watchdog', () => {
+  const headers = readFileSync(new URL('../_headers', import.meta.url), 'utf8');
+  assert.ok(headers.includes('Cross-Origin-Opener-Policy: same-origin'),
+    '_headers keeps COOP: same-origin for SharedArrayBuffer');
+  assert.ok(headers.includes('Cross-Origin-Embedder-Policy: credentialless'),
+    '_headers keeps COEP: credentialless for multi-threaded Parakeet WASM');
+
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(main.includes('canEmbedYouTubeIframe('),
+    'main.js checks iframe embedding capability under COEP');
+  assert.ok(main.includes('createYouTubeEmbedIframe('),
+    'main.js pre-creates the YouTube embed iframe with credentialless');
+  assert.ok(main.includes('new YT.Player(iframe,'),
+    'main.js attaches YT.Player to the pre-created credentialless iframe');
+  assert.ok(main.includes('previewReadyWatchdog'),
+    'main.js arms a ready watchdog so silent COEP/network iframe blocks never stall');
+  assert.ok(main.includes('previewPending'),
+    'main.js queues pre-ready video switches instead of calling mute/loadVideoById before onReady');
+  assert.ok(main.includes('if (!isValidYouTubeVideoId(videoId)) return;'),
+    'main.js validates videoId fail-closed before any async call or player reuse');
+  assert.ok(main.includes('if (!previewPlayer || (ev && ev.target && ev.target !== previewPlayer)) return;'),
+    'previewOnPlayerError ignores late errors after previewClear() or from superseded players');
+  assert.ok(main.includes('previewWantPlay'),
+    'previewPause() cancels pre-ready autoplay intent before onReady fires');
+  assert.equal(isValidYouTubeVideoId('iHba1F4S7dQ'), true);
+  assert.equal(isValidYouTubeVideoId('../bad'), false);
 });
 
 await test('wiring (2.9.3): a waiting row previews like a ready row', () => {

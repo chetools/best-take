@@ -73,7 +73,10 @@ import { computeFingerprint } from './fingerprint.js';
 import { decodeRawFingerprint } from './fingerprint.js';
 import { buildZipAsync, submissionZipName, ZIP_ENTRY_HTML } from './zip.js';
 import {
-  createYouTubeApiLoader, previewErrorMessage, PREVIEW_LOAD_MESSAGE,
+  createYouTubeApiLoader, previewErrorMessage,
+  isValidYouTubeVideoId, canEmbedYouTubeIframe, createYouTubeEmbedIframe,
+  createReadyWatchdog,
+  PREVIEW_LOAD_MESSAGE, PREVIEW_BROWSER_UNSUPPORTED_MESSAGE,
 } from './ytapi.js';
 
 const $ = (id) => document.getElementById(id);
@@ -987,8 +990,14 @@ const loadYouTubeApi = createYouTubeApiLoader();
  * the teacher audit's acoustic cross-check on the submitted ZIP.
  */
 let previewPlayer = null;   // the YT.Player, once created
+let previewReady = false;   // true once onReady has fired for previewPlayer
+let previewPending = null;  // { videoId, play } queued if switched before onReady
+let previewWantPlay = false; // latest play/pause intent across pre-ready window
 let previewVideoId = null;  // the video loaded in it, if any
 let previewKey = null;      // the job key whose row loaded it
+let previewLoadSeq = 0;     // guards async loadYouTubeApi() against stale races
+let previewPlayerGen = 0;   // guards onReady/watchdog for the active player
+const previewReadyWatchdog = createReadyWatchdog();
 
 // The preview area's idle line, as index.html carries it. A
 // failure line (2.9.2) takes its place in the same element;
@@ -1011,37 +1020,95 @@ function previewShowIdle() {
 }
 
 async function previewLoad(videoId, play, key) {
+  // Fail closed on invalid video IDs before any async work or DOM mutation.
+  if (!isValidYouTubeVideoId(videoId)) return;
+  // Check COEP iframe capability before mounting (2.9.8): under
+  // COOP: same-origin + COEP: credentialless, Chromium needs
+  // <iframe credentialless> while Firefox cannot embed YouTube
+  // iframes without YouTube sending an enforced COEP header.
+  const cap = canEmbedYouTubeIframe();
+  if (!cap.supported) {
+    previewClear();
+    previewShowMessage(PREVIEW_BROWSER_UNSUPPORTED_MESSAGE);
+    return;
+  }
+  const seq = ++previewLoadSeq;
+  previewWantPlay = Boolean(play);
   let YT;
   try {
     YT = await loadYouTubeApi();
   } catch {
+    if (seq !== previewLoadSeq) return;
     // The player script could not be loaded (2.9.2): the area
     // says so and points at the row's link, instead of keeping
     // the idle line up as if a hover could still work.
     previewShowMessage(PREVIEW_LOAD_MESSAGE);
     return;
   }
+  if (seq !== previewLoadSeq) return;
   try {
+    const shouldPlay = Boolean(play) && previewWantPlay;
     $('ytPreviewHint').textContent = PREVIEW_IDLE_TEXT;
     $('ytPreviewHint').hidden = true;
     $('ytPreviewOverlay').hidden = false;
     previewVideoId = videoId;
     previewKey = key || null;
     if (previewPlayer) {
-      previewPlayer.mute();
-      if (play) previewPlayer.loadVideoById(videoId);
-      else previewPlayer.cueVideoById(videoId);
+      if (previewReady) {
+        previewPlayer.mute();
+        if (shouldPlay) previewPlayer.loadVideoById(videoId);
+        else previewPlayer.cueVideoById(videoId);
+      } else {
+        previewPending = { videoId, play: shouldPlay };
+      }
     } else {
-      previewPlayer = new YT.Player('ytPreviewPlayer', {
-        width: '400', height: '225', videoId,
-        playerVars: { autoplay: play ? 1 : 0, mute: 1 },
+      const slot = $('ytPreviewSlot');
+      if (!slot) return;
+      const iframe = createYouTubeEmbedIframe(videoId, {
+        play: shouldPlay,
+        origin: window.location && window.location.origin,
+        credentialless: cap.credentialless,
+      });
+      const existing = slot.querySelector('#ytPreviewPlayer');
+      if (existing) existing.replaceWith(iframe);
+      else slot.prepend(iframe);
+
+      const gen = ++previewPlayerGen;
+      previewReady = false;
+      previewPending = null;
+      previewPlayer = new YT.Player(iframe, {
         events: {
-          onReady: (ev) => { ev.target.mute(); if (play) ev.target.playVideo(); },
+          onReady: (ev) => {
+            if (gen !== previewPlayerGen) return;
+            previewReadyWatchdog.cancel();
+            previewReady = true;
+            try {
+              ev.target.mute();
+              if (previewPending) {
+                const next = previewPending;
+                previewPending = null;
+                if (next.play && previewWantPlay) ev.target.loadVideoById(next.videoId);
+                else ev.target.cueVideoById(next.videoId);
+              } else if (previewWantPlay) {
+                ev.target.playVideo();
+              } else if (ev.target.pauseVideo) {
+                ev.target.pauseVideo();
+              }
+            } catch { /* preview is best-effort */ }
+          },
           onError: (ev) => previewOnPlayerError(ev),
         },
       });
+      previewReadyWatchdog.start(() => {
+        if (gen !== previewPlayerGen || previewReady) return;
+        previewClear();
+        previewShowMessage(PREVIEW_LOAD_MESSAGE);
+      });
     }
-  } catch { /* preview is best-effort */ }
+  } catch {
+    previewClear();
+    previewShowMessage(PREVIEW_LOAD_MESSAGE);
+  }
 }
 
 // A player error (2.9.2): the video refused the embed (101 or
@@ -1051,6 +1118,7 @@ async function previewLoad(videoId, play, key) {
 // afterwards — and the matching plain line takes its place.
 function previewOnPlayerError(ev) {
   try {
+    if (!previewPlayer || (ev && ev.target && ev.target !== previewPlayer)) return;
     const message = previewErrorMessage(ev && ev.data);
     previewClear();
     previewShowMessage(message);
@@ -1058,23 +1126,32 @@ function previewOnPlayerError(ev) {
 }
 
 function previewPause() {
-  try { if (previewPlayer && previewPlayer.pauseVideo) previewPlayer.pauseVideo(); } catch { /* best effort */ }
+  previewWantPlay = false;
+  if (previewPending) previewPending = { ...previewPending, play: false };
+  try { if (previewPlayer && previewReady && previewPlayer.pauseVideo) previewPlayer.pauseVideo(); } catch { /* best effort */ }
 }
 
-// Clear the player window entirely (2.6.18): stop the video,
-// destroy the player (the IFrame API has no unload call; destroy
-// removes the iframe), restore a fresh mount point, hide the
-// click overlay, and bring the placeholder text back. Used when
-// the link that loaded the player is cleared or edited into a
-// different or unreadable link.
+// Clear the player window entirely (2.6.18 / 2.9.8): cancel any
+// pending load or ready watchdog, stop and destroy the player,
+// remove any pre-created <iframe> (YT.Player.destroy() may leave
+// an attached iframe in the DOM), restore a fresh mount point,
+// hide the click overlay, and bring the placeholder text back.
 function previewClear() {
+  previewLoadSeq += 1;
+  previewPlayerGen += 1;
+  previewReadyWatchdog.cancel();
   try { if (previewPlayer && previewPlayer.stopVideo) previewPlayer.stopVideo(); } catch { /* best effort */ }
   try { if (previewPlayer && previewPlayer.destroy) previewPlayer.destroy(); } catch { /* best effort */ }
   previewPlayer = null;
+  previewReady = false;
+  previewPending = null;
+  previewWantPlay = false;
   previewVideoId = null;
   previewKey = null;
   const slot = $('ytPreviewSlot');
-  if (slot && !slot.querySelector('#ytPreviewPlayer')) {
+  if (slot) {
+    const existing = slot.querySelector('#ytPreviewPlayer');
+    if (existing) existing.remove();
     const mount = document.createElement('div');
     mount.id = 'ytPreviewPlayer';
     slot.prepend(mount);
