@@ -17,6 +17,7 @@ input[type=text],input[type=password],input[type=number],textarea{width:100%;max
 textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
 button{background:#243b53;color:#fff;border:0;border-radius:5px;padding:8px 14px;font-size:14px;cursor:pointer;margin:4px 6px 4px 0}
 button.secondary{background:#e8e8e4;color:#1c1c1a;border:1px solid #bbb}
+button.copied,button.secondary.copied{background:#dcefe0;color:#1c4a27;border:1px solid #94c49f}
 button.danger{background:#8f2d2d}
 button:disabled{opacity:.45;cursor:default}
 table{border-collapse:collapse;width:100%;font-size:13px}
@@ -49,7 +50,7 @@ th{white-space:nowrap;font-size:12px}
 <section><h2>All packages</h2>
 <p class="mut">This page is read-only: it inspects every package version held on the Worker. New packages, calibration trials, and lifecycle changes (opening, closing, retiring) are managed on Muse Wonder.</p>
 <p><button id="refreshpkgs">Refresh list</button> <span id="pkgcount" class="mut"></span></p>
-<p class="mut">One row per version. A package version's text never changes: a correction is a new version. Lifecycle: draft → trialled (a trial of 5/5 completeness and 5/5 accuracy, or a lower trial with an override reason recorded) → open (the Worker accepts grading jobs only against open packages) → closed (no new jobs; graded jobs stay retrievable until they expire) → retired (kept, not deleted, for as long as a grade can be appealed). Show gives the full record and text; for an open package, Student link builds the verified link from the package record — no course information is typed.</p>
+<p class="mut">One row per version. A package version's text never changes: a correction is a new version. Lifecycle: draft → trialled (a trial of 5/5 completeness and 5/5 accuracy, or a lower trial with an override reason recorded) → open (the Worker accepts grading jobs only against open packages) → closed (no new jobs; graded jobs stay retrievable until they expire) → retired (kept, not deleted, for as long as a grade can be appealed). Show gives the full record and text; for an open package, Student link verifies the package on the Worker and copies the link directly to the clipboard.</p>
 <table><thead><tr><th>Package</th><th>Status</th><th>Trial</th><th>Jobs</th><th>Content SHA-256</th><th>Created</th><th>Actions</th></tr></thead><tbody id="pkgs"></tbody></table>
 <div id="pkgdetail"></div>
 <div id="pkgpanel"></div>
@@ -108,7 +109,7 @@ function renderPkgs(){
   $("pkgs").innerHTML=PKGS.map((p,i)=>{
     const acts=['<button class="secondary" onclick="showPkg('+i+')">Show</button>'];
     if(p.status==="open"){
-      acts.push('<button class="secondary" onclick="linkPanel('+i+')">Student link</button>');
+      acts.push('<button class="secondary" onclick="copyStudentLink(this,'+i+')">Student link</button>');
     }
     return "<tr><td><strong>"+esc(p.pkg)+"</strong></td><td>"+statusBadge(p.status)+"</td>"+
       "<td>"+(p.trial? esc(p.trial.completeness)+" / 5 completeness<br>"+esc(p.trial.accuracy)+" / 5 accuracy":"—")+"</td>"+
@@ -138,27 +139,68 @@ window.showPkg=async i=>{
     '<pre class="pkgtext">'+esc(rec.text||"")+"</pre></div>";
   $("pkgdetail").scrollIntoView({behavior:"smooth",block:"start"});
 };
-window.linkPanel=i=>{
-  const p=PKGS[i];
+async function writeClipboard(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    await navigator.clipboard.writeText(text);
+    return true;
+  }
+  const ta=document.createElement("textarea");
+  ta.value=text; ta.setAttribute("readonly","");
+  ta.style.position="fixed"; ta.style.left="-9999px";
+  document.body.appendChild(ta); ta.select();
+  let ok=false;
+  try{ ok=document.execCommand("copy"); }catch(_){}
+  ta.remove();
+  return ok;
+}
+function flashCopied(btn, origLabel){
+  if(btn._copyTimer) clearTimeout(btn._copyTimer);
+  btn.textContent="Copied ✓";
+  btn.classList.add("copied");
+  btn._copyTimer=setTimeout(()=>{
+    btn.textContent=origLabel;
+    btn.classList.remove("copied");
+    btn._copyTimer=null;
+  }, 2500);
+}
+function showLinkFallback(pkg, link){
   $("pkgdetail").innerHTML="";
-  $("pkgpanel").innerHTML='<div class="panel"><h3>Student link — '+esc(p.pkg)+'</h3>'+
-    '<p class="mut">Built for this open package from its Worker record and verified before it is shown: the record is fetched again and must still be open with the same content hash. The assignment label is the package name; no course information is typed. Paste the link into the Canvas assignment as it stands.</p>'+
-    '<p><button onclick="makeLink('+i+')">Build and verify link</button> '+
-    '<button class="secondary" onclick="closePanel()">Cancel</button></p>'+
-    '<div id="linkout"></div></div>';
+  $("pkgpanel").innerHTML='<div class="panel"><h3>Student link — '+esc(pkg)+'</h3>'+
+    '<p class="mut">Verified on the Worker. Automatic clipboard copy was blocked by the browser; copy the link below and paste it into the Canvas assignment as it stands.</p>'+
+    '<input type="text" id="linktext" readonly value="'+esc(link)+'">'+
+    '<p><button onclick="copyLink(this)">Copy link</button> '+
+    '<button class="secondary" onclick="closePanel()">Close</button></p></div>';
   $("pkgpanel").scrollIntoView({behavior:"smooth",block:"start"});
-};
-window.makeLink=async i=>{
+}
+window.copyStudentLink=async (btn, i)=>{
   const p=PKGS[i];
-  const r=await api("/api/hw-packages/link",{pkg:p.pkg});
-  $("linkout").innerHTML='<label>The verified student link</label>'+
-    '<input type="text" id="linktext" readonly value="'+esc(r.link)+'">'+
-    '<p><button class="secondary" onclick="copyLink()">Copy link</button></p>';
+  const origLabel="Student link";
+  if(btn._copyTimer){ clearTimeout(btn._copyTimer); btn._copyTimer=null; }
+  btn.disabled=true;
+  btn.classList.remove("copied");
+  btn.textContent="Verifying…";
+  $("pkgpanel").innerHTML="";
+  try{
+    const r=await api("/api/hw-packages/link",{pkg:p.pkg});
+    let copied=false;
+    try{ copied=await writeClipboard(r.link); }catch(_){ copied=false; }
+    btn.disabled=false;
+    if(copied){
+      flashCopied(btn, origLabel);
+    }else{
+      btn.textContent=origLabel;
+      showLinkFallback(p.pkg, r.link);
+    }
+  }catch(_){
+    btn.disabled=false;
+    btn.textContent=origLabel;
+  }
 };
-window.copyLink=()=>{
+window.copyLink=async btn=>{
   const el=$("linktext"); el.select();
-  if(navigator.clipboard) navigator.clipboard.writeText(el.value);
-  else document.execCommand("copy");
+  let copied=false;
+  try{ copied=await writeClipboard(el.value); }catch(_){ copied=false; }
+  if(copied && btn) flashCopied(btn, "Copy link");
 };
 window.closePanel=()=>{ $("pkgpanel").innerHTML=""; };
 $("refreshpkgs").onclick=()=>{ loadPkgs().catch(()=>{}); };

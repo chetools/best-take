@@ -1817,9 +1817,11 @@ def main():
           and b"Grading admin token" in ppage
           and b"New package version" not in ppage
           and b"Student link" in ppage
+          and b"copyStudentLink" in ppage
+          and b"Build and verify link" not in ppage
           and b"read-only" in ppage,
-          "packages page serves: token, list, show and link — "
-          "read-only, no create section")
+          "packages page serves: token, list, show and 1-click "
+          "verify-and-copy student link — read-only, no create section")
     status, main_page = call("GET", "/", raw=True)
     check(b'href="/packages"' in main_page,
           "dashboard links to the Packages page")
@@ -4219,13 +4221,14 @@ def main():
     # v81: the version is v81.
     # v82: the version is v82.
     # v83: the version is v83.
-    check(web.APP_VERSION == "v83", "v83: APP_VERSION is v83")
+    # v84: the version is v84.
+    check(web.APP_VERSION == "v84", "v84: APP_VERSION is v84")
     status, st63 = call("GET", "/api/status")
-    check(status == 200 and st63.get("app_version") == "v83",
-          "v83: /api/status reports app_version v83")
+    check(status == 200 and st63.get("app_version") == "v84",
+          "v84: /api/status reports app_version v84")
     for _path63 in ("/", "/wall", "/cleanup", "/packages"):
         status, _pg63 = call("GET", _path63, raw=True)
-        check(status == 200 and b"v83" in _pg63
+        check(status == 200 and b"v84" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
     status, dash63 = call("GET", "/", raw=True)
@@ -4422,7 +4425,7 @@ def main():
           "tracks play intent for stall resume, and keeps "
           "ended tiles out of the master average")
     status, st66 = call("GET", "/api/status")
-    check(st66.get("app_version") == "v83",
+    check(st66.get("app_version") == "v84",
           "v66: /api/status reports the app version")
     check(b"hwgrid" in dash63
           and b"<strong>Warnings</strong>" in dash63
