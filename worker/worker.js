@@ -314,7 +314,7 @@
 // primary database (binding DB). Other semester databases are not
 // queried.
 
-const SERVICE_VERSION = "2.17.0";
+const SERVICE_VERSION = "2.18.0";
 const FORMAT_V = "2";
 const CLAIM_MINUTES = 15;
 // Proof of work (2.9.0, replaced in 2.10.0). The 2.9.0 form was
@@ -1576,7 +1576,22 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
     ...(providerOrder.length ? { order: providerOrder } : {}),
   };
 
-  const apiKey = String(env.OPENROUTER_API_KEY || "").trim();
+  let apiKey = String(env.OPENROUTER_API_KEY || "").trim();
+  if (pkgRow && pkgRow.owner_id && env.KEY_ENCRYPTION_SECRET) {
+    try {
+      const tRow = await db.prepare(
+        "SELECT openrouter_key_enc FROM teachers WHERE teacher_id = ?",
+      )
+        .bind(pkgRow.owner_id)
+        .first();
+      if (tRow && tRow.openrouter_key_enc) {
+        apiKey = await decryptSecret(env.KEY_ENCRYPTION_SECRET, tRow.openrouter_key_enc);
+      }
+    } catch (err) {
+      console.error("teacher key decrypt failed:", pkgRow.owner_id, err?.message || err);
+      apiKey = "";
+    }
+  }
   if (!apiKey) {
     await markJobFailed(db, job.job_id, claimedAt);
     await recordGradingTelemetry(db, {
@@ -3062,11 +3077,159 @@ async function handlePackageHomework(request, env) {
   });
 }
 
-async function handlePackageCreate(request, env) {
-  const badAuth = requireToken(request, env, "ADMIN_TOKEN");
-  if (badAuth) return badAuth;
+// ------------------------------------------------- multi-professor auth (2.18.0)
+// AES-GCM helpers for per-professor OpenRouter keys stored in D1 `teachers`.
+// Plaintext keys are encrypted with a SHA-256-derived 256-bit key from the
+// Worker-only secret KEY_ENCRYPTION_SECRET and never returned by any route.
+function b64urlToBytes(str) {
+  const padded = str.replaceAll("-", "+").replaceAll("_", "/") +
+    "=".repeat((4 - (str.length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function deriveAesKey(masterSecret) {
+  const digest = await crypto.subtle.digest("SHA-256", enc(String(masterSecret)));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
+
+async function encryptSecret(masterSecret, plaintext) {
+  const key = await deriveAesKey(masterSecret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc(plaintext));
+  return `v1:${base64url(iv)}:${base64url(new Uint8Array(ct))}`;
+}
+
+async function decryptSecret(masterSecret, encoded) {
+  if (typeof encoded !== "string" || !encoded.startsWith("v1:")) {
+    throw new Error("unsupported ciphertext format");
+  }
+  const parts = encoded.split(":");
+  if (parts.length !== 3) throw new Error("malformed ciphertext");
+  const key = await deriveAesKey(masterSecret);
+  const iv = b64urlToBytes(parts[1]);
+  const ct = b64urlToBytes(parts[2]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  return new TextDecoder().decode(pt);
+}
+
+function extractAdminToken(request) {
+  const header = request.headers.get("authorization") || "";
+  if (header.startsWith("Bearer ")) return header.slice(7);
+  return request.headers.get("x-admin-token") || "";
+}
+
+async function resolveAdminCaller(request, env, db) {
+  if (!env.ADMIN_TOKEN) {
+    return { error: json({ error: "admin_token not configured" }, 500) };
+  }
+  const token = extractAdminToken(request);
+  if (!token) return { error: json({ error: "unauthorized" }, 401) };
+  if (timingSafeEqual(token, env.ADMIN_TOKEN)) {
+    return { role: "master", teacher_id: null, label: "master" };
+  }
+  if (db) {
+    try {
+      const tokenSha = await sha256Hex(token);
+      const row = await db.prepare(
+        "SELECT teacher_id, label FROM teachers WHERE token_sha256 = ?",
+      )
+        .bind(tokenSha)
+        .first();
+      if (row) {
+        return { role: "teacher", teacher_id: row.teacher_id, label: row.label || "" };
+      }
+    } catch {
+      // Pre-2.18.0 database without teachers table: fall through to 401.
+    }
+  }
+  return { error: json({ error: "unauthorized" }, 401) };
+}
+
+async function handleTeacherRegister(request, env) {
+  if (!env.TEACHER_INVITE_CODE) {
+    return json({ error: "teacher invite code not configured" }, 500);
+  }
+  if (!env.KEY_ENCRYPTION_SECRET) {
+    return json({ error: "key encryption secret not configured" }, 500);
+  }
   const badDb = requireDb(env);
   if (badDb) return badDb;
+  const body = await readJson(request, 10000);
+  if (!body || typeof body !== "object") {
+    return json({ error: "invalid request body" }, 400);
+  }
+  const invite = typeof body.invite_code === "string" ? body.invite_code.trim() : "";
+  if (!invite || !timingSafeEqual(invite, env.TEACHER_INVITE_CODE)) {
+    return json({ error: "invalid invite code" }, 401);
+  }
+  const orKey = typeof body.openrouter_api_key === "string" ? body.openrouter_api_key.trim() : "";
+  if (!orKey || orKey.length > 256) {
+    return json({ error: "valid openrouter_api_key is required" }, 400);
+  }
+  const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) : "";
+  const cur = await currentDb(env);
+  if (!cur) return json({ error: "database not configured" }, 500);
+
+  const teacherId = "t_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const rawTokenBytes = crypto.getRandomValues(new Uint8Array(32));
+  const adminToken = bytesToHex(rawTokenBytes);
+  const tokenSha = await sha256Hex(adminToken);
+  const keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
+  const nowIso = new Date().toISOString();
+
+  await cur.db.prepare(
+    "INSERT INTO teachers (teacher_id, label, token_sha256, openrouter_key_enc, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(teacherId, label, tokenSha, keyEnc, nowIso, nowIso)
+    .run();
+
+  return json({ teacher_id: teacherId, admin_token: adminToken, label });
+}
+
+async function handleTeacherUpdateKey(request, env) {
+  if (!env.KEY_ENCRYPTION_SECRET) {
+    return json({ error: "key encryption secret not configured" }, 500);
+  }
+  const badDb = requireDb(env);
+  if (badDb) return badDb;
+  const cur = await currentDb(env);
+  if (!cur) return json({ error: "database not configured" }, 500);
+  const caller = await resolveAdminCaller(request, env, cur.db);
+  if (caller.error) return caller.error;
+  if (caller.role !== "teacher") {
+    return json({ error: "only registered teacher accounts update a stored key here" }, 400);
+  }
+  const body = await readJson(request, 10000);
+  const orKey = body && typeof body.openrouter_api_key === "string"
+    ? body.openrouter_api_key.trim()
+    : "";
+  if (!orKey || orKey.length > 256) {
+    return json({ error: "valid openrouter_api_key is required" }, 400);
+  }
+  const keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
+  const nowIso = new Date().toISOString();
+  await cur.db.prepare(
+    "UPDATE teachers SET openrouter_key_enc = ?, updated_at = ? WHERE teacher_id = ?",
+  )
+    .bind(keyEnc, nowIso, caller.teacher_id)
+    .run();
+  return json({ ok: true, teacher_id: caller.teacher_id });
+}
+
+async function handlePackageCreate(request, env) {
+  const badDb = requireDb(env);
+  if (badDb) return badDb;
+  const cur = await currentDb(env);
+  if (!cur) return json({ error: "database not configured" }, 500);
+  const caller = await resolveAdminCaller(request, env, cur.db);
+  if (caller.error) return caller.error;
   const body = await readJson(request, 4000000);
   if (
     !body ||
@@ -3082,12 +3245,6 @@ async function handlePackageCreate(request, env) {
   ) {
     return json({ error: "invalid request body" }, 400);
   }
-  // Current semester database only (2.8.0): the package lands in
-  // the current database. A `binding` field naming a different
-  // database is refused — packages are created in the active
-  // semester only.
-  const cur = await currentDb(env);
-  if (!cur) return json({ error: "database not configured" }, 500);
   if (
     body.binding !== undefined &&
     body.binding !== null &&
@@ -3099,6 +3256,7 @@ async function handlePackageCreate(request, env) {
     );
   }
   const db = cur.db;
+  const ownerId = caller.role === "teacher" ? caller.teacher_id : null;
   const contentSha256 = await sha256Hex(body.text);
   const dupe = await db.prepare(
     "SELECT version FROM packages WHERE pkg = ? AND content_sha256 = ?",
@@ -3115,20 +3273,11 @@ async function handlePackageCreate(request, env) {
     .first();
   let version = (maxRow && maxRow.max_version ? maxRow.max_version : 0) + 1;
   const createdAt = new Date().toISOString();
-  // The version is MAX(version)+1 read a moment ago: two
-  // creations racing for the same package name compute the same
-  // version, and the loser's INSERT hits the (pkg, version)
-  // primary key (2.14.2, audit M6 — before, that UNIQUE error
-  // escaped as an unhandled 500). On a UNIQUE failure the
-  // maximum is re-read and the insert retried once at the fresh
-  // version — unless the racing insert was this very text, in
-  // which case the duplicate answer above is the right one. A
-  // second UNIQUE failure is a clean 409.
   for (let attempt = 0; ; attempt++) {
     try {
       await db.prepare(
         "INSERT INTO packages (pkg, version, text, content_sha256, status, " +
-          "trial_json, override_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "trial_json, override_reason, created_at, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
         .bind(
           body.pkg_name,
@@ -3139,11 +3288,31 @@ async function handlePackageCreate(request, env) {
           null,
           null,
           createdAt,
+          ownerId,
         )
         .run();
       break;
     } catch (err) {
-      if (!/UNIQUE constraint failed/i.test(String(err?.message || err))) {
+      const msg = String(err?.message || err);
+      if (/no column named owner_id/i.test(msg)) {
+        await db.prepare(
+          "INSERT INTO packages (pkg, version, text, content_sha256, status, " +
+            "trial_json, override_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+          .bind(
+            body.pkg_name,
+            version,
+            body.text,
+            contentSha256,
+            "draft",
+            null,
+            null,
+            createdAt,
+          )
+          .run();
+        break;
+      }
+      if (!/UNIQUE constraint failed/i.test(msg)) {
         console.error("package creation INSERT failed:", err);
         return json({ error: "package creation failed" }, 500);
       }
@@ -3171,22 +3340,25 @@ async function handlePackageCreate(request, env) {
     version,
     content_sha256: contentSha256,
     status: "draft",
+    owner_id: ownerId,
   });
 }
 
 async function handlePackageList(request, env) {
-  const badAuth = requireToken(request, env, "ADMIN_TOKEN");
-  if (badAuth) return badAuth;
   const badDb = requireDb(env);
   if (badDb) return badDb;
-  // Current semester database only (2.8.0), each meta tagged with
-  // the current binding as `db`.
   const cur = await currentDb(env);
   if (!cur) return json({ error: "database not configured" }, 500);
+  const caller = await resolveAdminCaller(request, env, cur.db);
+  if (caller.error) return caller.error;
   await sweep(cur.db, new Date().toISOString());
-  const { results } = await cur.db.prepare(
-    "SELECT * FROM packages ORDER BY pkg, version",
-  ).all();
+  const { results } = caller.role === "teacher"
+    ? await cur.db.prepare(
+        "SELECT * FROM packages WHERE owner_id = ? ORDER BY pkg, version",
+      ).bind(caller.teacher_id).all()
+    : await cur.db.prepare(
+        "SELECT * FROM packages ORDER BY pkg, version",
+      ).all();
   // Job counts for every package from ONE grouped query
   // (2.14.2, audit A7): packageMeta's per-package count made
   // this list N+1 queries over the jobs table. The grouped
@@ -3218,18 +3390,21 @@ async function handlePackageList(request, env) {
 }
 
 async function handlePackageShow(request, env, pkgId) {
-  const badAuth = requireToken(request, env, "ADMIN_TOKEN");
-  if (badAuth) return badAuth;
   const badDb = requireDb(env);
   if (badDb) return badDb;
+  const cur = await currentDb(env);
+  if (!cur) return json({ error: "database not configured" }, 500);
+  const caller = await resolveAdminCaller(request, env, cur.db);
+  if (caller.error) return caller.error;
   const parsed = parsePkgId(pkgId);
   if (!parsed) return json({ error: "unknown package" }, 404);
-  // Current semester database only (2.8.0): the package is looked
-  // up there alone.
   const found = await resolvePackage(env, parsed.name, parsed.version);
   if (!found) return json({ error: "unknown package" }, 404);
   const db = found.db;
   const row = found.row;
+  if (caller.role === "teacher" && row.owner_id !== caller.teacher_id) {
+    return json({ error: "forbidden" }, 403);
+  }
   const meta = await packageMeta(db, row);
   // Optional text slicing: ?text_offset=N&text_length=M returns
   // only that slice of the package text, with text_total set to
@@ -3274,19 +3449,20 @@ const TRANSITIONS = {
 };
 
 async function handlePackageStatus(request, env, pkgId) {
-  const badAuth = requireToken(request, env, "ADMIN_TOKEN");
-  if (badAuth) return badAuth;
   const badDb = requireDb(env);
   if (badDb) return badDb;
+  const cur = await currentDb(env);
+  if (!cur) return json({ error: "database not configured" }, 500);
+  const caller = await resolveAdminCaller(request, env, cur.db);
+  if (caller.error) return caller.error;
   const parsed = parsePkgId(pkgId);
   if (!parsed) return json({ error: "unknown package" }, 404);
   const body = await readJson(request);
-  // Current semester database only (2.8.0). An optional `db` body
-  // field naming a different database is refused, not silently
-  // satisfied from the current database — a status change is a
-  // mutation.
   const found = await resolvePackage(env, parsed.name, parsed.version);
   if (!found) return json({ error: "unknown package" }, 404);
+  if (caller.role === "teacher" && found.row.owner_id !== caller.teacher_id) {
+    return json({ error: "forbidden" }, 403);
+  }
   if (
     body &&
     typeof body === "object" &&
@@ -3409,6 +3585,12 @@ export default {
     }
     if (request.method === "POST" && path === "/verify-grade") {
       return handleVerifyGrade(request, env);
+    }
+    if (request.method === "POST" && path === "/teachers/register") {
+      return handleTeacherRegister(request, env);
+    }
+    if (request.method === "POST" && path === "/teachers/openrouter-key") {
+      return handleTeacherUpdateKey(request, env);
     }
     if (request.method === "POST" && path === "/admin/packages") {
       return handlePackageCreate(request, env);

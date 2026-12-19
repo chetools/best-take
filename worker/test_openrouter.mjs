@@ -17,6 +17,7 @@ function createDb() {
     spent_tokens: [],
     job_creation_counts: [],
     grading_telemetry: [],
+    teachers: [],
   };
 
   function resolveToken(tok, args, ptr) {
@@ -206,6 +207,8 @@ function makeEnv(db, overrides = {}) {
     OPENROUTER_MODEL: "anthropic/claude-sonnet-5.5",
     OPENROUTER_FALLBACK_MODELS: "anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash",
     OPENROUTER_PROVIDER_ORDER: "Anthropic",
+    TEACHER_INVITE_CODE: "uc-invite-secret-v1",
+    KEY_ENCRYPTION_SECRET: "aes-gcm-master-secret-for-tests-1234567890",
     ...overrides,
   };
 }
@@ -259,13 +262,13 @@ function check(name, fn) {
 const realFetch = globalThis.fetch;
 
 try {
-  // 1. Health check reports version 2.17.0 and last_grader_seen_s: 0 in openrouter mode
-  await check("root reports 2.17.0 and last_grader_seen_s=0 in openrouter mode", async () => {
+  // 1. Health check reports version 2.18.0 and last_grader_seen_s: 0 in openrouter mode
+  await check("root reports 2.18.0 and last_grader_seen_s=0 in openrouter mode", async () => {
     const db = createDb();
     const env = makeEnv(db);
     const { status, data } = await req(env, "GET", "/");
     assert.equal(status, 200);
-    assert.equal(data.version, "2.17.0");
+    assert.equal(data.version, "2.18.0");
     assert.equal(data.last_grader_seen_s, 0);
   });
 
@@ -505,6 +508,119 @@ try {
     await Promise.all(r.pending);
     assert.equal(called, false);
     assert.equal(db._tables.jobs[0].status, "queued");
+  });
+
+  // 6. Multi-professor 1-click registration, AES-GCM key encryption, isolation, routing & invite rotation
+  await check("multi-professor: register, ciphertext-at-rest, isolation, per-teacher key routing, invite rotation", async () => {
+    const db = createDb();
+    const env = makeEnv(db);
+
+    // Bad invite code rejected
+    const badReg = await req(env, "POST", "/teachers/register", {
+      invite_code: "wrong-code",
+      openrouter_api_key: "sk-or-teacher-a-key",
+    });
+    assert.equal(badReg.status, 401);
+
+    // Register Teacher A and Teacher B
+    const regA = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1",
+      openrouter_api_key: "sk-or-teacher-a-key",
+      label: "Prof A",
+    });
+    assert.equal(regA.status, 200);
+    assert.ok(regA.data.teacher_id.startsWith("t_"));
+    assert.equal(regA.data.admin_token.length, 64);
+    assert.equal(regA.data.openrouter_api_key, undefined, "must never echo API key");
+
+    const regB = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1",
+      openrouter_api_key: "sk-or-teacher-b-key",
+      label: "Prof B",
+    });
+    assert.equal(regB.status, 200);
+
+    // Verify D1 stores AES-GCM ciphertext, never plaintext
+    const rowA = db._tables.teachers.find((t) => t.teacher_id === regA.data.teacher_id);
+    assert.ok(rowA.openrouter_key_enc.startsWith("v1:"));
+    assert.ok(!rowA.openrouter_key_enc.includes("sk-or-teacher-a-key"));
+
+    // Teacher A creates, trials, and opens a package
+    const hdrA = { "x-admin-token": regA.data.admin_token };
+    const hdrB = { "x-admin-token": regB.data.admin_token };
+    const hdrM = { "x-admin-token": env.ADMIN_TOKEN };
+
+    const cA = await req(env, "POST", "/admin/packages", { pkg_name: "che3025-hw1", text: PKG_TEXT }, hdrA);
+    assert.equal(cA.status, 200);
+    assert.equal(cA.data.owner_id, regA.data.teacher_id);
+
+    const tA = await req(env, "POST", `/admin/packages/${encodeURIComponent(cA.data.pkg)}/status`, {
+      status: "trialled",
+      trial: { completeness: 5, accuracy: 5 },
+    }, hdrA);
+    assert.equal(tA.status, 200);
+    const oA = await req(env, "POST", `/admin/packages/${encodeURIComponent(cA.data.pkg)}/status`, { status: "open" }, hdrA);
+    assert.equal(oA.status, 200);
+
+    // Isolation checks: B cannot list, show, or modify A's package; master sees all
+    const listB = await req(env, "GET", "/admin/packages", undefined, hdrB);
+    assert.equal(listB.data.length, 0);
+    const showB = await req(env, "GET", `/admin/packages/${encodeURIComponent(cA.data.pkg)}`, undefined, hdrB);
+    assert.equal(showB.status, 403);
+    const closeB = await req(env, "POST", `/admin/packages/${encodeURIComponent(cA.data.pkg)}/status`, { status: "closed" }, hdrB);
+    assert.equal(closeB.status, 403);
+    const listM = await req(env, "GET", "/admin/packages", undefined, hdrM);
+    assert.equal(listM.data.length, 1);
+
+    // Per-teacher OpenRouter key routing: grading A's package must use A's decrypted key
+    let seenAuth = null;
+    globalThis.fetch = async (_url, init) => {
+      seenAuth = init.headers.Authorization;
+      return new Response(
+        JSON.stringify({
+          model: "anthropic/claude-haiku-5.5",
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                completeness: 5,
+                accuracy: 5,
+                points: [],
+                not_penalised: [],
+                how_i_read_it: [],
+                injection_flags: [],
+              }),
+            },
+          }],
+          usage: { prompt_tokens: 1000, completion_tokens: 50, cost: 0.0001 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const tr = "Steady state mixing tee balance with two aqueous salt streams entering the system.";
+    const jA = await req(env, "POST", "/jobs", {
+      pkg: cA.data.pkg,
+      pkg_content_sha256: cA.data.content_sha256,
+      transcript: tr,
+      transcript_sha256: sha256(tr),
+      audio_sha256: "e".repeat(64),
+      retrieval_code: "TEACHERA1234",
+      run_id: "run-ta",
+      versions: { webapp: "1", model: "parakeet", glossary: "v1" },
+    });
+    assert.equal(jA.status, 200);
+    await Promise.all(jA.pending);
+    assert.equal(seenAuth, "Bearer sk-or-teacher-a-key");
+
+    // Invite-code rotation rejects old code, while Teacher A's minted token keeps working
+    env.TEACHER_INVITE_CODE = "uc-invite-secret-v2";
+    const oldReg = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1",
+      openrouter_api_key: "sk-or-teacher-c-key",
+    });
+    assert.equal(oldReg.status, 401);
+    const listAAfter = await req(env, "GET", "/admin/packages", undefined, hdrA);
+    assert.equal(listAAfter.status, 200);
+    assert.equal(listAAfter.data.length, 1);
   });
 
   console.log(`\nALL ${passed} OPENROUTER TESTS PASSED`);

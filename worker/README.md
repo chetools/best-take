@@ -22,6 +22,20 @@ What it stores, and what it never stores:
 - Never stored: a student's name, Canvas identity, YouTube link,
   video title or channel name.
 
+## Multi-professor OpenRouter setup (2.18.0)
+
+One shared Cloudflare Worker can serve multiple professors with **one shared `SIGNING_SECRET`**, **isolated personal admin tokens**, and **per-professor AES-GCM encrypted OpenRouter keys**:
+
+1. Apply the additive migration to the active D1 database:
+   `npx wrangler d1 execute hw-grading --remote --file=worker/migrate_2180.sql`
+2. Set the two Worker-only secrets (never commit or put in `audit-app` updates):
+   ```powershell
+   npx wrangler secret put KEY_ENCRYPTION_SECRET --config worker/wrangler.toml
+   npx wrangler secret put TEACHER_INVITE_CODE --config worker/wrangler.toml
+   ```
+3. Email the `TEACHER_INVITE_CODE` to colleagues. Each professor opens Teacher Audit (`/packages`), enters the invite code + their own OpenRouter API key, and clicks **Activate My Account** (`POST /teachers/register`). Rotating `TEACHER_INVITE_CODE` blocks only new signups; already-activated professors' personal tokens keep working.
+4. Packages created with a personal token set `owner_id`, restrict `/admin/packages*` access to that owner (master `ADMIN_TOKEN` stays super-admin), and decrypt that owner's OpenRouter key during grading (`anthropic/claude-haiku-5.5` default).
+
 ## Endpoints
 
 All JSON. CORS `*`; `OPTIONS` returns a bodyless 204.

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import audit
+import student_sandbox as _sandbox
 import web as _web
 
 
@@ -210,6 +211,39 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(400, {"error": str(e) if isinstance(e, ValueError)
                              else f"{type(e).__name__}: {e}"})
 
+    def _serve_sandbox_file(self, rel_path: str):
+        if not _sandbox.sandbox_available():
+            self._send(404, {"error": "student sandbox webapp not present in this install"})
+            return
+        root = _sandbox.webapp_dir().resolve()
+        clean = urllib.parse.unquote(rel_path or "").lstrip("/")
+        if not clean or clean.endswith("/"):
+            clean = (clean + "index.html")
+        target = (root / clean).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            self._send(403, {"error": "forbidden path"})
+            return
+        if not target.is_file():
+            self._send(404, {"error": "file not found"})
+            return
+        ctype = _sandbox.SANDBOX_MIME_TYPES.get(
+            target.suffix.lower(), "application/octet-stream")
+        raw = target.read_bytes()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "credentialless")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.end_headers()
+            self.wfile.write(raw)
+        except CLIENT_GONE:
+            pass
+
     def _get(self):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
@@ -245,6 +279,10 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(200, _web.hw_package_show(cfg, q["pkg"][0]))
         elif u.path == "/api/cleanup/inventory":
             self._send(200, _web.cleanup_inventory(cfg))
+        elif u.path == "/api/disk-usage":
+            self._send(200, _web.local_videos_disk_usage(cfg))
+        elif u.path == "/api/assignments/archived":
+            self._send(200, _web.archived_assignments_store(cfg))
         elif u.path == "/api/wall":
             self._send(200, {"students": _web.wall_students(
                 cfg, local_only=q.get("local") == ["1"])})
@@ -253,6 +291,20 @@ class Handler(_web.BaseHTTPRequestHandler):
                 cfg, (q.get("key") or [""])[0])})
         elif u.path == "/api/redownload/status":
             self._send(200, _web.redownload_status())
+        elif u.path == "/api/student-sandbox/status":
+            self._send(200, _sandbox.sandbox_status(cfg))
+        elif u.path == "/api/student-sandbox/seed.json":
+            _web.record_heartbeat()
+            self._send(200, _sandbox.get_seed_payload(cfg))
+        elif u.path in ("/api/student-sandbox/worker",
+                        "/api/student-sandbox/worker/",
+                        "/api/student-sandbox/worker/info"):
+            _web.record_heartbeat()
+            self._send(200, _sandbox.worker_info())
+        elif u.path == "/student-sandbox" or u.path.startswith("/student-sandbox/"):
+            _web.record_heartbeat()
+            rel = u.path[len("/student-sandbox"):].lstrip("/")
+            self._serve_sandbox_file(rel)
         elif u.path == "/api/marks":
             self._send(200, _web.marks_store(cfg))
         elif u.path == "/api/marks.txt":
@@ -407,6 +459,9 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(200, _web.setup_step2(cfg))
         elif u.path == "/api/setup/step3":
             self._send(200, _web.setup_step3(cfg, body))
+        elif u.path == "/api/heartbeat":
+            _web.record_heartbeat()
+            self._send(200, {"ok": True})
         elif u.path == "/api/browser-note":
             # v69: the wall page reports the browser it is
             # running in, once per load, so the Activity log
@@ -468,6 +523,7 @@ class Handler(_web.BaseHTTPRequestHandler):
         elif u.path == "/api/hw-packages/token":
             if body.get("clear"):
                 cfg["grading_admin_token"] = ""
+                cfg["teacher_id"] = ""
             elif body.get("grading_admin_token"):
                 if not isinstance(body["grading_admin_token"], str):
                     raise ValueError("the admin token must be text")
@@ -482,10 +538,58 @@ class Handler(_web.BaseHTTPRequestHandler):
                                       else "saved")
                                    + " (Packages page)")
             self._send(200, _web.public_status(cfg))
+        elif u.path == "/api/hw-packages/register-teacher":
+            self._send(200, _web.hw_teacher_register(
+                cfg,
+                body.get("invite_code"),
+                body.get("openrouter_api_key"),
+                body.get("label") or "",
+            ))
+        elif u.path == "/api/hw-packages/openrouter-key":
+            self._send(200, _web.hw_teacher_update_key(
+                cfg,
+                body.get("openrouter_api_key"),
+                clear=bool(body.get("clear")),
+            ))
+        elif u.path == "/api/hw-packages/trial-run":
+            self._send(200, _web.hw_package_trial_openrouter(
+                cfg,
+                body.get("text"),
+                model=body.get("model"),
+            ))
+        elif u.path == "/api/hw-packages/publish":
+            self._send(200, _web.hw_package_create_and_open(
+                cfg,
+                body.get("pkg_name"),
+                body.get("text"),
+                body.get("trial_completeness", 5),
+                body.get("trial_accuracy", 5),
+                override_reason=body.get("override_reason"),
+                open_now=bool(body.get("open_now", True)),
+            ))
         elif u.path == "/api/hw-packages/link":
             self._send(200, _web.hw_package_link(
                 cfg, body.get("pkg"), body.get("course"),
                 body.get("asg"), page_base=body.get("page_base")))
+        elif u.path == "/api/hw-packages/post-canvas":
+            res = _web.post_package_to_canvas(
+                cfg,
+                pkg=body.get("pkg"),
+                course_id=body.get("course_id"),
+                course_label=body.get("course_label"),
+                assignment_id=body.get("assignment_id"),
+                assignment_name=body.get("assignment_name"),
+                due_at=body.get("due_at"),
+                lock_at=body.get("lock_at"),
+                points_possible=body.get("points_possible"),
+                published=body.get("published", False),
+                page_base=body.get("page_base"),
+            )
+            _web.log_activity(
+                "system",
+                f"Canvas assignment {'created' if res.get('created') else 'updated'}: "
+                f"{res.get('name')} ({'published' if res.get('published') else 'draft'})")
+            self._send(200, res)
         elif u.path == "/api/test-connection":
             self._send(200, _web.test_connection(cfg))
         elif u.path == "/api/download":
@@ -667,6 +771,20 @@ class Handler(_web.BaseHTTPRequestHandler):
             _web._state_file(cfg, "final-grades.json").write_text(
                 json.dumps(finals, indent=2), encoding="utf-8")
             self._send(200, {"saved": uid})
+        elif u.path == "/api/student-sandbox/status":
+            self._send(200, _sandbox.sandbox_status(cfg))
+        elif u.path == "/api/student-sandbox/seed.json":
+            _web.record_heartbeat()
+            self._send(200, _sandbox.get_seed_payload(cfg))
+        elif u.path in ("/api/student-sandbox/worker",
+                        "/api/student-sandbox/worker/",
+                        "/api/student-sandbox/worker/info"):
+            _web.record_heartbeat()
+            self._send(200, _sandbox.worker_info())
+        elif u.path == "/student-sandbox" or u.path.startswith("/student-sandbox/"):
+            _web.record_heartbeat()
+            rel = u.path[len("/student-sandbox"):].lstrip("/")
+            self._serve_sandbox_file(rel)
         elif u.path == "/api/marks":
             sid = str(body.get("id") or "")
             if not sid:
@@ -769,6 +887,28 @@ class Handler(_web.BaseHTTPRequestHandler):
                              "already_running": not started})
         elif u.path == "/api/demos/remove":
             self._send(200, {"removed": _web.remove_demo_examples(cfg)})
+        elif u.path == "/api/student-sandbox/start":
+            host_hdr = self.headers.get("host") or f"127.0.0.1:{self.server.server_port}"
+            base_url = f"http://{host_hdr}"
+            self._send(200, _sandbox.start_sandbox(cfg, base_url))
+        elif u.path == "/api/student-sandbox/reset":
+            self._send(200, _sandbox.reset_sandbox(cfg))
+        elif u.path == "/api/student-sandbox/worker/package/homework":
+            code, payload = _sandbox.worker_package_homework(cfg, body)
+            self._send(code, payload)
+        elif u.path == "/api/student-sandbox/worker/jobs":
+            code, payload = _sandbox.worker_submit_job(cfg, body)
+            self._send(code, payload)
+        elif u.path == "/api/student-sandbox/worker/jobs/status":
+            _web.record_heartbeat()
+            code, payload = _sandbox.worker_job_status(cfg, body)
+            self._send(code, payload)
+        elif u.path == "/api/student-sandbox/worker/jobs/finalize":
+            code, payload = _sandbox.worker_job_finalize(cfg, body)
+            self._send(code, payload)
+        elif u.path == "/api/student-sandbox/worker/youtube-check":
+            code, payload = _sandbox.worker_youtube_check(body)
+            self._send(code, payload)
         elif u.path == "/api/cleanup/delete":
             self._send(200, _web.selective_cleanup(
                 cfg, [str(k) for k in body.get("keys") or []],
@@ -776,6 +916,13 @@ class Handler(_web.BaseHTTPRequestHandler):
                 include_watermark=bool(body.get("watermark")),
                 loose_videos=[str(n)
                               for n in body.get("loose_videos") or []]))
+        elif u.path == "/api/cleanup/videos-only":
+            self._send(200, _web.cleanup_videos_only(
+                cfg, [str(k) for k in body.get("keys") or []]))
+        elif u.path == "/api/assignments/archive":
+            self._send(200, _web.set_assignment_archived(
+                cfg, body.get("course_id"), body.get("assignment_id"),
+                bool(body.get("archived"))))
         elif u.path == "/api/cleanup":
             try:
                 removed = audit.cleanup(cfg, confirm=bool(body.get("confirm")))

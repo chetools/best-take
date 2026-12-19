@@ -34,22 +34,66 @@ th{white-space:nowrap;font-size:12px}
 .panel{border:1px solid #ddd;border-radius:8px;padding:12px 14px;margin:10px 0;background:#fbfbf9}
 </style></head><body>
 <header><h1>HW Packages — Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
-<p><a href="/">← Back to the dashboard</a> · Read-only view of the grading prompt packages held on the grading Worker. Package creation and lifecycle changes are managed on Muse Wonder.</p></header>
+<p><a href="/">← Back to the dashboard</a> · Activate your personal grading account in 1 click, trial Markdown packages with Haiku via your own OpenRouter key, publish/open versions, and post directly to Canvas.</p></header>
 <main>
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
-<section><h2>Grading admin token</h2>
-<p class="mut">Viewing packages uses the grading Worker's admin API. The admin token is stored only in the local config file on this computer, is sent only to the grading Worker, and is never shown again — this page reports only whether one is saved. The Worker address is the one in Setup on the dashboard (<span id="workeraddr"></span>).</p>
-<label>Admin token <span class="mut" id="admintokenstate"></span> (leave blank to keep the saved token)</label>
-<input type="password" id="admin_token" autocomplete="off">
-<p><button id="savetoken">Save admin token</button>
-<button class="secondary" id="cleartoken">Remove saved token</button>
-<span id="tokenresult"></span></p>
+<section><h2>1-Click Account Activation &amp; Keys</h2>
+<p class="mut">Each professor gets their own isolated personal admin token and encrypted OpenRouter key on the shared grading Worker (<span id="workeraddr"></span>). Neither secret is ever shown again or returned by any API.</p>
+<p class="mut">Status: <span id="admintokenstate"></span> · <span id="orkeystate"></span> · <span id="teacheridstate"></span></p>
+<details id="activateBox" open>
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Colleague 1-Click Activation (Invite Code + your OpenRouter key)</summary>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
+    <label>Department Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Code from your department admin"></label>
+    <label>Your OpenRouter API Key<input type="password" id="reg_orkey" autocomplete="off" placeholder="sk-or-v1-..."></label>
+    <label>Your Name / Label (optional)<input type="text" id="reg_label" placeholder="e.g. Prof. Smith"></label>
+  </div>
+  <p><button id="activateBtn">Activate My Account</button> <span id="activateresult" class="mut"></span></p>
+</details>
+<details style="margin-top:8px">
+  <summary style="cursor:pointer;font-size:13px;color:#243b53">Update OpenRouter key or enter an existing Admin token</summary>
+  <label>OpenRouter API key <span class="mut">(updates local trial key &amp; re-encrypts on Worker if activated)</span></label>
+  <input type="password" id="or_key_update" autocomplete="off" placeholder="sk-or-v1-...">
+  <p><button class="secondary" id="saveorkey">Save OpenRouter key</button> <button class="secondary" id="clearorkey">Remove OpenRouter key</button> <span id="orkeyresult" class="mut"></span></p>
+  <label>Admin token <span class="mut">(leave blank to keep saved token; master admins enter master token here)</span></label>
+  <input type="password" id="admin_token" autocomplete="off">
+  <p><button class="secondary" id="savetoken">Save admin token</button> <button class="secondary" id="cleartoken">Remove saved token</button> <span id="tokenresult" class="mut"></span></p>
+</details>
+</section>
+
+<section><h2>Create / Revise &amp; Trial Package</h2>
+<p class="mut">Draft and distill your lecture in any AI chat (Gemini, Claude, ChatGPT) using <code>skills/local-prompt-package-builder/SKILL.md</code>, then load the Markdown file below (or click <strong>Revise</strong> on an existing package). Run the 3-case Haiku calibration trial right here, adjust wording if needed, and click <strong>Upload, Record Trial &amp; Open</strong>.</p>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0">
+  <label style="margin:0;min-width:240px">Package name <span class="mut">(letters, numbers, -, _)</span><input type="text" id="new_pkg_name" placeholder="e.g. ponchon-savarit"></label>
+  <label style="margin:0">Load <code>.md</code> / <code>.txt</code> file<input type="file" id="new_pkg_file" accept=".md,.txt,text/plain,text/markdown"></label>
+  <label style="margin:0;min-width:220px">Trial model<input type="text" id="trial_model" value="anthropic/claude-haiku-5.5"></label>
+</div>
+<label>Package Markdown text</label>
+<textarea id="new_pkg_text" rows="10" style="max-width:100%" placeholder="# Prompt package (pkg: my-hw)&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture transcript portions&#10;...&#10;&#10;## Grading basis&#10;..."></textarea>
+<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+  <button id="runTrialBtn">Run 3-Case Haiku Trial</button>
+  <button id="publishPkgBtn" class="secondary" disabled>Upload, Record Trial &amp; Open</button>
+  <input type="text" id="trial_override_reason" placeholder="Override reason (only if Case 1 &lt; 5/5)" style="max-width:300px">
+  <span id="trialSummary" class="mut"></span>
+</p>
+<div id="trialResults"></div>
 </section>
 
 <section><h2>All packages</h2>
-<p class="mut">This page is read-only: it inspects every package version held on the Worker. New packages, calibration trials, and lifecycle changes (opening, closing, retiring) are managed on Muse Wonder.</p>
+<p class="mut">Shows your own packages (or all packages for the master admin). Click <strong>Revise</strong> to load an existing version into the editor above, or <strong>Student link</strong> / <strong>Post to Canvas</strong> for open packages.</p>
 <p><button id="refreshpkgs">Refresh list</button> <span id="pkgcount" class="mut"></span></p>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 10px" id="pkgfilters">
+  <span id="pkgcoursepills" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
+  <select id="pkgstatus" style="width:auto">
+    <option value="open" selected>Open only</option>
+    <option value="all">All statuses</option>
+    <option value="closed">Closed</option>
+    <option value="retired">Retired</option>
+    <option value="draft">Draft</option>
+    <option value="trialled">Trialled</option>
+  </select>
+  <input type="text" id="pkgsearch" placeholder="Search packages…" style="width:200px">
+</div>
 <p class="mut">One row per version. A package version's text never changes: a correction is a new version. Lifecycle: draft → trialled (a trial of 5/5 completeness and 5/5 accuracy, or a lower trial with an override reason recorded) → open (the Worker accepts grading jobs only against open packages) → closed (no new jobs; graded jobs stay retrievable until they expire) → retired (kept, not deleted, for as long as a grade can be appealed). Show gives the full record and text; for an open package, Student link verifies the package on the Worker and copies the link directly to the clipboard.</p>
 <table><thead><tr><th>Package</th><th>Status</th><th>Trial</th><th>Jobs</th><th>Content SHA-256</th><th>Created</th><th>Actions</th></tr></thead><tbody id="pkgs"></tbody></table>
 <div id="pkgdetail"></div>
@@ -105,23 +149,71 @@ function jobsText(j){
   const parts=Object.keys(j).filter(k=>k!=="total").map(k=>j[k]+" "+k);
   return j.total+" total"+(parts.length? " ("+parts.join(", ")+")":"");
 }
+let PKG_COURSE="ALL", EXPANDED_BASES=new Set();
+function pkgCourse(pkg){
+  const m=String(pkg||"").match(/\b([A-Za-z]{2,5})\s*-?\s*(\d{4})\b/i);
+  return m ? (m[1].toUpperCase()+" "+m[2]) : "Other";
+}
+function pkgBase(pkg){
+  return String(pkg||"").replace(/\s+v\d+(\.\d+)*$/i,"").trim();
+}
 function renderPkgs(){
-  $("pkgs").innerHTML=PKGS.map((p,i)=>{
-    const acts=['<button class="secondary" onclick="showPkg('+i+')">Show</button>'];
-    if(p.status==="open"){
-      acts.push('<button class="secondary" onclick="copyStudentLink(this,'+i+')">Student link</button>');
-    }
-    return "<tr><td><strong>"+esc(p.pkg)+"</strong></td><td>"+statusBadge(p.status)+"</td>"+
-      "<td>"+(p.trial? esc(p.trial.completeness)+" / 5 completeness<br>"+esc(p.trial.accuracy)+" / 5 accuracy":"—")+"</td>"+
-      "<td>"+esc(jobsText(p.jobs))+"</td>"+
-      '<td class="hash">'+esc((p.content_sha256||"").slice(0,16))+"…</td>"+
-      "<td>"+esc((p.created_at||"").replace("T"," ").replace(/\..*/,""))+"</td>"+
-      "<td>"+acts.join(" ")+"</td></tr>";
-  }).join("");
-  $("pkgcount").textContent=PKGS.length? PKGS.length+" version(s) on the Worker.":"";
+  const courses=[...new Set(PKGS.map(p=>pkgCourse(p.pkg)))].sort();
+  if(PKG_COURSE!=="ALL" && !courses.includes(PKG_COURSE)) PKG_COURSE="ALL";
+  const pillsEl=$("pkgcoursepills");
+  if(pillsEl){
+    pillsEl.innerHTML=["ALL",...courses].map(c=>{
+      const cls=PKG_COURSE===c?"":"secondary";
+      return '<button type="button" class="'+cls+'" onclick="setPkgCourse(\''+esc(c)+'\')">'+(c==="ALL"?"All courses":esc(c))+'</button>';
+    }).join("");
+  }
+  const st=$("pkgstatus")?$("pkgstatus").value:"open";
+  const q=($("pkgsearch")?$("pkgsearch").value:"").trim().toLowerCase();
+  const filtered=PKGS.map((p,i)=>({p,i})).filter(({p})=>{
+    if(PKG_COURSE!=="ALL" && pkgCourse(p.pkg)!==PKG_COURSE) return false;
+    if(st!=="all" && p.status!==st) return false;
+    if(q && !String(p.pkg||"").toLowerCase().includes(q)) return false;
+    return true;
+  });
+  // Group versions by base homework name; show latest first and collapse older versions
+  const byBase=new Map();
+  filtered.forEach(item=>{
+    const b=pkgBase(item.p.pkg);
+    if(!byBase.has(b)) byBase.set(b,[]);
+    byBase.get(b).push(item);
+  });
+  const rows=[];
+  for(const [base, items] of byBase.entries()){
+    items.sort((a,b)=>String(b.p.created_at||"").localeCompare(String(a.p.created_at||"")));
+    const showAll=EXPANDED_BASES.has(base);
+    const visible=showAll ? items : [items[0]];
+    visible.forEach(({p,i},vi)=>{
+      const acts=['<button class="secondary" onclick="showPkg('+i+')">Show</button>','<button class="secondary" onclick="revisePkg('+i+')">Revise</button>'];
+      if(p.status==="open"){
+        acts.push('<button class="secondary" onclick="copyStudentLink(this,'+i+')">Student link</button>');
+        acts.push('<button class="secondary" onclick="openPostCanvas('+i+')">Post to Canvas</button>');
+      }
+      if(vi===0 && items.length>1){
+        const n=items.length-1;
+        acts.push('<button class="secondary" onclick="togglePkgBase(\''+esc(base)+'\')">'+(showAll?'Hide older':'Show '+n+' older version'+(n===1?'':'s'))+'</button>');
+      }
+      rows.push("<tr><td><strong>"+esc(p.pkg)+"</strong></td><td>"+statusBadge(p.status)+"</td>"+
+        "<td>"+(p.trial? esc(p.trial.completeness)+" / 5 completeness<br>"+esc(p.trial.accuracy)+" / 5 accuracy":"—")+"</td>"+
+        "<td>"+esc(jobsText(p.jobs))+"</td>"+
+        '<td class="hash">'+esc((p.content_sha256||"").slice(0,16))+"…</td>"+
+        "<td>"+esc((p.created_at||"").replace("T"," ").replace(/\..*/,""))+"</td>"+
+        "<td>"+acts.join(" ")+"</td></tr>");
+    });
+  }
+  $("pkgs").innerHTML=rows.join("");
+  $("pkgcount").textContent=PKGS.length? filtered.length+" shown of "+PKGS.length+" version(s) on the Worker.":"";
   $("pkgdetail").innerHTML= PKGS.length? "" :
     '<p class="mut">No packages are listed. If no admin token is saved, save one above; otherwise the Worker holds no packages yet.</p>';
 }
+window.setPkgCourse=c=>{ PKG_COURSE=c; renderPkgs(); };
+window.togglePkgBase=b=>{ if(EXPANDED_BASES.has(b)) EXPANDED_BASES.delete(b); else EXPANDED_BASES.add(b); renderPkgs(); };
+if($("pkgstatus")) $("pkgstatus").onchange=renderPkgs;
+if($("pkgsearch")) $("pkgsearch").oninput=renderPkgs;
 async function loadPkgs(){
   PKGS=await api("/api/hw-packages");
   renderPkgs();
@@ -202,6 +294,147 @@ window.copyLink=async btn=>{
   try{ copied=await writeClipboard(el.value); }catch(_){ copied=false; }
   if(copied && btn) flashCopied(btn, "Copy link");
 };
+let CANVAS_COURSES_CACHE=null;
+function isoToLocalInput(iso){
+  if(!iso) return "";
+  const d=new Date(iso);
+  if(Number.isNaN(d.getTime())) return "";
+  const pad=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
+}
+function localInputToIso(val){
+  if(!val) return null;
+  const d=new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+window.openPostCanvas=async i=>{
+  const p=PKGS[i];
+  const baseAsg=pkgBase(p.pkg);
+  $("pkgdetail").innerHTML="";
+  $("pkgpanel").innerHTML='<div class="panel"><h3>Post to Canvas — '+esc(p.pkg)+'</h3>'+
+    '<p class="mut">Prompt packages stay course-free. Pick a Canvas course to post as a Draft assignment (default) and/or copy the stamped student link anytime, even if Canvas is offline.</p>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:10px 0">'+
+      '<label>Canvas course<br><select id="pcCourse" style="width:100%"><option value="">Loading Canvas courses…</option></select></label>'+
+      '<label>Course label in link (auto or manual fallback)<br><input id="pcCourseLabel" type="text" placeholder="e.g. CHE 3025" style="width:100%"></label>'+
+      '<label>Mode<br><select id="pcMode" style="width:100%"><option value="new">Create new Canvas assignment</option><option value="existing">Update existing assignment</option></select></label>'+
+      '<label id="pcAsgNameWrap">Assignment title<br><input id="pcAsgName" type="text" value="'+esc(baseAsg)+'" style="width:100%"></label>'+
+      '<label id="pcExistingWrap" style="display:none">Existing Canvas assignment<br><select id="pcExisting" style="width:100%"><option value="">Select a course first</option></select></label>'+
+      '<label>Due date &amp; time (local)<br><input id="pcDue" type="datetime-local" style="width:100%"></label>'+
+      '<label>Available until / lock (optional)<br><input id="pcLock" type="datetime-local" style="width:100%"></label>'+
+      '<label>Points possible<br><input id="pcPoints" type="number" step="0.5" min="0" value="10" style="width:100%"></label>'+
+    '</div>'+
+    '<p style="margin:6px 0"><label><input type="checkbox" id="pcPublished"> Publish immediately (unchecked = save as Draft so you can double-check in Canvas first)</label></p>'+
+    '<p style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
+      '<button id="pcPostBtn" onclick="submitPostCanvas('+i+')">Post Draft to Canvas</button> '+
+      '<button class="secondary" onclick="refreshStampedLink('+i+', this)">Generate / Copy student link</button> '+
+      '<button class="secondary" onclick="closePanel()">Close</button>'+
+      '<span id="pcStatus" class="mut"></span>'+
+    '</p>'+
+    '<div style="margin-top:10px;padding-top:10px;border-top:1px solid #e2e8f0">'+
+      '<label><strong>Stamped Student Link (always copyable, even offline)</strong></label>'+
+      '<div style="display:flex;gap:8px;margin-top:4px">'+
+        '<input type="text" id="linktext" readonly placeholder="Click Generate / Copy student link or Post to Canvas" style="flex:1">'+
+        '<button class="secondary" onclick="copyLink(this)">Copy link</button>'+
+      '</div>'+
+    '</div></div>';
+  $("pkgpanel").scrollIntoView({behavior:"smooth",block:"start"});
+  $("pcPublished").onchange=()=>{
+    $("pcPostBtn").textContent=$("pcPublished").checked ? "Post & Publish to Canvas" : "Post Draft to Canvas";
+  };
+  $("pcMode").onchange=async ()=>{
+    const ex=$("pcMode").value==="existing";
+    $("pcAsgNameWrap").style.display=ex ? "none" : "";
+    $("pcExistingWrap").style.display=ex ? "" : "none";
+    if(ex) await loadCourseAssignments();
+  };
+  const syncCourseLabel=()=>{
+    const sel=$("pcCourse");
+    const opt=sel.options[sel.selectedIndex];
+    if(opt && opt.dataset && opt.dataset.label) $("pcCourseLabel").value=opt.dataset.label;
+  };
+  const loadCourseAssignments=async ()=>{
+    const cid=$("pcCourse").value;
+    const exSel=$("pcExisting");
+    if(!cid){ exSel.innerHTML='<option value="">Select a course first</option>'; return; }
+    exSel.innerHTML='<option value="">Loading assignments…</option>';
+    try{
+      const rows=await api("/api/assignments?course_id="+encodeURIComponent(cid));
+      exSel.innerHTML='<option value="">— pick an assignment —</option>'+
+        rows.map(a=>'<option value="'+esc(a.id)+'" data-due="'+esc(a.due_at||"")+'" data-lock="'+esc(a.lock_at||"")+'" data-pts="'+esc(a.points_possible??"")+'">'+esc(a.name)+(a.published?"":" (Draft)")+'</option>').join("");
+      exSel.onchange=()=>{
+        const o=exSel.options[exSel.selectedIndex];
+        if(!o || !o.value) return;
+        if(o.dataset.due) $("pcDue").value=isoToLocalInput(o.dataset.due);
+        if(o.dataset.lock) $("pcLock").value=isoToLocalInput(o.dataset.lock);
+        if(o.dataset.pts!=="") $("pcPoints").value=o.dataset.pts;
+      };
+    }catch(_){
+      exSel.innerHTML='<option value="">Canvas unavailable</option>';
+    }
+  };
+  $("pcCourse").onchange=()=>{ syncCourseLabel(); if($("pcMode").value==="existing") loadCourseAssignments(); };
+  try{
+    if(!CANVAS_COURSES_CACHE) CANVAS_COURSES_CACHE=await api("/api/courses");
+    const list=(CANVAS_COURSES_CACHE||[]).filter(c=>c.auto || c.checked || c.sandbox);
+    const courses=list.length ? list : (CANVAS_COURSES_CACHE||[]);
+    $("pcCourse").innerHTML='<option value="">— select Canvas course —</option>'+
+      courses.map(c=>{
+        const lbl=c.course_code || c.name || "";
+        return '<option value="'+esc(c.id)+'" data-label="'+esc(lbl)+'">'+esc(c.name)+(c.sandbox?" [Sandbox]":"")+'</option>';
+      }).join("");
+  }catch(_){
+    $("pcCourse").innerHTML='<option value="">Canvas unreachable — use manual label below</option>';
+  }
+  await refreshStampedLink(i, null, true);
+};
+window.refreshStampedLink=async (i, btn, silent)=>{
+  const p=PKGS[i];
+  const course=$("pcCourseLabel") ? $("pcCourseLabel").value.trim() : "";
+  const asg=($("pcMode") && $("pcMode").value==="existing" && $("pcExisting") && $("pcExisting").selectedIndex>0)
+    ? $("pcExisting").options[$("pcExisting").selectedIndex].text.replace(/\s*\(Draft\)$/,"")
+    : ($("pcAsgName") ? $("pcAsgName").value.trim() : "");
+  try{
+    const r=await api("/api/hw-packages/link",{pkg:p.pkg, course:course||null, asg:asg||null});
+    if($("linktext")) $("linktext").value=r.link;
+    if(!silent && btn){
+      try{ if(await writeClipboard(r.link)) flashCopied(btn, "Generate / Copy student link"); }catch(_){}
+    }
+  }catch(e){
+    if(!silent && $("pcStatus")) $("pcStatus").textContent="Link error: "+(e&&e.message||e);
+  }
+};
+window.submitPostCanvas=async i=>{
+  const p=PKGS[i];
+  const cid=$("pcCourse").value;
+  if(!cid){ $("pcStatus").textContent="Pick a Canvas course first (or use Generate / Copy student link offline)."; return; }
+  const mode=$("pcMode").value;
+  const exId=mode==="existing" ? $("pcExisting").value : "";
+  if(mode==="existing" && !exId){ $("pcStatus").textContent="Pick an existing Canvas assignment to update."; return; }
+  const btn=$("pcPostBtn");
+  const orig=btn.textContent;
+  btn.disabled=true; btn.textContent="Posting…";
+  $("pcStatus").textContent="";
+  try{
+    const r=await api("/api/hw-packages/post-canvas",{
+      pkg: p.pkg,
+      course_id: Number(cid),
+      course_label: $("pcCourseLabel").value.trim() || null,
+      assignment_id: exId ? Number(exId) : null,
+      assignment_name: mode==="new" ? $("pcAsgName").value.trim() : null,
+      due_at: localInputToIso($("pcDue").value),
+      lock_at: localInputToIso($("pcLock").value),
+      points_possible: $("pcPoints").value !== "" ? Number($("pcPoints").value) : null,
+      published: !!$("pcPublished").checked,
+    });
+    if($("linktext")) $("linktext").value=r.link;
+    const stateTxt=r.published ? "Published" : "Saved as Draft";
+    $("pcStatus").innerHTML='<strong>'+stateTxt+' ✓</strong>'+(r.html_url ? ' — <a href="'+esc(r.html_url)+'" target="_blank" rel="noopener">Open in Canvas</a>' : "");
+  }catch(e){
+    $("pcStatus").textContent="Canvas post failed: "+(e&&e.message||e);
+  }finally{
+    btn.disabled=false; btn.textContent=orig;
+  }
+};
 window.closePanel=()=>{ $("pkgpanel").innerHTML=""; };
 $("refreshpkgs").onclick=()=>{ loadPkgs().catch(()=>{}); };
 $("savetoken").onclick=async ()=>{
@@ -215,20 +448,118 @@ $("savetoken").onclick=async ()=>{
 };
 $("cleartoken").onclick=async ()=>{
   if(!confirm("Remove the saved grading admin token from this computer? Package management will stop until a token is saved again.")) return;
-  await api("/api/hw-packages/token",{clear:true});
-  $("admintokenstate").textContent="— no token saved yet";
+  const st=await api("/api/hw-packages/token",{clear:true});
+  updateAuthUI(st);
   $("tokenresult").textContent="Removed.";
   PKGS=[]; renderPkgs();
+};
+
+let LAST_TRIAL=null;
+function updateAuthUI(st){
+  if(!st) return;
+  STATUS=st;
+  $("workeraddr").textContent=st.worker_base_url||"";
+  $("admintokenstate").textContent=st.admin_token_set?"Admin token: saved":"Admin token: not set";
+  $("orkeystate").textContent=st.openrouter_key_set?"OpenRouter key: saved":"OpenRouter key: not set";
+  $("teacheridstate").textContent=st.teacher_id?("Account: "+st.teacher_id):"Account: master / unset";
+  if(st.admin_token_set && $("activateBox")) $("activateBox").open=false;
+}
+$("activateBtn").onclick=async ()=>{
+  const invite=$("reg_invite").value.trim(), key=$("reg_orkey").value.trim(), label=$("reg_label").value.trim();
+  if(!invite || !key){ $("activateresult").textContent="Enter both the Invite Code and your OpenRouter API key."; return; }
+  $("activateBtn").disabled=true; $("activateresult").textContent="Activating…";
+  try{
+    const st=await api("/api/hw-packages/register-teacher",{invite_code:invite,openrouter_api_key:key,label});
+    $("reg_invite").value=""; $("reg_orkey").value="";
+    updateAuthUI(st);
+    $("activateresult").textContent="Activated! Personal token saved locally.";
+    await loadPkgs().catch(()=>{});
+  }catch(e){ $("activateresult").textContent="Error: "+(e.message||e); }
+  finally{ $("activateBtn").disabled=false; }
+};
+$("saveorkey").onclick=async ()=>{
+  const key=$("or_key_update").value.trim();
+  if(!key){ $("orkeyresult").textContent="Enter your OpenRouter API key first."; return; }
+  const st=await api("/api/hw-packages/openrouter-key",{openrouter_api_key:key});
+  $("or_key_update").value=""; updateAuthUI(st); $("orkeyresult").textContent="Saved.";
+};
+$("clearorkey").onclick=async ()=>{
+  const st=await api("/api/hw-packages/openrouter-key",{clear:true});
+  updateAuthUI(st); $("orkeyresult").textContent="Removed.";
+};
+$("new_pkg_file").onchange=async e=>{
+  const f=e.target.files && e.target.files[0]; if(!f) return;
+  $("new_pkg_text").value=await f.text();
+  if(!$("new_pkg_name").value.trim()){
+    $("new_pkg_name").value=f.name.replace(/\.(md|txt)$/i,"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"");
+  }
+  LAST_TRIAL=null; $("publishPkgBtn").disabled=true; $("trialSummary").textContent="File loaded — run the 3-case trial.";
+};
+window.revisePkg=async i=>{
+  const p=PKGS[i];
+  const rec=await api("/api/hw-packages/show?pkg="+encodeURIComponent(p.pkg));
+  $("new_pkg_name").value=pkgBase(rec.pkg).replace(/[^A-Za-z0-9_-]+/g,"-");
+  $("new_pkg_text").value=rec.text||"";
+  LAST_TRIAL=null; $("publishPkgBtn").disabled=true;
+  $("trialSummary").textContent="Loaded "+rec.pkg+" — edit and run trial.";
+  $("new_pkg_text").scrollIntoView({behavior:"smooth",block:"center"});
+};
+$("runTrialBtn").onclick=async ()=>{
+  const text=$("new_pkg_text").value.trim();
+  if(!text){ $("trialSummary").textContent="Paste or load a Markdown package first."; return; }
+  $("runTrialBtn").disabled=true; $("publishPkgBtn").disabled=true;
+  $("trialSummary").textContent="Running 3-case trial via OpenRouter… (~15-30s)";
+  $("trialResults").innerHTML="";
+  try{
+    const r=await api("/api/hw-packages/trial-run",{text,model:$("trial_model").value.trim()||undefined});
+    LAST_TRIAL=r;
+    const c1=(r.cases||[])[0]||{completeness:0,accuracy:0};
+    $("trialSummary").innerHTML=(r.all_pass?'<span class="badge ok">ALL 3 PASSED</span>':'<span class="badge warn">REVIEW NEEDED</span>')+
+      ' · Model: '+esc(r.model)+' · Cost: $'+Number(r.total_cost_usd||0).toFixed(5);
+    $("publishPkgBtn").disabled=false;
+    $("trialResults").innerHTML=(r.cases||[]).map(c=>
+      '<div class="panel"><strong>'+esc(c.case)+'</strong> '+
+      '<span class="badge '+(c.pass?"ok":"bad")+'">'+(c.pass?"PASS":"CHECK")+'</span> '+
+      '· Completeness '+esc(c.completeness)+'/5 · Accuracy '+esc(c.accuracy)+'/5 '+
+      '· Points: '+esc(c.points)+(c.has_probe?' · Socratic probe ✓':'')+
+      '<pre class="pkgtext" style="max-height:220px;margin-top:6px">'+esc(c.critique||"")+'</pre></div>'
+    ).join("");
+    if(c1.completeness<5 || c1.accuracy<5){
+      $("trial_override_reason").placeholder="REQUIRED: override reason for Case 1 < 5/5";
+    }
+  }catch(e){
+    LAST_TRIAL=null; $("trialSummary").textContent="Trial failed: "+(e.message||e);
+  }finally{ $("runTrialBtn").disabled=false; }
+};
+$("publishPkgBtn").onclick=async ()=>{
+  const name=$("new_pkg_name").value.trim(), text=$("new_pkg_text").value.trim();
+  if(!name || !text){ $("trialSummary").textContent="Package name and text are required."; return; }
+  const c1=(LAST_TRIAL && LAST_TRIAL.cases && LAST_TRIAL.cases[0]) || {completeness:5,accuracy:5};
+  $("publishPkgBtn").disabled=true; $("trialSummary").textContent="Uploading, recording trial, and opening…";
+  try{
+    const meta=await api("/api/hw-packages/publish",{
+      pkg_name:name, text,
+      trial_completeness:c1.completeness,
+      trial_accuracy:c1.accuracy,
+      override_reason:$("trial_override_reason").value.trim()||null,
+      open_now:true
+    });
+    $("trialSummary").innerHTML='<span class="badge ok">OPENED '+esc(meta.pkg)+'</span> — ready for Student link / Post to Canvas below.';
+    await loadPkgs();
+  }catch(e){
+    $("trialSummary").textContent="Publish failed: "+(e.message||e);
+    $("publishPkgBtn").disabled=false;
+  }
 };
 
 async function init(){
   try{
     STATUS=await api("/api/status");
-    $("workeraddr").textContent=STATUS.worker_base_url;
-    $("admintokenstate").textContent=STATUS.admin_token_set?"— a token is saved":"— no token saved yet";
+    updateAuthUI(STATUS);
     if(STATUS.admin_token_set) await loadPkgs();
-    else $("pkgdetail").innerHTML='<p class="mut">Save the grading admin token above and the packages on the Worker are listed here.</p>';
+    else $("pkgdetail").innerHTML='<p class="mut">Activate your account above (or save an admin token) to list your packages.</p>';
   }catch(e){ /* the error line above carries it */ }
 }
 init();
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).catch(()=>{});}hb();setInterval(hb,3000);})();
 </script></body></html>

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS packages (
   trial_json TEXT,
   override_reason TEXT,
   created_at TEXT,
+  owner_id TEXT,
   PRIMARY KEY (pkg, version)
 );
 
@@ -182,4 +183,17 @@ CREATE TABLE IF NOT EXISTS grading_telemetry (
   status TEXT,
   error_code TEXT,
   created_at TEXT
+);
+
+-- Multi-professor accounts (2.18.0, additive).
+-- One row per activated colleague. Personal admin tokens are stored
+-- only as SHA-256 hashes; OpenRouter keys are stored AES-GCM encrypted
+-- with the Worker-only KEY_ENCRYPTION_SECRET and never returned by any API.
+CREATE TABLE IF NOT EXISTS teachers (
+  teacher_id TEXT PRIMARY KEY,
+  label TEXT,
+  token_sha256 TEXT UNIQUE NOT NULL,
+  openrouter_key_enc TEXT,
+  created_at TEXT,
+  updated_at TEXT
 );

@@ -118,3 +118,19 @@ Because the system rules and frozen `<prompt_package>` are identical across all 
 3. **Retention policy:** use `provider: { data_collection: "deny" }` alone (default, widest endpoint pool and best caching) or also enable `zdr: true` (routes only to Bedrock/Vertex/Azure ZDR endpoints).
 4. **Distillation model & workflow:** confirm which model runs the 1-time lecture pre-distillation pass (e.g., Frontier once per HW at ~\$0.05) and whether it runs in `audit-app` wizard UI or CLI skill first.
 5. **Phase 2 cleanup timing:** whether to remove Muse polling / PoW / legacy shims right after staging verification or after 1 week of live Spring 2027 grading.
+
+---
+
+## 7. Multi-Professor 1-Click Activation & `audit-app` Workflow (`2.18.0`, 2026-12-19)
+
+- **Shared Cloudflare Worker (`hw-grading`)**: one `$5/mo` Workers Paid plan serves the whole department, with one shared `SIGNING_SECRET` (never leaves Cloudflare; `audit-app` verifies receipts via `POST /verify-grade`).
+- **Two Worker-only secrets for multi-professor onboarding:**
+  - `TEACHER_INVITE_CODE`: short department invite code emailed to colleagues. Rotate anytime without breaking already-activated teachers:
+    ```powershell
+    npx wrangler secret put TEACHER_INVITE_CODE --config worker/wrangler.toml
+    ```
+  - `KEY_ENCRYPTION_SECRET`: 32-byte random secret used for AES-GCM encryption of per-professor OpenRouter keys stored in D1 `teachers.openrouter_key_enc`.
+- **1-Click Colleague Activation (`POST /teachers/register`):** in Teacher Audit `/packages`, a professor pastes the **Department Invite Code** + their own capped **OpenRouter API key** → clicks **Activate My Account**. The Worker mints a unique personal `ADMIN_TOKEN` (stored only as SHA-256 hash in `teachers.token_sha256`), encrypts their OpenRouter key with AES-GCM, and `audit-app` saves the personal token locally.
+- **Full Isolation & Per-Professor Billing:** each professor's personal token sees/manages only their own packages (`owner_id`), and `gradeJobViaOpenRouter` decrypts the package owner's OpenRouter key in memory (`anthropic/claude-haiku-5.5` default, `~$4.50/semester` on distilled packages; falls back to Worker `OPENROUTER_API_KEY` for master/legacy packages).
+- **Authoring Loop:** draft and distill the lecture in any AI chat using [skills/local-prompt-package-builder/SKILL.md](file:///c:/Users/carlo/Documents/best-take/skills/local-prompt-package-builder/SKILL.md) → drop the `.md` into Teacher Audit `/packages` → click **Run 3-Case Haiku Trial** → **Upload, Record Trial & Open** → **Post to Canvas**. (Zero Muse, zero terminal, zero Cloudflare setup for colleagues.)
+- **Rollout Status (2026-12-19):** `hw-grading` production is live on **`2.17.0`** (`GRADER_MODE=openrouter`, `anthropic/claude-haiku-5.5` primary, `max_tokens: 24000`). **`2.18.0`** (multi-professor `teachers` table + `owner_id` + AES-GCM key encryption) is verified live on **`hw-grading-staging`** and ready to promote once you set production `KEY_ENCRYPTION_SECRET` and `TEACHER_INVITE_CODE` and run `worker/migrate_2180.sql`.
