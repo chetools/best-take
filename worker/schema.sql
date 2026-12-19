@@ -162,3 +162,24 @@ CREATE INDEX IF NOT EXISTS jobs_status_graded_at
   ON jobs (status, graded_at);
 CREATE INDEX IF NOT EXISTS jobs_expires_at
   ON jobs (expires_at);
+
+-- Housekeeping pruning indexes (2.14.2, audit M2).
+CREATE INDEX IF NOT EXISTS spent_tokens_created_at
+  ON spent_tokens (created_at);
+CREATE INDEX IF NOT EXISTS job_creation_counts_day
+  ON job_creation_counts (day);
+
+-- OpenRouter grading telemetry (2.17.0, additive — untouched in muse mode).
+CREATE TABLE IF NOT EXISTS grading_telemetry (
+  job_id TEXT PRIMARY KEY,
+  pkg TEXT,
+  model TEXT,
+  prompt_tokens INTEGER,
+  completion_tokens INTEGER,
+  cached_tokens INTEGER,
+  cost REAL,
+  latency_ms INTEGER,
+  status TEXT,
+  error_code TEXT,
+  created_at TEXT
+);

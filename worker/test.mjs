@@ -17,7 +17,7 @@ import worker from "./worker.js";
 // fingerprint + transcript hash + run identifier), the spent_tokens
 // primary key and the job_creation_counts primary key.
 function createDb() {
-  const tables = { packages: [], jobs: [], db_meta: [], spent_tokens: [], job_creation_counts: [] };
+  const tables = { packages: [], jobs: [], db_meta: [], spent_tokens: [], job_creation_counts: [], grading_telemetry: [] };
 
   function resolveToken(tok, args, ptr) {
     tok = tok.trim();
@@ -36,6 +36,11 @@ function createDb() {
       if (m) return row[m[1]] !== null && row[m[1]] !== undefined;
       m = /^(\w+)\s+IS\s+NULL$/i.exec(c);
       if (m) return row[m[1]] === null || row[m[1]] === undefined;
+      m = /^(\w+)\s+IN\s+\(([^)]+)\)$/i.exec(c);
+      if (m && !/SELECT/i.test(m[2])) {
+        const vals = m[2].split(",").map((v) => resolveToken(v, args, ptr));
+        return vals.includes(row[m[1]]);
+      }
       m = /^(\w+)\s+IN\s+\(SELECT\s+(\w+)\s+FROM\s+(\w+)\s+WHERE\s+(\w+)\s*=\s*\?\)$/i.exec(c);
       if (m) {
         const val = args[ptr.i++];
@@ -61,6 +66,28 @@ function createDb() {
   }
 
   function execSelect(sql, args) {
+    const gm = /^SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?\s+GROUP\s+BY\s+(.+?)(?:\s+ORDER\s+BY\s+(.+))?$/is.exec(sql.trim());
+    if (gm) {
+      const [, list, table, where, groupBy] = gm;
+      const gCols = groupBy.split(",").map((s) => s.trim());
+      const rows = tables[table].filter((r) => evalConds(r, where, args, { i: 0 }));
+      const groups = new Map();
+      for (const r of rows) {
+        const k = gCols.map((c) => String(r[c] ?? "")).join("\0");
+        if (!groups.has(k)) groups.set(k, { base: r, count: 0 });
+        groups.get(k).count++;
+      }
+      const cols = list.split(",").map((s) => s.trim());
+      return [...groups.values()].map(({ base, count }) => {
+        const o = {};
+        for (const c of cols) {
+          const cm = /^COUNT\(\*\)\s+AS\s+(\w+)$/i.exec(c);
+          if (cm) o[cm[1]] = count;
+          else o[c] = base[c];
+        }
+        return o;
+      });
+    }
     const m = /^SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?(?:\s+ORDER\s+BY\s+(.+))?$/is.exec(sql.trim());
     if (!m) throw new Error("unsupported SELECT: " + sql);
     const [, list, table, where, order] = m;
@@ -111,14 +138,19 @@ function createDb() {
       if (row.n < ceiling) { row.n += 1; return 1; }
       return 0;
     }
-    let m = /^INSERT\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)$/is.exec(sql);
+    let m = /^INSERT(?:\s+OR\s+(REPLACE))?\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)$/is.exec(sql);
     if (m) {
-      const [, table, colStr, valStr] = m;
+      const [, orMode, table, colStr, valStr] = m;
       const cols = colStr.split(",").map((s) => s.trim());
       const toks = valStr.split(",").map((s) => s.trim());
       const ptr = { i: 0 };
       const row = {};
       cols.forEach((c, i) => { row[c] = resolveToken(toks[i], args, ptr); });
+      if (orMode && orMode.toUpperCase() === "REPLACE" && table === "grading_telemetry") {
+        tables.grading_telemetry = tables.grading_telemetry.filter((r) => r.job_id !== row.job_id);
+        tables.grading_telemetry.push(row);
+        return 1;
+      }
       if (table === "jobs") {
         if (tables.jobs.some((r) => r.job_id === row.job_id)) {
           throw new Error("UNIQUE constraint failed: jobs.job_id");

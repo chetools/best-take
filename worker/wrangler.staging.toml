@@ -1,0 +1,18 @@
+name = "hw-grading-staging"
+main = "worker.js"
+compatibility_date = "2026-11-09"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hw-grading-staging"
+database_id = "382a5a30-60f6-48db-b646-75c7d1faf9ee"
+
+[vars]
+GRADER_MODE = "openrouter"
+OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
+OPENROUTER_FALLBACK_MODELS = "anthropic/claude-sonnet-5.5,deepseek/deepseek-v4.1-flash"
+OPENROUTER_PROVIDER_ORDER = "Anthropic"
+
+[triggers]
+crons = ["0 * * * *"]
