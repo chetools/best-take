@@ -251,6 +251,23 @@ export function entryPollable(entry, workerBase) {
   }
 }
 
+// Terminal job states that will not change on their own during a
+// 5-second background refresh tick: once a job is graded ('ready' with
+// its bundle cached in memory), 'failed', or 'foreign', the periodic
+// timer does not need to re-fetch it every 5 seconds. Initial page load
+// and explicit user actions still perform a full fetch so expired rows
+// clear and bundles hydrate across reloads.
+export function isTerminalJobStatus(status) {
+  return status === 'ready' || status === 'failed' || status === 'foreign';
+}
+
+export function entryNeedsTimerPoll(entry, workerBase, state, hasReadyBundle) {
+  if (!entryPollable(entry, workerBase)) return false;
+  if (!state || !state.status) return true;
+  if (state.status === 'ready') return !hasReadyBundle;
+  return !isTerminalJobStatus(state.status);
+}
+
 export function loadJobEntries(storage) {
   const store = storage || defaultStorage();
   if (!store) return [];

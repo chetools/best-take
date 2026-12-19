@@ -59,7 +59,7 @@ import { fromCachedChunk } from './cachekey.js';
 import {
   parseYouTubeVideoId, canonicalWatchUrl,
   bundleChromaprintSha, verifyFingerprintContents,
-  validateJobPayload, buildJobPayload, generateRetrievalToken, loadJobEntries, addJobEntry, entryPollable, entryForSentSketch,
+  validateJobPayload, buildJobPayload, generateRetrievalToken, loadJobEntries, addJobEntry, entryPollable, entryNeedsTimerPoll, entryForSentSketch,
   removeJobEntry, saveJobEntries,
   collapseSameJobEntries,
   requestYouTubeCheck, submitJob, fetchJobStatus, fetchWorkerInfo, fetchHomework,
@@ -2157,16 +2157,36 @@ function renderJobRow(tbody, entry, statusInfo, unreachable) {
 // click-triggered render (ZIP verification, send, remove) is still
 // running, and two renders never interleave their DOM writes.
 let renderJobsPromise = null;
-function renderJobs() {
-  if (renderJobsPromise) return renderJobsPromise;
+let renderJobsInFlightTimerOnly = false;
+let renderJobsFollowUpFull = null;
+function renderJobs(opts = {}) {
+  const timerOnly = Boolean(opts && opts.timerOnly);
+  if (renderJobsPromise) {
+    if (!timerOnly && renderJobsInFlightTimerOnly) {
+      if (!renderJobsFollowUpFull) {
+        renderJobsFollowUpFull = renderJobsPromise
+          .catch(() => {})
+          .then(() => {
+            renderJobsFollowUpFull = null;
+            return renderJobs({ timerOnly: false });
+          });
+      }
+      return renderJobsFollowUpFull;
+    }
+    return renderJobsPromise;
+  }
+  renderJobsInFlightTimerOnly = timerOnly;
   renderJobsPromise = (async () => {
-    try { await renderJobsOnce(); }
-    finally { renderJobsPromise = null; }
+    try { await renderJobsOnce({ timerOnly }); }
+    finally {
+      renderJobsPromise = null;
+      renderJobsInFlightTimerOnly = false;
+    }
   })();
   return renderJobsPromise;
 }
 
-async function renderJobsOnce() {
+async function renderJobsOnce({ timerOnly = false } = {}) {
   const box = $('jobsBox');
   // The stored expires_at is a cache, not the authority: an entry
   // written before 2.4.1 carries creation + 48 h, while the Worker
@@ -2196,6 +2216,12 @@ async function renderJobsOnce() {
     // after three rounds its row claimed the service could not
     // be reached and was being retried, neither of which is true.
     if (!entryPollable(entry, cfg.worker)) return { foreign: true };
+    if (timerOnly) {
+      const key = jobKey(entry.pkg, entry.retrieval_code);
+      if (!entryNeedsTimerPoll(entry, cfg.worker, jobStates.get(key), readyBundles.has(key))) {
+        return { cached: true };
+      }
+    }
     try {
       return await fetchJobStatus(cfg.worker, {
         pkg: entry.pkg, retrieval_code: entry.retrieval_code,
@@ -2213,6 +2239,11 @@ async function renderJobsOnce() {
       // so (renderJobRow, status 'foreign').
       statusFailures.delete(key);
       jobStates.set(key, { status: 'foreign' });
+      const bundle = readyBundles.get(key);
+      live.push({ entry, jobId: entry.job_id || (bundle && bundle.job_id) || null });
+      return;
+    }
+    if (res && res.cached) {
       const bundle = readyBundles.get(key);
       live.push({ entry, jobId: entry.job_id || (bundle && bundle.job_id) || null });
       return;
@@ -2412,7 +2443,14 @@ let zipBusy = false;
 async function refreshJobs() {
   if (document.hidden) return;
   if (zipBusy) return;
-  try { await renderJobs(); } catch { /* the next tick retries */ }
+  const entries = loadJobEntries();
+  if (!entries.length) return;
+  const anyPending = entries.some((entry) => {
+    const key = jobKey(entry.pkg, entry.retrieval_code);
+    return entryNeedsTimerPoll(entry, cfg.worker, jobStates.get(key), readyBundles.has(key));
+  });
+  if (!anyPending) return;
+  try { await renderJobs({ timerOnly: true }); } catch { /* the next tick retries */ }
 }
 if (capsOk) setInterval(refreshJobs, 5000);
 

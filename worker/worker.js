@@ -792,6 +792,53 @@ async function jobByRetrievalCurrent(env, body) {
   return { binding: cur.binding, db: cur.db, row };
 }
 
+// Single-row status lookup for /jobs/status: avoids running the 5-UPDATE
+// table-wide sweep() on every student status poll. If this specific row
+// has passed its governing expiry or claim lease, only this row is
+// updated in place; live rows perform zero UPDATE statements.
+async function jobByRetrievalStatus(env, body) {
+  const cur = await currentDb(env);
+  if (!cur) return { error: json({ error: "database not configured" }, 500) };
+  const row = await jobByRetrieval(cur.db, body);
+  if (isErrorResponse(row)) return { error: row };
+  const nowMs = Date.now();
+  if (row.status !== "expired") {
+    const expMs = Date.parse(effectiveExpiresAt(row));
+    if (!Number.isNaN(expMs) && expMs <= nowMs) {
+      await cur.db.prepare(
+        "UPDATE jobs SET status = ?, transcript = NULL, critique = NULL, " +
+          "result_json = NULL, push_json = NULL, chromaprint = NULL, " +
+          "receipt = NULL, completeness = NULL, accuracy = NULL, " +
+          "youtube_video_sha256 = NULL " +
+          "WHERE job_id = ? AND status <> ?",
+      )
+        .bind("expired", row.job_id, "expired")
+        .run();
+      row.status = "expired";
+      row.transcript = null;
+      row.critique = null;
+      row.result_json = null;
+      row.push_json = null;
+      row.chromaprint = null;
+      row.receipt = null;
+      row.completeness = null;
+      row.accuracy = null;
+      row.youtube_video_sha256 = null;
+    } else if (row.status === "claimed" && row.claim_expires) {
+      // Read-only effective status for expired claim lease (zero UPDATEs
+      // on live /jobs/status polls; actual lease release stays in
+      // /grading/claim, /jobs, and hourly scheduled() cron).
+      const claimExpMs = Date.parse(row.claim_expires);
+      if (!Number.isNaN(claimExpMs) && claimExpMs <= nowMs) {
+        row.status = "queued";
+        row.claimed_at = null;
+        row.claim_expires = null;
+      }
+    }
+  }
+  return { binding: cur.binding, db: cur.db, row };
+}
+
 
 // Job lifecycle maintenance, run at the start of job-related calls:
 // jobs past their expiry lose their transcript and result and
@@ -2434,8 +2481,9 @@ async function handleJobStatus(request, env) {
   const badDb = requireDb(env);
   if (badDb) return badDb;
   const body = await readJson(request);
-  // Current semester database only (2.8.0).
-  const found = await jobByRetrievalCurrent(env, body);
+  // Current semester database only (2.8.0); single-row expiry/lease
+  // check avoids running table-wide sweep() on every status poll.
+  const found = await jobByRetrievalStatus(env, body);
   if (found.error) return found.error;
   const db = found.db;
   const row = found.row;

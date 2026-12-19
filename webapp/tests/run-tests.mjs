@@ -53,7 +53,7 @@ import {
   submitJob, fetchJobStatus, finalizeJob, fetchHomework,
   bundleChromaprintSha, verifyFingerprintContents,
   collapseSameJobEntries, entryForSentSketch,
-  generateRetrievalToken, RECOVERY_TOKEN_LENGTH, entryPollable,
+  generateRetrievalToken, RECOVERY_TOKEN_LENGTH, entryPollable, isTerminalJobStatus, entryNeedsTimerPoll,
 } from '../js/jobs.js';
 import { encodeRawFingerprint, decodeRawFingerprint } from '../js/fingerprint.js';
 import {
@@ -3506,6 +3506,31 @@ await test('corrections (2.9.7): the document pass leaves an unresolvable slash 
   // settled.
   const plain = [{ start: 0, raw: 'a', corrected: 'Nothing uncertain here.' }];
   assert.equal(resolveDocumentChunks(plain), plain);
+});
+
+await test('polling (timer skip): terminal jobs skip periodic polls while queued/new/unhydrated jobs continue polling', () => {
+  const worker = 'https://hw-grading.carloscomail.workers.dev';
+  const entry = { pkg: 'hw1 v1', retrieval_code: 'abc12345', worker };
+  const foreignEntry = { pkg: 'hw1 v1', retrieval_code: 'abc12345', worker: 'https://other.workers.dev' };
+
+  assert.equal(isTerminalJobStatus('ready'), true);
+  assert.equal(isTerminalJobStatus('failed'), true);
+  assert.equal(isTerminalJobStatus('foreign'), true);
+  assert.equal(isTerminalJobStatus('queued'), false);
+  assert.equal(isTerminalJobStatus('claimed'), false);
+
+  // Ready with cached bundle -> skip timer poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'ready' }, true), false);
+  // Ready without cached bundle (e.g. unhydrated) -> still poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'ready' }, false), true);
+  // Failed -> skip timer poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'failed' }, false), false);
+  // Queued, claimed, or unknown (new submission / prior network error) -> poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'queued' }, false), true);
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'claimed' }, false), true);
+  assert.equal(entryNeedsTimerPoll(entry, worker, undefined, false), true);
+  // Foreign worker entry -> never poll
+  assert.equal(entryNeedsTimerPoll(foreignEntry, worker, undefined, false), false);
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + skipped + ' skipped');

@@ -623,6 +623,93 @@ try {
     assert.equal(listAAfter.data.length, 1);
   });
 
+  await check("status poll executes 0 UPDATEs for live jobs and 1 single-row UPDATE on expiry", async () => {
+    const db = createDb();
+    seedOpenPkg(db);
+    const env = makeEnv(db);
+    const origPrepare = db.prepare.bind(db);
+    let updateCalls = 0;
+    db.prepare = (sql) => {
+      if (/^\s*UPDATE\b/i.test(sql)) updateCalls++;
+      return origPrepare(sql);
+    };
+    const pkg = { pkg: "meb-hw1 v1", content_sha256: PKG_HASH };
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({
+        model: "anthropic/claude-haiku-5.5",
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              completeness: 5,
+              accuracy: 5,
+              points: [],
+              not_penalised: [],
+              how_i_read_it: [],
+              injection_flags: [],
+            }),
+          },
+        }],
+        usage: { prompt_tokens: 900, completion_tokens: 40, cost: 0.0001 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+    const tr = "Steady state mass balance across the separator with known feed flow rate.";
+    const created = await req(env, "POST", "/jobs", {
+      pkg: pkg.pkg,
+      pkg_content_sha256: pkg.content_sha256,
+      transcript: tr,
+      transcript_sha256: sha256(tr),
+      audio_sha256: "f".repeat(64),
+      retrieval_code: "STATZERO1234",
+      run_id: "run-stat0",
+      versions: { webapp: "1", model: "parakeet", glossary: "v1" },
+    });
+    assert.equal(created.status, 200);
+    await Promise.all(created.pending);
+
+    // Live ready status poll: must execute 0 UPDATE statements
+    updateCalls = 0;
+    const liveRes = await req(env, "POST", "/jobs/status", {
+      pkg: pkg.pkg,
+      retrieval_code: "STATZERO1234",
+    });
+    assert.equal(liveRes.status, 200);
+    assert.equal(liveRes.data.status, "ready");
+    assert.equal(updateCalls, 0);
+
+    // Claimed job with expired non-millisecond ISO lease: must execute 0 UPDATEs and report queued
+    const row = db._tables.jobs.find((j) => j.job_id === created.data.job_id);
+    const savedStatus = row.status;
+    row.status = "claimed";
+    row.claimed_at = new Date(Date.now() - 20 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    row.claim_expires = new Date(Date.now() - 5 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    updateCalls = 0;
+    const leaseRes = await req(env, "POST", "/jobs/status", {
+      pkg: pkg.pkg,
+      retrieval_code: "STATZERO1234",
+    });
+    assert.equal(leaseRes.status, 200);
+    assert.equal(leaseRes.data.status, "queued");
+    assert.equal(updateCalls, 0);
+    row.status = savedStatus;
+    row.claimed_at = null;
+    row.claim_expires = null;
+
+    // Expired job: must purge only that single row (1 UPDATE) and report expired
+    row.graded_at = new Date(Date.now() - 181 * 24 * 3600 * 1000).toISOString();
+    updateCalls = 0;
+    const expRes = await req(env, "POST", "/jobs/status", {
+      pkg: pkg.pkg,
+      retrieval_code: "STATZERO1234",
+    });
+    assert.equal(expRes.status, 200);
+    assert.equal(expRes.data.status, "expired");
+    assert.equal(updateCalls, 1);
+    assert.equal(row.status, "expired");
+    assert.equal(row.transcript, null);
+    assert.equal(row.result_json, null);
+  });
+
   console.log(`\nALL ${passed} OPENROUTER TESTS PASSED`);
 } finally {
   globalThis.fetch = realFetch;
