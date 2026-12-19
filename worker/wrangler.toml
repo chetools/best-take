@@ -3,21 +3,24 @@ main = "worker.js"
 compatibility_date = "2026-11-09"
 workers_dev = true
 
-# D1 database holding prompt packages and grading jobs.
-# Create it (Cloudflare dashboard > Storage & Databases > D1, or
-# `wrangler d1 create hw-grading`), replace the placeholder
-# database_id below with the real one, and apply schema.sql.
 [[d1_databases]]
 binding = "DB"
 database_name = "hw-grading"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "773c143e-f287-438b-a2b8-1c64a4c32f8f"
 
-# Secrets are set in the Cloudflare dashboard (Settings > Variables
-# and Secrets) or with `wrangler secret put`. They are NEVER values
-# in this file. Required secrets:
-#   SIGNING_SECRET   - long random string (32+ chars); HMAC key for
-#                      grade receipts and YouTube check tokens.
-#   ADMIN_TOKEN      - long random string; teacher package admin.
-#   GRADING_TOKEN    - long random string; the grading poll/claim API.
-#                      for Web Push (RFC 8292). Generate a key pair
-#                      once and keep the private key only here.
+[[d1_databases]]
+binding = "DB_2027SP"
+database_name = "hw-grading-2027sp"
+database_id = "102e36a6-ac43-4220-9137-310949f085a6"
+
+[vars]
+GRADER_MODE = "openrouter"
+OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
+OPENROUTER_FALLBACK_MODELS = "anthropic/claude-sonnet-5.5,deepseek/deepseek-v4.1-flash"
+OPENROUTER_PROVIDER_ORDER = "Anthropic"
+
+[triggers]
+crons = ["0 * * * *"]
+
+# Secrets are set with `wrangler secret put` (never stored in this file):
+#   SIGNING_SECRET, ADMIN_TOKEN, GRADING_TOKEN, OPENROUTER_API_KEY
