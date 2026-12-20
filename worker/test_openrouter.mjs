@@ -262,13 +262,14 @@ function check(name, fn) {
 const realFetch = globalThis.fetch;
 
 try {
-  // 1. Health check reports version 2.18.0 and last_grader_seen_s: 0 in openrouter mode
-  await check("root reports 2.18.0 and last_grader_seen_s=0 in openrouter mode", async () => {
+  // 1. Health check reports version 2.19.0 and last_grader_seen_s: 0 in openrouter mode
+  await check("root reports 2.19.0 and last_grader_seen_s=0 in openrouter mode", async () => {
     const db = createDb();
     const env = makeEnv(db);
     const { status, data } = await req(env, "GET", "/");
     assert.equal(status, 200);
-    assert.equal(data.version, "2.18.0");
+    assert.equal(data.version, "2.19.0");
+    assert.equal(data.active_openrouter_model, "anthropic/claude-sonnet-5.5");
     assert.equal(data.last_grader_seen_s, 0);
   });
 
@@ -621,6 +622,111 @@ try {
     const listAAfter = await req(env, "GET", "/admin/packages", undefined, hdrA);
     assert.equal(listAAfter.status, 200);
     assert.equal(listAAfter.data.length, 1);
+  });
+
+  // 7. Admin model config (2.19.0): GET/POST /admin/model, probe gate, grade pickup
+  await check("admin model: GET roles, POST auth/allowlist/probe gates, save + grade pickup", async () => {
+    const validGrade = () => new Response(
+      JSON.stringify({
+        model: "mock",
+        choices: [{ message: { content: JSON.stringify({
+          completeness: 5, accuracy: 5, points: [], not_penalised: [], how_i_read_it: [], injection_flags: [],
+        }) } }],
+        usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.0001 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+    const seedTeacher = (db) => {
+      db._tables.teachers.push({
+        teacher_id: "t_modeltest", label: "Prof T",
+        token_sha256: sha256("teacher-token-xyz"),
+        openrouter_key_enc: "v1:unused:unused",
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      });
+    };
+    const hdrM = { "x-admin-token": "test-admin-token" };
+    const hdrT = { "x-admin-token": "teacher-token-xyz" };
+
+    // (a) GET master / teacher / unauthenticated
+    {
+      const db = createDb(); seedTeacher(db); const env = makeEnv(db);
+      const gM = await req(env, "GET", "/admin/model", undefined, hdrM);
+      assert.equal(gM.status, 200);
+      assert.equal(gM.data.role, "master");
+      assert.equal(gM.data.can_change, true);
+      assert.equal(gM.data.active_model, "anthropic/claude-sonnet-5.5");
+      assert.equal(gM.data.default_model, "anthropic/claude-sonnet-5.5");
+      for (const m of ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", "deepseek/deepseek-v4.1-flash", "openai/gpt-5.4-mini", "google/gemini-3.1-flash-lite-preview"]) {
+        assert.ok(gM.data.allowed_models.includes(m), "allowlist missing " + m);
+      }
+      const gT = await req(env, "GET", "/admin/model", undefined, hdrT);
+      assert.equal(gT.status, 200);
+      assert.equal(gT.data.role, "teacher");
+      assert.equal(gT.data.can_change, false);
+      const gU = await req(env, "GET", "/admin/model");
+      assert.equal(gU.status, 401);
+    }
+
+    // (b) POST rejects teacher with 403
+    {
+      const db = createDb(); seedTeacher(db); const env = makeEnv(db);
+      globalThis.fetch = async () => validGrade();
+      const r = await req(env, "POST", "/admin/model", { model: "openai/gpt-5.4-mini" }, hdrT);
+      assert.equal(r.status, 403);
+      assert.equal(r.data.error, "only master admin can change the grading model");
+    }
+
+    // (c) POST rejects non-allowlisted model with 400
+    {
+      const db = createDb(); const env = makeEnv(db);
+      globalThis.fetch = async () => validGrade();
+      const r = await req(env, "POST", "/admin/model", { model: "evil/not-allowed" }, hdrM);
+      assert.equal(r.status, 400);
+      assert.equal(r.data.error, "model is not in the curated allowlist");
+    }
+
+    // (d) POST fails closed 502 when probe fails schema validation; db_meta unchanged
+    {
+      const db = createDb(); const env = makeEnv(db);
+      globalThis.fetch = async () => new Response(
+        JSON.stringify({ model: "openai/gpt-5.4-mini", choices: [{ message: { content: "not-json" } }], usage: {} }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+      const r = await req(env, "POST", "/admin/model", { model: "openai/gpt-5.4-mini" }, hdrM);
+      assert.equal(r.status, 502);
+      assert.equal(r.data.probe_ok, false);
+      assert.ok(String(r.data.error).startsWith("model probe failed:"));
+      assert.equal(db._tables.db_meta.find((x) => x.key === "active_openrouter_model"), undefined);
+    }
+
+    // (e) Passing probe saves to db_meta and grading picks up the saved model
+    {
+      const db = createDb(); seedOpenPkg(db); const env = makeEnv(db);
+      globalThis.fetch = async () => validGrade();
+      const r = await req(env, "POST", "/admin/model", { model: "deepseek/deepseek-v4.1-flash" }, hdrM);
+      assert.equal(r.status, 200);
+      assert.equal(r.data.ok, true);
+      assert.equal(r.data.probe_ok, true);
+      assert.equal(typeof r.data.probe_latency_ms, "number");
+      assert.equal(r.data.active_model, "deepseek/deepseek-v4.1-flash");
+      const saved = db._tables.db_meta.find((x) => x.key === "active_openrouter_model");
+      assert.equal(saved.value, "deepseek/deepseek-v4.1-flash");
+      const root = await req(env, "GET", "/");
+      assert.equal(root.data.active_openrouter_model, "deepseek/deepseek-v4.1-flash");
+
+      let capturedBody = null;
+      globalThis.fetch = async (_url, init) => { capturedBody = JSON.parse(init.body); return validGrade(); };
+      const transcript = "Steady state mixing tee: total mass in equals total mass out, so m3 is 250 kg/h and w3 is 0.22.";
+      const createRes = await req(env, "POST", "/jobs", {
+        pkg: "meb-hw1 v1", pkg_content_sha256: PKG_HASH, transcript,
+        transcript_sha256: sha256(transcript), audio_sha256: "f".repeat(64),
+        retrieval_code: "MODELCODE123", run_id: "run-model",
+        versions: { webapp: "1", model: "parakeet", glossary: "v1" },
+      });
+      assert.equal(createRes.status, 200);
+      await Promise.all(createRes.pending);
+      assert.equal(capturedBody.models[0], "deepseek/deepseek-v4.1-flash");
+    }
   });
 
   console.log(`\nALL ${passed} OPENROUTER TESTS PASSED`);

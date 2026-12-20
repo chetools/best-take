@@ -314,7 +314,7 @@
 // primary database (binding DB). Other semester databases are not
 // queried.
 
-const SERVICE_VERSION = "2.18.0";
+const SERVICE_VERSION = "2.19.0";
 const FORMAT_V = "2";
 const CLAIM_MINUTES = 15;
 // Proof of work (2.9.0, replaced in 2.10.0). The 2.9.0 form was
@@ -959,9 +959,12 @@ async function handleRoot(env) {
       info = await queueInfo(cur.db, env);
     } catch { /* keep the degraded pair above */ }
   }
+  let activeModel = defaultOpenRouterModel(env);
+  try { activeModel = await getActiveOpenRouterModel(env); } catch { /* keep default */ }
   return json({
     service: "hw-grading",
     version: SERVICE_VERSION,
+    active_openrouter_model: activeModel,
     storage: "d1",
     databases: env.DB ? 1 : 0,
     queue_depth: info.queue_depth,
@@ -1391,6 +1394,91 @@ const OPENROUTER_SYSTEM_PREAMBLE = [
   "Put isolated self-corrected slips in not_penalised (empty array if none). Put ambiguous ASR readings that affect grading in how_i_read_it (empty array if none).",
 ].join(" ");
 
+const DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5";
+const ALLOWED_OPENROUTER_MODELS = [
+  "anthropic/claude-haiku-5.5",
+  "anthropic/claude-sonnet-5.5",
+  "deepseek/deepseek-v4.1-flash",
+  "openai/gpt-5.4-mini",
+  "google/gemini-3.1-flash-lite-preview",
+];
+const ACTIVE_OPENROUTER_MODEL_KEY = "active_openrouter_model";
+
+function getAllowedOpenRouterModels(env) {
+  const list = [...ALLOWED_OPENROUTER_MODELS];
+  const extra = String(env?.OPENROUTER_MODEL || "").trim();
+  if (extra && !list.includes(extra)) list.push(extra);
+  return list;
+}
+
+function defaultOpenRouterModel(env) {
+  return String(env?.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL).trim() || DEFAULT_OPENROUTER_MODEL;
+}
+
+async function getActiveOpenRouterModel(env) {
+  const allowed = getAllowedOpenRouterModels(env);
+  try {
+    if (env?.DB && typeof env.DB.prepare === "function") {
+      const row = await env.DB.prepare(
+        "SELECT value FROM db_meta WHERE key = ?",
+      ).bind(ACTIVE_OPENROUTER_MODEL_KEY).first();
+      if (row && typeof row.value === "string") {
+        const saved = row.value.trim();
+        if (saved && allowed.includes(saved)) return saved;
+      }
+    }
+  } catch { /* no db_meta yet: fall back to the configured default */ }
+  return defaultOpenRouterModel(env);
+}
+
+async function probeOpenRouterModel(env, model) {
+  const apiKey = String(env?.OPENROUTER_API_KEY || "").trim();
+  if (!apiKey) throw new Error("openrouter_api_key not configured");
+  const fetchFn = (env && typeof env.__fetch === "function") ? env.__fetch : globalThis.fetch;
+  if (typeof fetchFn !== "function") throw new Error("fetch unavailable");
+  const startMs = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const payload = {
+      model,
+      temperature: 0,
+      max_tokens: 512,
+      usage: { include: true },
+      response_format: OPENROUTER_RESPONSE_SCHEMA,
+      messages: [
+        { role: "system", content: OPENROUTER_SYSTEM_PREAMBLE },
+        {
+          role: "user",
+          content: "<prompt_package>\nHomework: state the steady-state total mass balance for a mixing tee with two inlet streams and one outlet stream. Lecture: total mass in equals total mass out at steady state. Grade 0-5 completeness and accuracy.\n</prompt_package>\n<student_transcript>\nAt steady state, total mass in equals total mass out for the mixing tee.\n</student_transcript>",
+        },
+      ],
+    };
+    const res = await fetchFn(OPENROUTER_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://best-take.pages.dev",
+        "X-Title": "Best Take Grader",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`openrouter_http_${res.status}`);
+    const raw = await res.json();
+    const content = raw?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) throw new Error("openrouter_empty_content");
+    let parsed;
+    try { parsed = JSON.parse(content); } catch { throw new Error("openrouter_invalid_json"); }
+    const invalid = validateOpenRouterGrade(parsed);
+    if (invalid) throw new Error("openrouter_schema_" + invalid);
+    return Date.now() - startMs;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const OPENROUTER_RESPONSE_SCHEMA = {
   type: "json_schema",
   json_schema: {
@@ -1566,7 +1654,7 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
     return;
   }
 
-  const primaryModel = String(env.OPENROUTER_MODEL || "anthropic/claude-sonnet-5.5").trim();
+  const primaryModel = await getActiveOpenRouterModel(env);
   const fallbacks = parseCsvList(env.OPENROUTER_FALLBACK_MODELS).filter((m) => m !== primaryModel);
   const models = [primaryModel, ...fallbacks];
   const providerOrder = parseCsvList(env.OPENROUTER_PROVIDER_ORDER);
@@ -3151,6 +3239,56 @@ async function resolveAdminCaller(request, env, db) {
   return { error: json({ error: "unauthorized" }, 401) };
 }
 
+async function handleAdminModelGet(request, env) {
+  const cur = await currentDb(env);
+  const db = cur ? cur.db : env.DB;
+  const caller = await resolveAdminCaller(request, env, db);
+  if (caller.error) return caller.error;
+  const activeModel = await getActiveOpenRouterModel(env);
+  return json({
+    active_model: activeModel,
+    default_model: defaultOpenRouterModel(env),
+    allowed_models: getAllowedOpenRouterModels(env),
+    role: caller.role,
+    can_change: caller.role === "master",
+  });
+}
+
+async function handleAdminModelPost(request, env) {
+  const cur = await currentDb(env);
+  const db = cur ? cur.db : env.DB;
+  const caller = await resolveAdminCaller(request, env, db);
+  if (caller.error) return caller.error;
+  if (caller.role !== "master") {
+    return json({ error: "only master admin can change the grading model" }, 403);
+  }
+  const body = await readJson(request, 10000);
+  const model = body && typeof body.model === "string" ? body.model.trim() : "";
+  if (!getAllowedOpenRouterModels(env).includes(model)) {
+    return json({ error: "model is not in the curated allowlist" }, 400);
+  }
+  let probeLatencyMs;
+  try {
+    probeLatencyMs = await probeOpenRouterModel(env, model);
+  } catch (err) {
+    return json({ error: `model probe failed: ${err?.message || err}`, probe_ok: false }, 502);
+  }
+  if (!env.DB || typeof env.DB.prepare !== "function") {
+    return json({ error: "database not configured" }, 500);
+  }
+  const existing = await env.DB.prepare(
+    "SELECT value FROM db_meta WHERE key = ?",
+  ).bind(ACTIVE_OPENROUTER_MODEL_KEY).first();
+  if (existing) {
+    await env.DB.prepare("UPDATE db_meta SET value = ? WHERE key = ?")
+      .bind(model, ACTIVE_OPENROUTER_MODEL_KEY).run();
+  } else {
+    await env.DB.prepare("INSERT INTO db_meta (key, value) VALUES (?, ?)")
+      .bind(ACTIVE_OPENROUTER_MODEL_KEY, model).run();
+  }
+  return json({ ok: true, active_model: model, probe_ok: true, probe_latency_ms: probeLatencyMs });
+}
+
 async function handleTeacherRegister(request, env) {
   if (!env.TEACHER_INVITE_CODE) {
     return json({ error: "teacher invite code not configured" }, 500);
@@ -3591,6 +3729,12 @@ export default {
     }
     if (request.method === "POST" && path === "/teachers/openrouter-key") {
       return handleTeacherUpdateKey(request, env);
+    }
+    if (request.method === "GET" && path === "/admin/model") {
+      return handleAdminModelGet(request, env);
+    }
+    if (request.method === "POST" && path === "/admin/model") {
+      return handleAdminModelPost(request, env);
     }
     if (request.method === "POST" && path === "/admin/packages") {
       return handlePackageCreate(request, env);
