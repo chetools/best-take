@@ -164,7 +164,7 @@ class TestPackagesReadOnly(unittest.TestCase):
             "Student link",
             "copyStudentLink",
             "1-Click Account Activation",
-            "Create / Revise",
+            "Create / New Version",
             "OpenRouter",
         ):
             self.assertIn(marker, html, f"Missing 2.18.0 /packages marker: {marker}")

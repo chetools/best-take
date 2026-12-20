@@ -61,27 +61,9 @@ th{white-space:nowrap;font-size:12px}
 </details>
 </section>
 
-<section><h2>Create / Revise &amp; Trial Package</h2>
-<p class="mut">Draft and distill your lecture in any AI chat (Gemini, Claude, ChatGPT) using <code>skills/local-prompt-package-builder/SKILL.md</code>, then load the Markdown file below (or click <strong>Revise</strong> on an existing package). Run the 3-case Haiku calibration trial right here, adjust wording if needed, and click <strong>Upload, Record Trial &amp; Open</strong>.</p>
-<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0">
-  <label style="margin:0;min-width:240px">Package name <span class="mut">(letters, numbers, -, _)</span><input type="text" id="new_pkg_name" placeholder="e.g. ponchon-savarit"></label>
-  <label style="margin:0">Load <code>.md</code> / <code>.txt</code> file<input type="file" id="new_pkg_file" accept=".md,.txt,text/plain,text/markdown"></label>
-  <label style="margin:0;min-width:220px">Trial model<input type="text" id="trial_model" value="anthropic/claude-haiku-5.5"></label>
-</div>
-<label>Package Markdown text</label>
-<textarea id="new_pkg_text" rows="10" style="max-width:100%" placeholder="# Prompt package (pkg: my-hw)&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture transcript portions&#10;...&#10;&#10;## Grading basis&#10;..."></textarea>
-<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-  <button id="runTrialBtn">Run 3-Case Haiku Trial</button>
-  <button id="publishPkgBtn" class="secondary" disabled>Upload, Record Trial &amp; Open</button>
-  <input type="text" id="trial_override_reason" placeholder="Override reason (only if Case 1 &lt; 5/5)" style="max-width:300px">
-  <span id="trialSummary" class="mut"></span>
-</p>
-<div id="trialResults"></div>
-</section>
-
 <section><h2>All packages</h2>
-<p class="mut">Shows your own packages (or all packages for the master admin). Click <strong>Revise</strong> to load an existing version into the editor above, or <strong>Student link</strong> / <strong>Post to Canvas</strong> for open packages.</p>
-<p><button id="refreshpkgs">Refresh list</button> <span id="pkgcount" class="mut"></span></p>
+<p class="mut">Shows your own packages (or all packages for the master admin). Click <strong>New version</strong> to load an existing version into the editor below, or <strong>Student link</strong> / <strong>Post to Canvas</strong> for open packages.</p>
+<p><button id="createNewPkgBtn">+ Create new package</button> <button id="refreshpkgs">Refresh list</button> <span id="pkgcount" class="mut"></span></p>
 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 10px" id="pkgfilters">
   <span id="pkgcoursepills" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
   <select id="pkgstatus" style="width:auto">
@@ -95,10 +77,40 @@ th{white-space:nowrap;font-size:12px}
   <input type="text" id="pkgsearch" placeholder="Search packages…" style="width:200px">
 </div>
 <p class="mut">One row per version. A package version's text never changes: a correction is a new version. Lifecycle: draft → trialled (a trial of 5/5 completeness and 5/5 accuracy, or a lower trial with an override reason recorded) → open (the Worker accepts grading jobs only against open packages) → closed (no new jobs; graded jobs stay retrievable until they expire) → retired (kept, not deleted, for as long as a grade can be appealed). Show gives the full record and text; for an open package, Student link verifies the package on the Worker and copies the link directly to the clipboard.</p>
-<table><thead><tr><th>Package</th><th>Status</th><th>Trial</th><th>Jobs</th><th>Content SHA-256</th><th>Created</th><th>Actions</th></tr></thead><tbody id="pkgs"></tbody></table>
+<table><thead><tr><th>Package</th><th>Status</th><th>Trial</th><th>Jobs</th><th>Created</th><th>Actions</th></tr></thead><tbody id="pkgs"></tbody></table>
+<div id="postPublishBanner"></div>
 <div id="pkgdetail"></div>
 <div id="pkgpanel"></div>
 </section>
+
+<section><h2>Create / New Version</h2>
+<details id="authorDrawer">
+<summary style="cursor:pointer;font-weight:600">Create / New Version — authoring drawer</summary>
+<p class="mut">Draft and distill your lecture prompt package, load or paste the Markdown below, run the 3-case calibration trial, and publish.</p>
+<div id="draftBanner" class="panel" style="display:none"></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0">
+  <label style="margin:0;min-width:240px">Package name <span class="mut">(letters, numbers, -, _)</span><input type="text" id="new_pkg_name" placeholder="e.g. ponchon-savarit"></label>
+  <label style="margin:0">Load <code>.md</code> / <code>.txt</code> file<input type="file" id="new_pkg_file" accept=".md,.txt,text/plain,text/markdown"></label>
+  <span id="modelBadge" class="badge">Grading &amp; trial model: loading…</span>
+</div>
+<label>Package Markdown text</label>
+<textarea id="new_pkg_text" rows="10" style="max-width:100%" placeholder="# Prompt package (pkg: my-hw)&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture transcript portions&#10;...&#10;&#10;## Grading basis&#10;..."></textarea>
+<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+  <button id="runTrialBtn">Run 3-Case Haiku Trial</button>
+  <button id="publishPkgBtn" class="secondary" disabled>Upload, Record Trial &amp; Open</button>
+  <input type="text" id="trial_override_reason" placeholder="Override reason (only if Case 1 &lt; 5/5)" style="max-width:300px">
+  <span id="trialSummary" class="mut"></span>
+</p>
+<div id="trialResults"></div>
+<details id="adminModelPanel" style="display:none;margin-top:10px">
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px">Admin: Change grading model</summary>
+  <p class="mut">Master admin only. The new model is probed live on the Worker before it is saved; a failed probe changes nothing.</p>
+  <label>Grading model<select id="adminModelSelect" style="width:100%;max-width:640px"></select></label>
+  <p><button id="probeSaveModelBtn">Probe &amp; Save Model</button> <span id="modelChangeResult" class="mut"></span></p>
+</details>
+</details>
+</section>
+
 
 </main>
 <script>
@@ -188,7 +200,7 @@ function renderPkgs(){
     const showAll=EXPANDED_BASES.has(base);
     const visible=showAll ? items : [items[0]];
     visible.forEach(({p,i},vi)=>{
-      const acts=['<button class="secondary" onclick="showPkg('+i+')">Show</button>','<button class="secondary" onclick="revisePkg('+i+')">Revise</button>'];
+      const acts=['<button class="secondary" onclick="showPkg('+i+')">Show</button>','<button class="secondary" onclick="newVersionPkg('+i+')">New version</button>'];
       if(p.status==="open"){
         acts.push('<button class="secondary" onclick="copyStudentLink(this,'+i+')">Student link</button>');
         acts.push('<button class="secondary" onclick="openPostCanvas('+i+')">Post to Canvas</button>');
@@ -200,7 +212,6 @@ function renderPkgs(){
       rows.push("<tr><td><strong>"+esc(p.pkg)+"</strong></td><td>"+statusBadge(p.status)+"</td>"+
         "<td>"+(p.trial? esc(p.trial.completeness)+" / 5 completeness<br>"+esc(p.trial.accuracy)+" / 5 accuracy":"—")+"</td>"+
         "<td>"+esc(jobsText(p.jobs))+"</td>"+
-        '<td class="hash">'+esc((p.content_sha256||"").slice(0,16))+"…</td>"+
         "<td>"+esc((p.created_at||"").replace("T"," ").replace(/\..*/,""))+"</td>"+
         "<td>"+acts.join(" ")+"</td></tr>");
     });
@@ -219,18 +230,26 @@ async function loadPkgs(){
   renderPkgs();
 }
 window.showPkg=async i=>{
+  const drawer=$("authorDrawer");
+  if(drawer && drawer.open){
+    if(DRAFT_DIRTY && !confirm("You have unsaved draft edits in the authoring drawer. Hide it to view this package?")) return;
+    drawer.open=false;
+  }
   const p=PKGS[i];
   const rec=await api("/api/hw-packages/show?pkg="+encodeURIComponent(p.pkg));
   $("pkgpanel").innerHTML="";
-  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+"</h3>"+
+  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+' — Read-only snapshot (immutable)</h3>'+
     "<p>Status: "+statusBadge(rec.status)+
     " · Content SHA-256: <span class='hash'>"+esc(rec.content_sha256)+"</span>"+
     (rec.trial? " · Trial: "+esc(rec.trial.completeness)+"/5 completeness, "+esc(rec.trial.accuracy)+"/5 accuracy":" · No trial recorded")+
     (rec.override_reason? "<br>Override reason: "+esc(rec.override_reason):"")+
     "<br>Jobs: "+esc(jobsText(rec.jobs))+" · Created: "+esc(rec.created_at)+"</p>"+
-    '<pre class="pkgtext">'+esc(rec.text||"")+"</pre></div>";
+    '<pre class="pkgtext">'+esc(rec.text||"")+"</pre>"+
+    '<p><button class="secondary" onclick="closePkgDetail()">Close</button> '+
+    '<button onclick="newVersionPkg('+i+')">Create new version from this</button></p></div>';
   $("pkgdetail").scrollIntoView({behavior:"smooth",block:"start"});
 };
+window.closePkgDetail=()=>{ $("pkgdetail").innerHTML=""; };
 async function writeClipboard(text){
   if(navigator.clipboard && navigator.clipboard.writeText){
     await navigator.clipboard.writeText(text);
@@ -454,7 +473,7 @@ $("cleartoken").onclick=async ()=>{
   PKGS=[]; renderPkgs();
 };
 
-let LAST_TRIAL=null;
+let LAST_TRIAL=null, DRAFT_DIRTY=false, CURRENT_TEXT_SHA=null;
 function updateAuthUI(st){
   if(!st) return;
   STATUS=st;
@@ -493,16 +512,80 @@ $("new_pkg_file").onchange=async e=>{
   if(!$("new_pkg_name").value.trim()){
     $("new_pkg_name").value=f.name.replace(/\.(md|txt)$/i,"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"");
   }
-  LAST_TRIAL=null; $("publishPkgBtn").disabled=true; $("trialSummary").textContent="File loaded — run the 3-case trial.";
+  LAST_TRIAL=null; DRAFT_DIRTY=true; $("publishPkgBtn").disabled=true; $("trialSummary").textContent="File loaded — run the 3-case trial.";
 };
-window.revisePkg=async i=>{
+window.newVersionPkg=async i=>{
+  if(DRAFT_DIRTY && $("new_pkg_text").value.trim() && !confirm("Overwrite your unsaved draft edits with this package version?")) return;
   const p=PKGS[i];
   const rec=await api("/api/hw-packages/show?pkg="+encodeURIComponent(p.pkg));
-  $("new_pkg_name").value=pkgBase(rec.pkg).replace(/[^A-Za-z0-9_-]+/g,"-");
+  const base=pkgBase(rec.pkg);
+  const vm=String(rec.pkg).match(/\sv(\d+)$/);
+  const nextV=vm ? (parseInt(vm[1],10)+1) : ((rec.version||1)+1);
+  $("pkgdetail").innerHTML="";
+  const drawer=$("authorDrawer"); if(drawer) drawer.open=true;
+  const banner=$("draftBanner");
+  if(banner){ banner.style.display=""; banner.textContent="Drafting new version from "+rec.pkg+" — will publish as "+base+" v"+nextV; }
+  $("new_pkg_name").value=base.replace(/[^A-Za-z0-9_-]+/g,"-");
   $("new_pkg_text").value=rec.text||"";
-  LAST_TRIAL=null; $("publishPkgBtn").disabled=true;
+  LAST_TRIAL=null; DRAFT_DIRTY=false; $("publishPkgBtn").disabled=true;
   $("trialSummary").textContent="Loaded "+rec.pkg+" — edit and run trial.";
   $("new_pkg_text").scrollIntoView({behavior:"smooth",block:"center"});
+};
+window.revisePkg=window.newVersionPkg;
+$("createNewPkgBtn").onclick=()=>{
+  $("pkgdetail").innerHTML="";
+  const drawer=$("authorDrawer"); if(drawer) drawer.open=true;
+  const banner=$("draftBanner"); if(banner && !DRAFT_DIRTY){ banner.style.display="none"; banner.textContent=""; }
+  $("new_pkg_name").focus();
+};
+async function sha256Hex(text){
+  const buf=await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+$("new_pkg_text").addEventListener("input", async ()=>{
+  DRAFT_DIRTY=true;
+  CURRENT_TEXT_SHA=await sha256Hex($("new_pkg_text").value.trim());
+  if(LAST_TRIAL && LAST_TRIAL.text_sha256){
+    if(CURRENT_TEXT_SHA!==LAST_TRIAL.text_sha256){
+      $("publishPkgBtn").disabled=true;
+      $("trialSummary").textContent="Text edited since last trial — re-run trial to publish";
+    }else{
+      $("publishPkgBtn").disabled=false;
+      $("trialSummary").textContent="Text matches the trialled text — ready to publish.";
+    }
+  }
+});
+$("new_pkg_name").addEventListener("input", ()=>{ DRAFT_DIRTY=true; });
+async function loadModel(){
+  try{
+    const m=await api("/api/hw-packages/model");
+    $("modelBadge").textContent="Grading & trial model: "+(m.active_model||"")+(m.cached?" (cached)":"");
+    if(m.can_change){
+      $("adminModelPanel").style.display="";
+      $("adminModelSelect").innerHTML=(m.allowed_models||[]).map(x=>'<option value="'+esc(x)+'"'+(x===m.active_model?" selected":"")+">"+esc(x)+"</option>").join("");
+    }else{
+      $("adminModelPanel").style.display="none";
+    }
+    return m;
+  }catch(_){ $("modelBadge").textContent="Grading & trial model: unavailable"; return null; }
+}
+$("probeSaveModelBtn").onclick=async ()=>{
+  const model=$("adminModelSelect").value;
+  $("probeSaveModelBtn").disabled=true;
+  $("modelChangeResult").textContent="Probing "+model+" live on the Worker…";
+  try{
+    const r=await api("/api/hw-packages/model",{model});
+    $("modelChangeResult").textContent="Probe passed and saved: "+(r.active_model||model)+
+      (r.probe_latency_ms!=null? " · probe latency "+r.probe_latency_ms+" ms":"");
+    await loadModel();
+  }catch(e){
+    $("modelChangeResult").textContent="Probe/save failed: "+(e.message||e);
+  }finally{ $("probeSaveModelBtn").disabled=false; }
+};
+window.closePrevPkg=async pkg=>{
+  await api("/api/hw-packages/close",{pkg});
+  $("postPublishBanner").innerHTML="";
+  await loadPkgs();
 };
 $("runTrialBtn").onclick=async ()=>{
   const text=$("new_pkg_text").value.trim();
@@ -511,8 +594,8 @@ $("runTrialBtn").onclick=async ()=>{
   $("trialSummary").textContent="Running 3-case trial via OpenRouter… (~15-30s)";
   $("trialResults").innerHTML="";
   try{
-    const r=await api("/api/hw-packages/trial-run",{text,model:$("trial_model").value.trim()||undefined});
-    LAST_TRIAL=r;
+    const r=await api("/api/hw-packages/trial-run",{text});
+    LAST_TRIAL=r; CURRENT_TEXT_SHA=r.text_sha256||null;
     const c1=(r.cases||[])[0]||{completeness:0,accuracy:0};
     $("trialSummary").innerHTML=(r.all_pass?'<span class="badge ok">ALL 3 PASSED</span>':'<span class="badge warn">REVIEW NEEDED</span>')+
       ' · Model: '+esc(r.model)+' · Cost: $'+Number(r.total_cost_usd||0).toFixed(5);
@@ -542,10 +625,18 @@ $("publishPkgBtn").onclick=async ()=>{
       trial_completeness:c1.completeness,
       trial_accuracy:c1.accuracy,
       override_reason:$("trial_override_reason").value.trim()||null,
+      trial_text_sha256:(LAST_TRIAL && LAST_TRIAL.text_sha256) || undefined,
       open_now:true
     });
+    DRAFT_DIRTY=false;
     $("trialSummary").innerHTML='<span class="badge ok">OPENED '+esc(meta.pkg)+'</span> — ready for Student link / Post to Canvas below.';
     await loadPkgs();
+    const prev=PKGS.find(x=>x.pkg!==meta.pkg && pkgBase(x.pkg)===pkgBase(meta.pkg) && x.status==="open");
+    if(prev){
+      $("postPublishBanner").innerHTML='<div class="panel" style="border-color:#b58900;background:#fff8e1"><strong>Previous version still open:</strong> '+esc(prev.pkg)+' is still open. Students can still submit against it. '+
+        '<button class="danger" onclick="closePrevPkg(\''+esc(prev.pkg)+'\')">Close '+esc(prev.pkg)+'</button></div>';
+      $("postPublishBanner").scrollIntoView({behavior:"smooth",block:"start"});
+    }
   }catch(e){
     $("trialSummary").textContent="Publish failed: "+(e.message||e);
     $("publishPkgBtn").disabled=false;
@@ -556,6 +647,7 @@ async function init(){
   try{
     STATUS=await api("/api/status");
     updateAuthUI(STATUS);
+    loadModel().catch(()=>{});
     if(STATUS.admin_token_set) await loadPkgs();
     else $("pkgdetail").innerHTML='<p class="mut">Activate your account above (or save an admin token) to list your packages.</p>';
   }catch(e){ /* the error line above carries it */ }

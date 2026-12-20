@@ -275,6 +275,8 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(200, _web.run_update_check(cfg))
         elif u.path == "/api/hw-packages":
             self._send(200, _web.hw_packages_list(cfg))
+        elif u.path == "/api/hw-packages/model":
+            self._send(200, _web.hw_packages_model_get(cfg))
         elif u.path == "/api/hw-packages/show":
             self._send(200, _web.hw_package_show(cfg, q["pkg"][0]))
         elif u.path == "/api/cleanup/inventory":
@@ -551,6 +553,12 @@ class Handler(_web.BaseHTTPRequestHandler):
                 body.get("openrouter_api_key"),
                 clear=bool(body.get("clear")),
             ))
+        elif u.path == "/api/hw-packages/model":
+            self._send(200, _web.hw_packages_model_set(
+                cfg, body.get("model")))
+        elif u.path == "/api/hw-packages/close":
+            self._send(200, _web.hw_package_close(
+                cfg, body.get("pkg")))
         elif u.path == "/api/hw-packages/trial-run":
             self._send(200, _web.hw_package_trial_openrouter(
                 cfg,
@@ -565,6 +573,7 @@ class Handler(_web.BaseHTTPRequestHandler):
                 body.get("trial_completeness", 5),
                 body.get("trial_accuracy", 5),
                 override_reason=body.get("override_reason"),
+                trial_text_sha256=body.get("trial_text_sha256"),
                 open_now=bool(body.get("open_now", True)),
             ))
         elif u.path == "/api/hw-packages/link":

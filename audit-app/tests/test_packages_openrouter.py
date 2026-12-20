@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tempfile
@@ -96,6 +97,7 @@ class TestPackagesOpenRouter(unittest.TestCase):
             }
 
         res = web.hw_package_trial_openrouter(cfg, SAMPLE_PKG, post_fn=fake_post)
+        self.assertEqual(res["text_sha256"], hashlib.sha256(SAMPLE_PKG.strip().encode("utf-8")).hexdigest())
         self.assertTrue(res["all_pass"])
         self.assertEqual(len(res["cases"]), 3)
         self.assertEqual(len(calls), 6)
@@ -127,6 +129,59 @@ class TestPackagesOpenRouter(unittest.TestCase):
         self.assertEqual(ops[0][1], "/admin/packages")
         self.assertEqual(ops[1][2]["status"], "trialled")
         self.assertEqual(ops[2][2]["status"], "open")
+
+
+    def test_model_get_set_close_and_stale_gate(self):
+        self.assertEqual(web.APP_VERSION, "v89")
+        cfg = dict(web.DEFAULTS)
+        cfg["grading_admin_token"] = "tok_test"
+        orig_admin = web.worker_admin
+        state = {"model": "anthropic/claude-haiku-5.5"}
+
+        def fake_admin(_cfg, method, path, body=None):
+            if path == "/admin/model" and method == "GET":
+                return {"active_model": state["model"],
+                        "allowed_models": ["anthropic/claude-haiku-5.5", "openai/gpt-5.4-mini"],
+                        "role": "master", "can_change": True}
+            if path == "/admin/model" and method == "POST":
+                state["model"] = body["model"]
+                return {"ok": True, "active_model": body["model"], "probe_ok": True, "probe_latency_ms": 9}
+            if path.endswith("/status"):
+                return {"pkg": "meb-hw1 v1", "status": body["status"]}
+            raise AssertionError(path)
+
+        web.worker_admin = fake_admin
+        try:
+            info = web.hw_packages_model_get(cfg)
+            self.assertEqual(info["active_model"], "anthropic/claude-haiku-5.5")
+            self.assertFalse(info["cached"])
+            self.assertEqual(cfg["last_known_openrouter_model"], "anthropic/claude-haiku-5.5")
+            out = web.hw_packages_model_set(cfg, "openai/gpt-5.4-mini")
+            self.assertTrue(out["probe_ok"])
+            self.assertEqual(cfg["last_known_openrouter_model"], "openai/gpt-5.4-mini")
+            closed = web.hw_package_close(cfg, "meb-hw1 v1")
+            self.assertEqual(closed["status"], "closed")
+        finally:
+            web.worker_admin = orig_admin
+
+        def down(*a, **k):
+            raise ValueError("down")
+
+        web.worker_admin = down
+        try:
+            fb = web.hw_packages_model_get(cfg)
+        finally:
+            web.worker_admin = orig_admin
+        self.assertTrue(fb["cached"])
+        self.assertEqual(fb["active_model"], "openai/gpt-5.4-mini")
+
+        with self.assertRaises(ValueError) as cm:
+            web.hw_package_create_and_open(
+                cfg, "meb-hw1", SAMPLE_PKG, 5, 5,
+                trial_text_sha256="0" * 64)
+        self.assertEqual(str(cm.exception),
+                         "Package text changed after the trial run. "
+                         "Please re-run the trial before publishing.")
 
 
 if __name__ == "__main__":

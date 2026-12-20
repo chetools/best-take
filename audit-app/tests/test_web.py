@@ -107,7 +107,22 @@ class WorkerStub(BaseHTTPRequestHandler):
             "pkg", "version", "content_sha256", "status", "trial",
             "jobs", "created_at")}
 
+    stub_model = "anthropic/claude-haiku-5.5"
+    stub_allowed = ["anthropic/claude-haiku-5.5",
+                    "anthropic/claude-sonnet-5.5",
+                    "deepseek/deepseek-v4.1-flash",
+                    "openai/gpt-5.4-mini",
+                    "google/gemini-3.1-flash-lite-preview"]
+
     def do_GET(self):
+        if self.path == "/admin/model":
+            if not self._admin_ok():
+                return self._reply(401, {"error": "unauthorized"})
+            return self._reply(200, {
+                "active_model": type(self).stub_model,
+                "default_model": "anthropic/claude-haiku-5.5",
+                "allowed_models": type(self).stub_allowed,
+                "role": "master", "can_change": True})
         if self.path == "/admin/packages":
             if not self._admin_ok():
                 return self._reply(401, {"error": "unauthorized"})
@@ -142,6 +157,17 @@ class WorkerStub(BaseHTTPRequestHandler):
         type(self).seen_ua.append(self.headers.get("User-Agent"))
         n = int(self.headers.get("content-length") or 0)
         raw = self.rfile.read(n)
+        if self.path == "/admin/model":
+            if not self._admin_ok():
+                return self._reply(401, {"error": "unauthorized"})
+            mbody = json.loads(raw or b"{}")
+            if mbody.get("model") not in type(self).stub_allowed:
+                return self._reply(
+                    400, {"error": "model is not in the curated allowlist"})
+            type(self).stub_model = mbody["model"]
+            return self._reply(200, {
+                "ok": True, "active_model": mbody["model"],
+                "probe_ok": True, "probe_latency_ms": 12})
         if self.path.startswith("/admin/packages"):
             if not self._admin_ok():
                 return self._reply(401, {"error": "unauthorized"})
@@ -1824,6 +1850,20 @@ def main():
           "packages page serves: token, 1-click activation, "
           "trial panel, list, show and 1-click verify-and-copy "
           "student link (2.18.0 UI)")
+    check(b"New version" in ppage
+          and b"Read-only snapshot (immutable)" in ppage
+          and b'id="trial_model"' not in ppage
+          and b"SKILL.md" not in ppage
+          and b"Grading &amp; trial model" in ppage
+          and b"Probe &amp; Save Model" in ppage
+          and b"Create new version from this" in ppage
+          and b"Drafting new version from" in ppage
+          and ppage.index(b"All packages")
+          < ppage.index(b"Create / New Version"),
+          "v89: packages page overhaul — All packages above the "
+          "authoring drawer, New version button, read-only snapshot "
+          "label, no trial_model input, no SKILL.md jargon, "
+          "model badge + Probe & Save panel present")
     status, main_page = call("GET", "/", raw=True)
     check(b'href="/packages"' in main_page,
           "dashboard links to the Packages page")
@@ -1854,6 +1894,62 @@ def main():
           == {"open-fixture v1", "draft-fixture v1"}
           and ADMIN_TOKEN not in json.dumps(lst),
           "list returns every package version (metadata, no text)")
+    status, minfo = call("GET", "/api/hw-packages/model")
+    check(status == 200 and minfo["active_model"]
+          == "anthropic/claude-haiku-5.5"
+          and minfo["can_change"] is True
+          and minfo["cached"] is False
+          and "openai/gpt-5.4-mini" in minfo["allowed_models"],
+          "v89: GET /api/hw-packages/model proxies Worker "
+          "/admin/model and caches the active model")
+    status, mset = call("POST", "/api/hw-packages/model",
+                        {"model": "openai/gpt-5.4-mini"})
+    check(status == 200 and mset["active_model"]
+          == "openai/gpt-5.4-mini" and mset["probe_ok"] is True,
+          "v89: POST /api/hw-packages/model forwards to the Worker")
+    status, minfo = call("GET", "/api/hw-packages/model")
+    check(status == 200 and minfo["active_model"]
+          == "openai/gpt-5.4-mini",
+          "v89: model change is reflected on the next GET")
+    _orig_wa = web.worker_admin
+
+    def _wa_down(*a, **k):
+        raise ValueError("worker down")
+
+    web.worker_admin = _wa_down
+    try:
+        _fb = web.hw_packages_model_get(
+            {"worker_base_url": worker_url,
+             "grading_admin_token": ADMIN_TOKEN,
+             "last_known_openrouter_model": "openai/gpt-5.4-mini"})
+    finally:
+        web.worker_admin = _orig_wa
+    check(_fb["cached"] is True
+          and _fb["active_model"] == "openai/gpt-5.4-mini",
+          "v89: model GET falls back to the cached model when "
+          "the Worker is unreachable")
+    _pub_text = "# Prompt package (pkg: stale-fixture)\n\nbody\n"
+    status, out = call("POST", "/api/hw-packages/publish", {
+        "pkg_name": "stale-fixture", "text": _pub_text,
+        "trial_completeness": 5, "trial_accuracy": 5,
+        "trial_text_sha256": "0" * 64, "open_now": True})
+    check(status == 400 and out["error"] == (
+        "Package text changed after the trial run. "
+        "Please re-run the trial before publishing."),
+        "v89: publish rejects a stale trial_text_sha256")
+    status, meta = call("POST", "/api/hw-packages/publish", {
+        "pkg_name": "stale-fixture", "text": _pub_text,
+        "trial_completeness": 5, "trial_accuracy": 5,
+        "trial_text_sha256": hashlib.sha256(
+            _pub_text.strip().encode("utf-8")).hexdigest(),
+        "open_now": True})
+    check(status == 200 and meta["status"] == "open",
+          "v89: publish accepts a matching trial_text_sha256")
+    status, closed = call("POST", "/api/hw-packages/close",
+                          {"pkg": "stale-fixture v1"})
+    check(status == 200 and closed["status"] == "closed",
+          "v89: POST /api/hw-packages/close closes a package "
+          "version on the Worker")
     status, rec = call(
         "GET", "/api/hw-packages/show?pkg=open-fixture%20v1")
     check(status == 200 and "open fixture" in rec["text"]
@@ -4230,13 +4326,13 @@ def main():
     # v84: the version is v84.
     # v87: the version is v87.
     # v88: the version is v88.
-    check(web.APP_VERSION == "v88", "v88: APP_VERSION is v88")
+    check(web.APP_VERSION == "v89", "v89: APP_VERSION is v89")
     status, st63 = call("GET", "/api/status")
-    check(status == 200 and st63.get("app_version") == "v88",
-          "v88: /api/status reports app_version v88")
+    check(status == 200 and st63.get("app_version") == "v89",
+          "v89: /api/status reports app_version v89")
     for _path63 in ("/", "/wall", "/cleanup", "/packages"):
         status, _pg63 = call("GET", _path63, raw=True)
-        check(status == 200 and b"v88" in _pg63
+        check(status == 200 and b"v89" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
     status, dash63 = call("GET", "/", raw=True)
@@ -4433,7 +4529,7 @@ def main():
           "tracks play intent for stall resume, and keeps "
           "ended tiles out of the master average")
     status, st66 = call("GET", "/api/status")
-    check(st66.get("app_version") == "v88",
+    check(st66.get("app_version") == "v89",
           "v66: /api/status reports the app version")
     check(b"hwgrid" in dash63
           and b"<strong>Warnings</strong>" in dash63

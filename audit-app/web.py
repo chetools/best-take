@@ -977,7 +977,7 @@ import audit  # noqa: E402
 import updater  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-APP_VERSION = "v88"
+APP_VERSION = "v89"
 CONFIG_PATH = Path(os.environ.get("TEACHER_AUDIT_CONFIG",
                                   HERE / "config.json"))
 
@@ -988,6 +988,7 @@ DEFAULTS = {
     "grading_admin_token": "",
     "openrouter_api_key": "",
     "teacher_id": "",
+    "last_known_openrouter_model": "",
     "course_id": 0,
     "assignment_id": 0,
     "appeal_period_passed": False,
@@ -1434,6 +1435,71 @@ def worker_admin(cfg, method, path, body=None):
 def hw_packages_list(cfg):
     return worker_admin(cfg, "GET", "/admin/packages")
 
+_OPENROUTER_ALLOWED_MODELS = [
+    "anthropic/claude-haiku-5.5",
+    "anthropic/claude-sonnet-5.5",
+    "deepseek/deepseek-v4.1-flash",
+    "openai/gpt-5.4-mini",
+    "google/gemini-3.1-flash-lite-preview",
+]
+
+
+def hw_packages_model_get(cfg):
+    """Active grading model from Worker GET /admin/model (v2.19.0).
+
+    On success the model is cached in cfg as
+    last_known_openrouter_model. On any failure (Worker unreachable
+    or pre-2.19.0) the cached model, else the default, is returned
+    with cached=True."""
+    try:
+        resp = worker_admin(cfg, "GET", "/admin/model")
+        active = str(resp.get("active_model") or "").strip()
+        if not active:
+            raise ValueError("Worker model response carried no active_model")
+        cfg["last_known_openrouter_model"] = active
+        try:
+            save_web_config(cfg)
+        except Exception:
+            pass
+        allowed = resp.get("allowed_models") or list(_OPENROUTER_ALLOWED_MODELS)
+        return {"active_model": active, "allowed_models": list(allowed),
+                "can_change": bool(resp.get("can_change")),
+                "role": resp.get("role"), "cached": False}
+    except Exception:
+        cached = str(cfg.get("last_known_openrouter_model") or "").strip() \
+            or _OPENROUTER_DEFAULT_MODEL
+        return {"active_model": cached,
+                "allowed_models": list(_OPENROUTER_ALLOWED_MODELS),
+                "can_change": False, "role": None, "cached": True}
+
+
+def hw_packages_model_set(cfg, model):
+    """Forward a model change to Worker POST /admin/model (master only).
+
+    Returns the Worker's response; updates the cached model on success."""
+    model = str(model or "").strip()
+    if not model:
+        raise ValueError("choose a model first")
+    resp = worker_admin(cfg, "POST", "/admin/model", {"model": model})
+    active = str((resp or {}).get("active_model") or model).strip()
+    cfg["last_known_openrouter_model"] = active
+    try:
+        save_web_config(cfg)
+    except Exception:
+        pass
+    return resp
+
+
+def hw_package_close(cfg, pkg):
+    """Close one package version via Worker POST /admin/packages/<pkg>/status."""
+    pkg = str(pkg or "").strip()
+    if not pkg:
+        raise ValueError("a package name is required")
+    enc = urllib.parse.quote(pkg, safe="")
+    return worker_admin(cfg, "POST", f"/admin/packages/{enc}/status",
+                        {"status": "closed"})
+
+
 
 TEXT_SLICE = 2500
 
@@ -1708,7 +1774,10 @@ def hw_package_trial_openrouter(cfg, pkg_text, model=None, post_fn=None):
         f"## Homework description\n{hw_m.group(1).strip()}\n\n"
         f"## Lecture transcript portions\n{lec_m.group(1).strip()}"
     )
-    use_model = str(model or _OPENROUTER_DEFAULT_MODEL).strip()
+    if model:
+        use_model = str(model).strip()
+    else:
+        use_model = str(hw_packages_model_get(cfg).get("active_model") or _OPENROUTER_DEFAULT_MODEL).strip()
     sender = post_fn or _http_post_json_raw
     hdrs = {
         "Authorization": f"Bearer {api_key}",
@@ -1800,6 +1869,7 @@ def hw_package_trial_openrouter(cfg, pkg_text, model=None, post_fn=None):
             "injection_flags": parsed.get("injection_flags") or [],
         })
     return {
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         "model": use_model,
         "all_pass": all(c["pass"] for c in out_cases),
         "total_cost_usd": round(total_cost, 5),
@@ -1809,7 +1879,7 @@ def hw_package_trial_openrouter(cfg, pkg_text, model=None, post_fn=None):
 
 def hw_package_create_and_open(
     cfg, pkg_name, text, trial_completeness, trial_accuracy,
-    override_reason=None, open_now=True,
+    override_reason=None, open_now=True, trial_text_sha256=None,
 ):
     """Create a package version on the Worker, record its trial, and optionally open it."""
     name = str(pkg_name or "").strip()
@@ -1820,6 +1890,12 @@ def hw_package_create_and_open(
     body_text = str(text or "").strip()
     if not body_text:
         raise ValueError("Package Markdown text is empty.")
+    if trial_text_sha256:
+        actual_sha = hashlib.sha256(body_text.encode("utf-8")).hexdigest()
+        if str(trial_text_sha256).strip() != actual_sha:
+            raise ValueError(
+                "Package text changed after the trial run. "
+                "Please re-run the trial before publishing.")
     comp = int(trial_completeness)
     acc = int(trial_accuracy)
     created = worker_admin(cfg, "POST", "/admin/packages", {"pkg_name": name, "text": body_text})
