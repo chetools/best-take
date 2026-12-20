@@ -59,7 +59,7 @@ import { fromCachedChunk } from './cachekey.js';
 import {
   parseYouTubeVideoId, canonicalWatchUrl,
   bundleChromaprintSha, verifyFingerprintContents,
-  validateJobPayload, buildJobPayload, generateRetrievalToken, loadJobEntries, addJobEntry, entryPollable, entryForSentSketch,
+  validateJobPayload, buildJobPayload, generateRetrievalToken, loadJobEntries, addJobEntry, entryPollable, entryNeedsTimerPoll, nextPollDelayMs, entryForSentSketch,
   removeJobEntry, saveJobEntries,
   collapseSameJobEntries,
   requestYouTubeCheck, submitJob, fetchJobStatus, fetchWorkerInfo, fetchHomework,
@@ -1650,8 +1650,10 @@ $('submitJobBtn').addEventListener('click', async () => {
       // only; see currentRemovalSelections).
       removal_selections: currentRemovalSelections(),
     });
+    resetPollBackoff();
     $('jobStatus').textContent = sentText;
     renderJobs();
+    schedulePollLoop();
   } catch (err) {
     showError('Sending for grading failed: ' + err.message, err, $('submitJobBtn'));
     // The reason also goes in the status line beside the button,
@@ -2157,16 +2159,36 @@ function renderJobRow(tbody, entry, statusInfo, unreachable) {
 // click-triggered render (ZIP verification, send, remove) is still
 // running, and two renders never interleave their DOM writes.
 let renderJobsPromise = null;
-function renderJobs() {
-  if (renderJobsPromise) return renderJobsPromise;
+let renderJobsInFlightTimerOnly = false;
+let renderJobsFollowUpFull = null;
+function renderJobs(opts = {}) {
+  const timerOnly = Boolean(opts && opts.timerOnly);
+  if (renderJobsPromise) {
+    if (!timerOnly && renderJobsInFlightTimerOnly) {
+      if (!renderJobsFollowUpFull) {
+        renderJobsFollowUpFull = renderJobsPromise
+          .catch(() => {})
+          .then(() => {
+            renderJobsFollowUpFull = null;
+            return renderJobs({ timerOnly: false });
+          });
+      }
+      return renderJobsFollowUpFull;
+    }
+    return renderJobsPromise;
+  }
+  renderJobsInFlightTimerOnly = timerOnly;
   renderJobsPromise = (async () => {
-    try { await renderJobsOnce(); }
-    finally { renderJobsPromise = null; }
+    try { await renderJobsOnce({ timerOnly }); }
+    finally {
+      renderJobsPromise = null;
+      renderJobsInFlightTimerOnly = false;
+    }
   })();
   return renderJobsPromise;
 }
 
-async function renderJobsOnce() {
+async function renderJobsOnce({ timerOnly = false } = {}) {
   const box = $('jobsBox');
   // The stored expires_at is a cache, not the authority: an entry
   // written before 2.4.1 carries creation + 48 h, while the Worker
@@ -2196,6 +2218,12 @@ async function renderJobsOnce() {
     // after three rounds its row claimed the service could not
     // be reached and was being retried, neither of which is true.
     if (!entryPollable(entry, cfg.worker)) return { foreign: true };
+    if (timerOnly) {
+      const key = jobKey(entry.pkg, entry.retrieval_code);
+      if (!entryNeedsTimerPoll(entry, cfg.worker, jobStates.get(key), readyBundles.has(key))) {
+        return { cached: true };
+      }
+    }
     try {
       return await fetchJobStatus(cfg.worker, {
         pkg: entry.pkg, retrieval_code: entry.retrieval_code,
@@ -2213,6 +2241,11 @@ async function renderJobsOnce() {
       // so (renderJobRow, status 'foreign').
       statusFailures.delete(key);
       jobStates.set(key, { status: 'foreign' });
+      const bundle = readyBundles.get(key);
+      live.push({ entry, jobId: entry.job_id || (bundle && bundle.job_id) || null });
+      return;
+    }
+    if (res && res.cached) {
       const bundle = readyBundles.get(key);
       live.push({ entry, jobId: entry.job_id || (bundle && bundle.job_id) || null });
       return;
@@ -2409,12 +2442,112 @@ function jobsRenderFingerprint(survivors) {
 // renderJobsOnce restores the focus to the same control in the
 // rebuilt row, with the grades panel kept as it was.
 let zipBusy = false;
-async function refreshJobs() {
-  if (document.hidden) return;
-  if (zipBusy) return;
-  try { await renderJobs(); } catch { /* the next tick retries */ }
+
+// Self-scheduling background poll with progressive backoff.
+// pollActiveElapsedMs counts only active visible polling time:
+// it advances by the scheduled delay of each tick that actually
+// runs while the tab is visible, never while the tab is hidden
+// (the timer is cleared on hide) and never before the first job
+// exists. pollConsecutiveErrors counts status fetches in a row
+// that failed (tracked through statusFailures). When
+// nextPollDelayMs returns null, automatic polling pauses and a
+// note with a "Check status now" button is shown instead.
+let pollActiveElapsedMs = 0;
+let pollConsecutiveErrors = 0;
+let pollPaused = false;
+let pollTimer = null;
+let pollLastDelayMs = 5000;
+
+function anyJobNeedsTimerPoll() {
+  const entries = loadJobEntries();
+  if (!entries.length) return false;
+  return entries.some((entry) => {
+    const key = jobKey(entry.pkg, entry.retrieval_code);
+    return entryNeedsTimerPoll(entry, cfg.worker, jobStates.get(key), readyBundles.has(key));
+  });
 }
-if (capsOk) setInterval(refreshJobs, 5000);
+
+function totalStatusFailures() {
+  let total = 0;
+  for (const count of statusFailures.values()) total += count;
+  return total;
+}
+
+function removePollPausedNote() {
+  const note = document.getElementById('pollPausedNote');
+  if (note) note.remove();
+}
+
+function renderPollPausedNote() {
+  if (document.getElementById('pollPausedNote')) return;
+  const box = $('jobsBox');
+  if (!box || !box.parentNode) return;
+  const note = document.createElement('div');
+  note.id = 'pollPausedNote';
+  note.className = 'status';
+  const text = document.createElement('span');
+  text.textContent = 'Automatic status checks paused after waiting — click Check status now to retry.';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'Check status now';
+  btn.addEventListener('click', async () => {
+    resetPollBackoff();
+    try { await renderJobs({ timerOnly: false }); } catch { /* the next tick retries */ }
+    schedulePollLoop();
+  });
+  note.append(text, ' ', btn);
+  box.parentNode.insertBefore(note, box);
+}
+
+function schedulePollLoop() {
+  if (!capsOk || pollPaused || pollTimer !== null) return;
+  if (!anyJobNeedsTimerPoll()) return;
+  const delay = nextPollDelayMs(pollActiveElapsedMs, pollConsecutiveErrors);
+  if (delay === null) {
+    pollPaused = true;
+    renderPollPausedNote();
+    return;
+  }
+  pollLastDelayMs = delay;
+  pollTimer = setTimeout(refreshJobs, delay);
+}
+
+function resetPollBackoff() {
+  pollActiveElapsedMs = 0;
+  pollConsecutiveErrors = 0;
+  pollPaused = false;
+  removePollPausedNote();
+}
+
+async function refreshJobs() {
+  pollTimer = null;
+  if (document.hidden) return;
+  if (zipBusy) { schedulePollLoop(); return; }
+  if (!anyJobNeedsTimerPoll()) return;
+  const failuresBefore = totalStatusFailures();
+  try {
+    await renderJobs({ timerOnly: true });
+    pollActiveElapsedMs += pollLastDelayMs;
+    if (totalStatusFailures() > failuresBefore) pollConsecutiveErrors += 1;
+    else pollConsecutiveErrors = 0;
+  } catch {
+    pollActiveElapsedMs += pollLastDelayMs;
+    pollConsecutiveErrors += 1;
+  }
+  schedulePollLoop();
+}
+if (capsOk) schedulePollLoop();
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) {
+    if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+    return;
+  }
+  if (!anyJobNeedsTimerPoll()) return;
+  resetPollBackoff();
+  try { await renderJobs({ timerOnly: true }); } catch { /* the next tick retries */ }
+  schedulePollLoop();
+});
 
 // The homework questions at the top of the page (2.9.9): fetched
 // from the Worker (POST /package/homework, Worker 2.12.0), which

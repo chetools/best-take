@@ -251,6 +251,37 @@ export function entryPollable(entry, workerBase) {
   }
 }
 
+// Terminal job states that will not change on their own during a
+// 5-second background refresh tick: once a job is graded ('ready' with
+// its bundle cached in memory), 'failed', or 'foreign', the periodic
+// timer does not need to re-fetch it every 5 seconds. Initial page load
+// and explicit user actions still perform a full fetch so expired rows
+// clear and bundles hydrate across reloads.
+export function isTerminalJobStatus(status) {
+  return status === 'ready' || status === 'failed' || status === 'foreign';
+}
+
+export function entryNeedsTimerPoll(entry, workerBase, state, hasReadyBundle) {
+  if (!entryPollable(entry, workerBase)) return false;
+  if (!state || !state.status) return true;
+  if (state.status === 'ready') return !hasReadyBundle;
+  return !isTerminalJobStatus(state.status);
+}
+
+// Progressive backoff for the background status poll: the delay
+// (in milliseconds) before the next automatic check, given how
+// long active (visible) polling has been running and how many
+// checks in a row have failed. Returns null when automatic
+// polling should pause — after 10 minutes of active polling or
+// 6 consecutive errors — until the student explicitly retries.
+export function nextPollDelayMs(activeElapsedMs, consecutiveErrors) {
+  if (consecutiveErrors >= 6) return null;
+  if (activeElapsedMs >= 600_000) return null;
+  if (activeElapsedMs >= 300_000) return 30_000;
+  if (activeElapsedMs >= 120_000) return 15_000;
+  return 5_000;
+}
+
 export function loadJobEntries(storage) {
   const store = storage || defaultStorage();
   if (!store) return [];

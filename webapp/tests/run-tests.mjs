@@ -53,7 +53,7 @@ import {
   submitJob, fetchJobStatus, finalizeJob, fetchHomework,
   bundleChromaprintSha, verifyFingerprintContents,
   collapseSameJobEntries, entryForSentSketch,
-  generateRetrievalToken, RECOVERY_TOKEN_LENGTH, entryPollable,
+  generateRetrievalToken, RECOVERY_TOKEN_LENGTH, entryPollable, isTerminalJobStatus, entryNeedsTimerPoll, nextPollDelayMs,
 } from '../js/jobs.js';
 import { encodeRawFingerprint, decodeRawFingerprint } from '../js/fingerprint.js';
 import {
@@ -152,7 +152,8 @@ await test('wiring: the capability gate is the first screen and start-up is gate
     'gate section stands before the app sections');
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(main.includes('detectCapabilities(window).ok'), 'main.js applies capability detection (BT-3)');
-  assert.ok(main.includes('if (capsOk) setInterval(refreshJobs, 5000)'), 'jobs poll runs only when capabilities pass');
+  assert.ok(main.includes('if (capsOk) schedulePollLoop()'), 'jobs poll runs only when capabilities pass');
+  assert.ok(!main.includes('setInterval(refreshJobs'), 'jobs poll is a self-scheduling timeout loop, not a fixed interval');
   assert.ok(main.includes('if (capsOk) loadHomework()'), 'homework fetch runs only when capabilities pass');
   assert.ok(main.includes('if (capsOk && cfg.worker)'), 'Worker-info fetch runs only when capabilities pass');
   assert.ok(main.includes('if (capsOk) {\n  renderConfig();'), 'boot renders and the model load run only when capabilities pass');
@@ -3506,6 +3507,77 @@ await test('corrections (2.9.7): the document pass leaves an unresolvable slash 
   // settled.
   const plain = [{ start: 0, raw: 'a', corrected: 'Nothing uncertain here.' }];
   assert.equal(resolveDocumentChunks(plain), plain);
+});
+
+await test('polling (timer skip): terminal jobs skip periodic polls while queued/new/unhydrated jobs continue polling', () => {
+  const worker = 'https://hw-grading.carloscomail.workers.dev';
+  const entry = { pkg: 'hw1 v1', retrieval_code: 'abc12345', worker };
+  const foreignEntry = { pkg: 'hw1 v1', retrieval_code: 'abc12345', worker: 'https://other.workers.dev' };
+
+  assert.equal(isTerminalJobStatus('ready'), true);
+  assert.equal(isTerminalJobStatus('failed'), true);
+  assert.equal(isTerminalJobStatus('foreign'), true);
+  assert.equal(isTerminalJobStatus('queued'), false);
+  assert.equal(isTerminalJobStatus('claimed'), false);
+
+  // Ready with cached bundle -> skip timer poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'ready' }, true), false);
+  // Ready without cached bundle (e.g. unhydrated) -> still poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'ready' }, false), true);
+  // Failed -> skip timer poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'failed' }, false), false);
+  // Queued, claimed, or unknown (new submission / prior network error) -> poll
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'queued' }, false), true);
+  assert.equal(entryNeedsTimerPoll(entry, worker, { status: 'claimed' }, false), true);
+  assert.equal(entryNeedsTimerPoll(entry, worker, undefined, false), true);
+  // Foreign worker entry -> never poll
+  assert.equal(entryNeedsTimerPoll(foreignEntry, worker, undefined, false), false);
+});
+
+await test('polling (backoff): nextPollDelayMs gives 5s/15s/30s tiers and pauses at 10 min or 6 errors', () => {
+  // 0-2 min active polling: 5 s
+  assert.equal(nextPollDelayMs(0, 0), 5000);
+  assert.equal(nextPollDelayMs(119_999, 0), 5000);
+  // 2-5 min: 15 s (boundary at exactly 120_000)
+  assert.equal(nextPollDelayMs(120_000, 0), 15000);
+  assert.equal(nextPollDelayMs(299_999, 0), 15000);
+  // 5-10 min: 30 s (boundary at exactly 300_000)
+  assert.equal(nextPollDelayMs(300_000, 0), 30000);
+  assert.equal(nextPollDelayMs(599_999, 0), 30000);
+  // At/after 10 min of active polling: pause (null)
+  assert.equal(nextPollDelayMs(600_000, 0), null);
+  assert.equal(nextPollDelayMs(900_000, 0), null);
+  // At 6 consecutive errors: pause (null), regardless of elapsed
+  assert.equal(nextPollDelayMs(0, 6), null);
+  assert.equal(nextPollDelayMs(60_000, 7), null);
+  // Below the error cap the tier still applies
+  assert.equal(nextPollDelayMs(0, 5), 5000);
+  assert.equal(nextPollDelayMs(300_000, 5), 30000);
+});
+
+await test('polling (pause/reset semantics): accumulated active time pauses, a reset restores the 5s tier', () => {
+  // Simulate the main.js loop counters as pure values: active
+  // elapsed accumulates only by scheduled delays, and a reset
+  // (new submission, "Check status now", or visibility restore)
+  // returns both counters to zero.
+  let activeElapsedMs = 0;
+  let consecutiveErrors = 0;
+  const step = () => {
+    const delay = nextPollDelayMs(activeElapsedMs, consecutiveErrors);
+    if (delay !== null) activeElapsedMs += delay;
+    return delay;
+  };
+  // Polling stays in the 5 s tier for the first 2 minutes.
+  for (let i = 0; i < 24; i++) assert.equal(step(), 5000);
+  assert.equal(activeElapsedMs, 120_000);
+  assert.equal(nextPollDelayMs(activeElapsedMs, consecutiveErrors), 15000);
+  // Errors accumulate toward the pause cap.
+  consecutiveErrors = 6;
+  assert.equal(nextPollDelayMs(activeElapsedMs, consecutiveErrors), null);
+  // Reset semantics: counters back to zero, polling resumes at 5 s.
+  activeElapsedMs = 0;
+  consecutiveErrors = 0;
+  assert.equal(nextPollDelayMs(activeElapsedMs, consecutiveErrors), 5000);
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + skipped + ' skipped');
