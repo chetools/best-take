@@ -18,7 +18,7 @@ export function PhoneCameraView() {
   const [facing, setFacing] = useState<FacingMode>('environment');
   const [statusPacket, setStatusPacket] = useState<PhoneStatusPacket | null>(null);
   const [connected, setConnected] = useState(false);
-  const [baseStatus, setBaseStatus] = useState('Waiting to be connected');
+  const [baseStatus, setBaseStatus] = useState('Waiting for connection');
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const getSession = useCallback((): PhoneClientSession => {
@@ -35,7 +35,7 @@ export function PhoneCameraView() {
         } else if (state === 'connecting' || state === 'waiting') {
           setBaseStatus('Connecting');
         } else if (state === 'error') {
-          setBaseStatus('Waiting to be connected');
+          setBaseStatus('Waiting for connection');
         }
       });
       sessionRef.current = session;
@@ -82,7 +82,7 @@ export function PhoneCameraView() {
               setBaseStatus('Connected');
             }
           } catch {
-            if (!cancelled) setBaseStatus('Waiting to be connected');
+            if (!cancelled) setBaseStatus('Waiting for connection');
           }
         }
       } catch (err) {
@@ -130,7 +130,7 @@ export function PhoneCameraView() {
   const statusText = recording
     ? 'RECORDING'
     : statusPacket || connected
-      ? 'Connected — Standby'
+      ? 'Connected (Standby)'
       : baseStatus;
 
   return (

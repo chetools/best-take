@@ -1,7 +1,7 @@
 {
-  "name": "ClickRec",
-  "short_name": "ClickRec",
-  "description": "Dual-camera classroom Picture-in-Picture recorder with live audio-clicker start/stop, WebRTC phone camera mode, and ClickCut export.",
+  "name": "BestTake Record",
+  "short_name": "BestTake",
+  "description": "Dual-camera Picture-in-Picture recorder and browser timeline editor.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0b0d10",

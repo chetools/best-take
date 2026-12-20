@@ -1,17 +1,22 @@
-import { detectClicksFromEnvelope } from '../dsp/clickerDetector';
+import type { CleanMainStatus, TakePipSnapshot } from '../../combined/project';
 import {
-  CalibrationResult,
-  ClickerEnvelope,
   Marker,
   ProjectSettings,
   ProjectState,
   Segment,
-  SegmentRule,
   SerializedProjectSession,
   SortMode,
   StreamInfo,
   Take,
 } from '../types/project';
+import {
+  clampImageDurationSec,
+  DEFAULT_IMAGE_DURATION_SEC,
+  DEFAULT_IMAGE_TRANSFORM,
+  type ImageTransform,
+  type TakeImageOverlay,
+} from '../types/images';
+import { clampOverlayRange, sortOverlays } from './imageOverlays';
 import {
   buildSegmentsFromMarkers,
   DEFAULT_SETTINGS,
@@ -22,11 +27,13 @@ import {
 
 export type ProjectAction =
   | { type: 'ADD_TAKES'; takes: Take[] }
+  | { type: 'ADD_IMAGE_SLIDES'; slides: Take[]; insertAfterTakeId?: string | null }
   | { type: 'REMOVE_TAKE'; takeId: string }
   | { type: 'REORDER_TAKES'; activeId: string; overId: string }
   | { type: 'SET_SORT_MODE'; sortMode: SortMode }
   | { type: 'SET_ACTIVE_TAKE'; takeId: string | null }
   | { type: 'SELECT_MARKER'; markerId: string | null }
+  | { type: 'SELECT_OVERLAY'; overlayId: string | null }
   | { type: 'TOGGLE_TRIM_APPLIED'; value?: boolean }
   | { type: 'UPDATE_TAKE_SCAN_PROGRESS'; takeId: string; progress: number }
   | {
@@ -35,23 +42,47 @@ export type ProjectAction =
       duration: number;
       streamInfo: StreamInfo;
       waveformPeaks: Float32Array;
-      envelope: ClickerEnvelope;
       preservedMarkers?: Marker[];
       preservedSegments?: Segment[];
     }
   | { type: 'FAIL_TAKE_SCAN'; takeId: string; error: string }
-  | { type: 'START_TAKE_RESCAN'; takeId: string; hpfCutoffHz?: number; audioTrackIndex?: number }
-  | { type: 'SET_TAKE_SENSITIVITY'; takeId: string; sensitivity: number }
-  | { type: 'ADD_MARKER'; takeId: string; time: number; source?: 'auto' | 'manual' }
+  | { type: 'START_TAKE_RESCAN'; takeId: string; audioTrackIndex?: number }
+  | { type: 'ADD_MARKER'; takeId: string; time: number }
   | { type: 'MOVE_MARKER'; takeId: string; markerId: string; time: number }
   | { type: 'DELETE_MARKER'; takeId: string; markerId: string }
-  | { type: 'RESET_AUTO_MARKERS'; takeId: string }
   | { type: 'TOGGLE_SEGMENT'; takeId: string; segmentId: string }
-  | { type: 'APPLY_SEGMENT_RULE'; rule: SegmentRule; applyToAllTakes?: boolean }
-  | { type: 'UPDATE_SETTINGS'; settings: Partial<ProjectSettings>; applyPaddingToAll?: boolean }
-  | { type: 'SET_TAKE_PADDING'; takeId: string; clickPaddingSec: number }
-  | { type: 'APPLY_CALIBRATION'; takeId: string | null; calibration: CalibrationResult; applyToAll: boolean }
-  | { type: 'RESTORE_SESSION_METADATA'; session: SerializedProjectSession }
+  | { type: 'UPDATE_SLIDE_DURATION'; takeId: string; durationSec: number }
+  | { type: 'UPDATE_SLIDE_TRANSFORM'; takeId: string; transform: ImageTransform }
+  | { type: 'ADD_TAKE_OVERLAY'; takeId: string; overlay: TakeImageOverlay }
+  | {
+      type: 'UPDATE_TAKE_OVERLAY';
+      takeId: string;
+      overlayId: string;
+      patch: Partial<TakeImageOverlay>;
+      clampMode?: 'move' | 'resize-start' | 'resize-end';
+    }
+  | { type: 'DELETE_TAKE_OVERLAY'; takeId: string; overlayId: string }
+  | { type: 'UPDATE_SETTINGS'; settings: Partial<ProjectSettings> }
+  | {
+      type: 'SYNC_TAKE_HOST_METADATA';
+      updates: Array<{
+        takeId: string;
+        cleanMainFile?: File | null;
+        cleanMainStatus?: CleanMainStatus;
+        pipHistory?: TakePipSnapshot[];
+        recordedAt?: number;
+      }>;
+    }
+  | {
+      type: 'HYDRATE_IMAGE_FILES';
+      imageFiles: ReadonlyMap<string, File>;
+      session?: SerializedProjectSession | null;
+    }
+  | {
+      type: 'RESTORE_SESSION_METADATA';
+      session: SerializedProjectSession;
+      imageFiles?: ReadonlyMap<string, File>;
+    }
   | { type: 'CLEAR_PROJECT' }
   | { type: 'UNDO' }
   | { type: 'REDO' };
@@ -69,6 +100,7 @@ export function createInitialProjectState(): ProjectState {
     takes: [],
     activeTakeId: null,
     selectedMarkerId: null,
+    selectedOverlayId: null,
     sortMode: 'obs_filename',
     trimApplied: false,
     settings: { ...DEFAULT_SETTINGS },
@@ -80,6 +112,62 @@ export function createInitialStoreState(): ProjectStoreState {
     present: createInitialProjectState(),
     past: [],
     future: [],
+  };
+}
+
+export function createImageSlideTake(
+  file: File,
+  imageFilename: string,
+  naturalWidth: number,
+  naturalHeight: number,
+  durationSec = DEFAULT_IMAGE_DURATION_SEC,
+  id?: string,
+): Take {
+  const duration = clampImageDurationSec(durationSec);
+  const w = naturalWidth > 0 ? naturalWidth : 1920;
+  const h = naturalHeight > 0 ? naturalHeight : 1080;
+  return {
+    id: id ?? `slide-${crypto.randomUUID()}`,
+    file,
+    filename: imageFilename,
+    fileSize: file.size,
+    container: 'mp4',
+    duration,
+    obsTimestamp: null,
+    lastModified: file.lastModified,
+    streamInfo: {
+      videoCodec: '',
+      videoCodecString: '',
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      rotation: 0,
+      descriptionHex: '',
+      audioCodec: '',
+      sampleRate: 48000,
+      channels: 2,
+      audioTracks: [],
+    },
+    selectedAudioTrackIndex: 0,
+    markers: [],
+    segments: [
+      {
+        id: 'seg-slide',
+        start: 0,
+        end: duration,
+        role: 'middle',
+        excluded: false,
+      },
+    ],
+    waveformPeaks: new Float32Array(0),
+    scanStatus: 'ready',
+    scanProgress: 1,
+    kind: 'image',
+    imageFilename,
+    imageTransform: DEFAULT_IMAGE_TRANSFORM(w, h),
+    naturalWidth: w,
+    naturalHeight: h,
+    overlays: [],
   };
 }
 
@@ -113,13 +201,9 @@ export function createPendingTake(
       audioTracks: [],
     },
     selectedAudioTrackIndex: settings.defaultAudioTrackIndex,
-    sensitivity: 0.55,
-    hpfCutoffHz: settings.defaultHpfCutoffHz,
-    clickPaddingSec: settings.globalClickPaddingSec,
     markers: [],
     segments: [],
     waveformPeaks: new Float32Array(0),
-    envelope: null,
     scanStatus: 'scanning',
     scanProgress: 0,
   };
@@ -133,27 +217,30 @@ function arrayMove<T>(arr: T[], from: number, to: number): T[] {
 }
 
 const UNDOABLE_ACTIONS = new Set<ProjectAction['type']>([
+  'ADD_IMAGE_SLIDES',
   'REMOVE_TAKE',
   'REORDER_TAKES',
   'SET_SORT_MODE',
-  'SET_TAKE_SENSITIVITY',
   'ADD_MARKER',
   'MOVE_MARKER',
   'DELETE_MARKER',
-  'RESET_AUTO_MARKERS',
   'TOGGLE_SEGMENT',
-  'APPLY_SEGMENT_RULE',
+  'UPDATE_SLIDE_DURATION',
+  'UPDATE_SLIDE_TRANSFORM',
+  'ADD_TAKE_OVERLAY',
+  'UPDATE_TAKE_OVERLAY',
+  'DELETE_TAKE_OVERLAY',
   'UPDATE_SETTINGS',
-  'SET_TAKE_PADDING',
-  'APPLY_CALIBRATION',
 ]);
 
 function applyProjectAction(state: ProjectState, action: ProjectAction): ProjectState {
   switch (action.type) {
     case 'ADD_TAKES': {
-      const existingKeys = new Set(state.takes.map((t) => `${t.filename}:${t.fileSize}`));
+      const existingKeys = new Set(
+        state.takes.filter((t) => t.kind !== 'image').map((t) => `${t.filename}:${t.fileSize}`),
+      );
       const uniqueNew = action.takes.filter(
-        (t) => !existingKeys.has(`${t.filename}:${t.fileSize}`),
+        (t) => t.kind === 'image' || !existingKeys.has(`${t.filename}:${t.fileSize}`),
       );
       if (uniqueNew.length === 0) return state;
       const merged = sortTakes([...state.takes, ...uniqueNew], state.sortMode);
@@ -161,6 +248,29 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         ...state,
         takes: merged,
         activeTakeId: state.activeTakeId ?? merged[0]?.id ?? null,
+      };
+    }
+
+    case 'ADD_IMAGE_SLIDES': {
+      if (action.slides.length === 0) return state;
+      const anchorId =
+        action.insertAfterTakeId !== undefined
+          ? action.insertAfterTakeId
+          : state.activeTakeId;
+      const idx = anchorId ? state.takes.findIndex((t) => t.id === anchorId) : -1;
+      const nextTakes = [...state.takes];
+      if (idx >= 0) {
+        nextTakes.splice(idx + 1, 0, ...action.slides);
+      } else {
+        nextTakes.push(...action.slides);
+      }
+      return {
+        ...state,
+        sortMode: 'manual',
+        takes: nextTakes,
+        activeTakeId: action.slides[0].id,
+        selectedMarkerId: null,
+        selectedOverlayId: null,
       };
     }
 
@@ -175,6 +285,7 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         takes: nextTakes,
         activeTakeId: nextActive,
         selectedMarkerId: null,
+        selectedOverlayId: null,
       };
     }
 
@@ -203,6 +314,7 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         ...state,
         activeTakeId: action.takeId,
         selectedMarkerId: null,
+        selectedOverlayId: null,
       };
     }
 
@@ -210,6 +322,15 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
       return {
         ...state,
         selectedMarkerId: action.markerId,
+        ...(action.markerId ? { selectedOverlayId: null } : {}),
+      };
+    }
+
+    case 'SELECT_OVERLAY': {
+      return {
+        ...state,
+        selectedOverlayId: action.overlayId,
+        ...(action.overlayId ? { selectedMarkerId: null } : {}),
       };
     }
 
@@ -236,31 +357,17 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         ...state,
         takes: state.takes.map((t) => {
           if (t.id !== action.takeId) return t;
-          const autoMarkers = detectClicksFromEnvelope(
-            action.envelope,
-            t.sensitivity,
-            action.duration,
-            t.id.slice(0, 8),
-          );
-          const manualMarkers = t.markers.filter((m) => m.source === 'manual');
           const markers = action.preservedMarkers
             ? normalizeMarkers(action.preservedMarkers, action.duration)
-            : normalizeMarkers([...autoMarkers, ...manualMarkers], action.duration);
+            : normalizeMarkers(t.markers, action.duration);
           const segments = action.preservedSegments
             ? action.preservedSegments
-            : buildSegmentsFromMarkers(
-                action.duration,
-                markers,
-                state.settings.segmentRule,
-                t.segments,
-                false,
-              );
+            : buildSegmentsFromMarkers(action.duration, markers, t.segments, false);
           return {
             ...t,
             duration: action.duration,
             streamInfo: action.streamInfo,
             waveformPeaks: action.waveformPeaks,
-            envelope: action.envelope,
             markers,
             segments,
             scanStatus: 'ready',
@@ -289,7 +396,6 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
           t.id === action.takeId
             ? {
                 ...t,
-                hpfCutoffHz: action.hpfCutoffHz ?? t.hpfCutoffHz,
                 selectedAudioTrackIndex: action.audioTrackIndex ?? t.selectedAudioTrackIndex,
                 scanStatus: 'scanning',
                 scanProgress: 0,
@@ -300,40 +406,6 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
       };
     }
 
-    case 'SET_TAKE_SENSITIVITY': {
-      return {
-        ...state,
-        takes: state.takes.map((t) => {
-          if (t.id !== action.takeId) return t;
-          const sensitivity = Math.min(1, Math.max(0, action.sensitivity));
-          if (!t.envelope) {
-            return { ...t, sensitivity };
-          }
-          const autoMarkers = detectClicksFromEnvelope(
-            t.envelope,
-            sensitivity,
-            t.duration,
-            t.id.slice(0, 8),
-          );
-          const manualMarkers = t.markers.filter((m) => m.source === 'manual');
-          const markers = normalizeMarkers([...autoMarkers, ...manualMarkers], t.duration);
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            t.segments,
-            true,
-          );
-          return {
-            ...t,
-            sensitivity,
-            markers,
-            segments,
-          };
-        }),
-      };
-    }
-
     case 'ADD_MARKER': {
       let createdMarkerId: string | null = null;
       const nextTakes = state.takes.map((t) => {
@@ -341,17 +413,11 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         const newMarker: Marker = {
           id: `manual-${crypto.randomUUID().slice(0, 8)}`,
           time: Number(action.time.toFixed(4)),
-          source: action.source ?? 'manual',
+          source: 'manual',
         };
         createdMarkerId = newMarker.id;
         const markers = normalizeMarkers([...t.markers, newMarker], t.duration);
-        const segments = buildSegmentsFromMarkers(
-          t.duration,
-          markers,
-          state.settings.segmentRule,
-          t.segments,
-          true,
-        );
+        const segments = buildSegmentsFromMarkers(t.duration, markers, t.segments, true);
         return { ...t, markers, segments };
       });
       return {
@@ -372,13 +438,7 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
               : m,
           );
           const markers = normalizeMarkers(updated, t.duration);
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            t.segments,
-            true,
-          );
+          const segments = buildSegmentsFromMarkers(t.duration, markers, t.segments, true);
           return { ...t, markers, segments };
         }),
       };
@@ -392,37 +452,7 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         takes: state.takes.map((t) => {
           if (t.id !== action.takeId) return t;
           const markers = t.markers.filter((m) => m.id !== action.markerId);
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            t.segments,
-            true,
-          );
-          return { ...t, markers, segments };
-        }),
-      };
-    }
-
-    case 'RESET_AUTO_MARKERS': {
-      return {
-        ...state,
-        selectedMarkerId: null,
-        takes: state.takes.map((t) => {
-          if (t.id !== action.takeId || !t.envelope) return t;
-          const markers = detectClicksFromEnvelope(
-            t.envelope,
-            t.sensitivity,
-            t.duration,
-            t.id.slice(0, 8),
-          );
-          const segments = buildSegmentsFromMarkers(
-            t.duration,
-            markers,
-            state.settings.segmentRule,
-            undefined,
-            false,
-          );
+          const segments = buildSegmentsFromMarkers(t.duration, markers, t.segments, true);
           return { ...t, markers, segments };
         }),
       };
@@ -445,106 +475,199 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
       };
     }
 
-    case 'APPLY_SEGMENT_RULE': {
-      const nextSettings: ProjectSettings = {
-        ...state.settings,
-        segmentRule: action.rule,
-      };
+    case 'UPDATE_SLIDE_DURATION': {
+      const dur = clampImageDurationSec(action.durationSec);
       return {
         ...state,
-        settings: nextSettings,
-        takes: action.applyToAllTakes
-          ? state.takes.map((t) => ({
-              ...t,
-              segments: buildSegmentsFromMarkers(
-                t.duration,
-                t.markers,
-                action.rule,
-                undefined,
-                false,
-              ),
-            }))
-          : state.takes,
-      };
-    }
-
-    case 'UPDATE_SETTINGS': {
-      const nextSettings: ProjectSettings = {
-        ...state.settings,
-        ...action.settings,
-      };
-      return {
-        ...state,
-        settings: nextSettings,
-        takes:
-          action.applyPaddingToAll && action.settings.globalClickPaddingSec !== undefined
-            ? state.takes.map((t) => ({
-                ...t,
-                clickPaddingSec: nextSettings.globalClickPaddingSec,
-              }))
-            : state.takes,
-      };
-    }
-
-    case 'SET_TAKE_PADDING': {
-      return {
-        ...state,
-        takes: state.takes.map((t) =>
-          t.id === action.takeId
-            ? { ...t, clickPaddingSec: Math.max(0, Math.min(2, action.clickPaddingSec)) }
-            : t,
-        ),
-      };
-    }
-
-    case 'APPLY_CALIBRATION': {
-      const { recommendedCutoffHz, recommendedSensitivity } = action.calibration;
-      return {
-        ...state,
-        settings: action.applyToAll
-          ? { ...state.settings, defaultHpfCutoffHz: recommendedCutoffHz }
-          : state.settings,
         takes: state.takes.map((t) => {
-          if (!action.applyToAll && t.id !== action.takeId) return t;
+          if (t.id !== action.takeId || t.kind !== 'image') return t;
+          const prevSeg = t.segments[0];
           return {
             ...t,
-            sensitivity: recommendedSensitivity,
-            hpfCutoffHz: recommendedCutoffHz,
-            scanStatus: 'scanning',
-            scanProgress: 0,
+            duration: dur,
+            segments: [
+              {
+                id: prevSeg?.id ?? 'seg-slide',
+                start: 0,
+                end: dur,
+                role: 'middle',
+                excluded: Boolean(prevSeg?.excluded),
+              },
+            ],
           };
         }),
       };
     }
 
+    case 'UPDATE_SLIDE_TRANSFORM': {
+      return {
+        ...state,
+        takes: state.takes.map((t) =>
+          t.id === action.takeId && t.kind === 'image'
+            ? { ...t, imageTransform: action.transform }
+            : t,
+        ),
+      };
+    }
+
+    case 'ADD_TAKE_OVERLAY': {
+      return {
+        ...state,
+        selectedOverlayId: action.overlay.id,
+        selectedMarkerId: null,
+        takes: state.takes.map((t) => {
+          if (t.id !== action.takeId || t.kind === 'image') return t;
+          const nextOverlays = sortOverlays([...(t.overlays ?? []), action.overlay]);
+          return { ...t, overlays: nextOverlays };
+        }),
+      };
+    }
+
+    case 'UPDATE_TAKE_OVERLAY': {
+      return {
+        ...state,
+        takes: state.takes.map((t) => {
+          if (t.id !== action.takeId || t.kind === 'image') return t;
+          const existing = t.overlays ?? [];
+          const target = existing.find((ov) => ov.id === action.overlayId);
+          if (!target) return t;
+          const merged: TakeImageOverlay = { ...target, ...action.patch };
+          if (
+            action.patch.startSec !== undefined ||
+            action.patch.endSec !== undefined ||
+            action.clampMode !== undefined
+          ) {
+            const clamped = clampOverlayRange(
+              existing,
+              action.overlayId,
+              merged.startSec,
+              merged.endSec,
+              t.duration > 0 ? t.duration : merged.endSec,
+              action.clampMode ?? 'move',
+            );
+            merged.startSec = clamped.startSec;
+            merged.endSec = clamped.endSec;
+          }
+          const updated = existing.map((ov) => (ov.id === action.overlayId ? merged : ov));
+          return { ...t, overlays: sortOverlays(updated) };
+        }),
+      };
+    }
+
+    case 'DELETE_TAKE_OVERLAY': {
+      return {
+        ...state,
+        selectedOverlayId:
+          state.selectedOverlayId === action.overlayId ? null : state.selectedOverlayId,
+        takes: state.takes.map((t) => {
+          if (t.id !== action.takeId || !t.overlays) return t;
+          return {
+            ...t,
+            overlays: t.overlays.filter((ov) => ov.id !== action.overlayId),
+          };
+        }),
+      };
+    }
+
+    case 'UPDATE_SETTINGS': {
+      return {
+        ...state,
+        settings: { ...state.settings, ...action.settings },
+      };
+    }
+
     case 'RESTORE_SESSION_METADATA': {
-      const { session } = action;
+      const { session, imageFiles } = action;
       const byExact = new Map(
         session.takes.map((st) => [`${st.filename}:${st.fileSize}`, st]),
       );
       const byName = new Map(session.takes.map((st) => [st.filename, st]));
+      const matchedSessionNames = new Set<string>();
+
+      const hydrateOverlays = (
+        rawOverlays: readonly Omit<TakeImageOverlay, 'imageFile'>[] | undefined,
+      ): TakeImageOverlay[] | undefined => {
+        if (!rawOverlays || rawOverlays.length === 0) return undefined;
+        return sortOverlays(
+          rawOverlays.map((ov) => {
+            const file = imageFiles?.get(ov.imageFilename);
+            return {
+              ...ov,
+              ...(file ? { imageFile: file } : {}),
+            };
+          }),
+        );
+      };
+
       const restoredTakes = state.takes.map((t) => {
         const match =
           byExact.get(`${t.filename}:${t.fileSize}`) ?? byName.get(t.filename);
         if (!match) return t;
+        matchedSessionNames.add(match.filename);
+
+        if (match.kind === 'image' || t.kind === 'image') {
+          const dur = clampImageDurationSec(match.duration ?? t.duration);
+          const segs =
+            match.segments.length > 0
+              ? match.segments
+              : [
+                  {
+                    id: 'seg-slide',
+                    start: 0,
+                    end: dur,
+                    role: 'middle' as const,
+                    excluded: false,
+                  },
+                ];
+          return {
+            ...t,
+            kind: 'image' as const,
+            duration: dur,
+            segments: segs,
+            imageFilename: match.imageFilename ?? t.imageFilename ?? t.filename,
+            imageTransform: match.imageTransform ?? t.imageTransform,
+            naturalWidth: match.naturalWidth ?? t.naturalWidth,
+            naturalHeight: match.naturalHeight ?? t.naturalHeight,
+          };
+        }
+
         const segments =
           match.segments.length > 0 && t.duration > 0
             ? match.segments
-            : buildSegmentsFromMarkers(
-                t.duration,
-                match.markers,
-                session.settings.segmentRule,
-              );
+            : buildSegmentsFromMarkers(t.duration, match.markers);
+        const overlays = hydrateOverlays(match.overlays);
         return {
           ...t,
           selectedAudioTrackIndex: match.selectedAudioTrackIndex,
-          sensitivity: match.sensitivity,
-          hpfCutoffHz: match.hpfCutoffHz,
-          clickPaddingSec: match.clickPaddingSec,
-          markers: match.markers,
+          markers: normalizeMarkers(
+            match.markers,
+            t.duration > 0 ? t.duration : Number.MAX_SAFE_INTEGER,
+          ),
           segments,
+          ...(overlays ? { overlays } : {}),
         };
       });
+
+      // Rehydrate standalone image slides stored in the session that were not already in state.takes
+      if (imageFiles) {
+        for (const st of session.takes) {
+          if (st.kind !== 'image' || matchedSessionNames.has(st.filename)) continue;
+          const imgKey = st.imageFilename ?? st.filename;
+          const file = imageFiles.get(imgKey);
+          if (!file) continue;
+          const dur = clampImageDurationSec(st.duration ?? DEFAULT_IMAGE_DURATION_SEC);
+          const slide = createImageSlideTake(
+            file,
+            imgKey,
+            st.naturalWidth ?? 1920,
+            st.naturalHeight ?? 1080,
+            dur,
+          );
+          if (st.imageTransform) slide.imageTransform = st.imageTransform;
+          if (st.segments.length > 0) slide.segments = st.segments;
+          restoredTakes.push(slide);
+        }
+      }
 
       // Preserve saved take ordering when filenames match
       const orderIndex = new Map(session.takes.map((st, idx) => [st.filename, idx]));
@@ -565,6 +688,100 @@ function applyProjectAction(state: ProjectState, action: ProjectAction): Project
         takes: sorted,
         activeTakeId: sorted[0]?.id ?? state.activeTakeId,
       };
+    }
+
+    case 'SYNC_TAKE_HOST_METADATA': {
+      if (action.updates.length === 0) return state;
+      const byId = new Map(action.updates.map((u) => [u.takeId, u]));
+      let changed = false;
+      const nextTakes = state.takes.map((t) => {
+        const upd = byId.get(t.id);
+        if (!upd) return t;
+        const nextCleanFile =
+          upd.cleanMainFile !== undefined ? upd.cleanMainFile : t.cleanMainFile;
+        const nextCleanStatus =
+          upd.cleanMainStatus !== undefined ? upd.cleanMainStatus : t.cleanMainStatus;
+        const nextPipHistory =
+          upd.pipHistory !== undefined ? upd.pipHistory : t.pipHistory;
+        const nextRecordedAt =
+          upd.recordedAt !== undefined ? upd.recordedAt : t.recordedAt;
+        if (
+          nextCleanFile === t.cleanMainFile &&
+          nextCleanStatus === t.cleanMainStatus &&
+          nextPipHistory === t.pipHistory &&
+          nextRecordedAt === t.recordedAt
+        ) {
+          return t;
+        }
+        changed = true;
+        return {
+          ...t,
+          cleanMainFile: nextCleanFile,
+          cleanMainStatus: nextCleanStatus,
+          pipHistory: nextPipHistory,
+          recordedAt: nextRecordedAt,
+        };
+      });
+      return changed ? { ...state, takes: nextTakes } : state;
+    }
+
+    case 'HYDRATE_IMAGE_FILES': {
+      const { imageFiles, session } = action;
+      if (imageFiles.size === 0) return state;
+      let changed = false;
+      const nextTakes = state.takes.map((t) => {
+        if (t.kind === 'image') {
+          const key = t.imageFilename ?? t.filename;
+          const file = imageFiles.get(key);
+          if (file && t.file !== file) {
+            changed = true;
+            return { ...t, file, fileSize: file.size };
+          }
+          return t;
+        }
+        if (t.overlays && t.overlays.length > 0) {
+          let ovChanged = false;
+          const nextOverlays = t.overlays.map((ov) => {
+            if (ov.imageFile) return ov;
+            const file = imageFiles.get(ov.imageFilename);
+            if (file) {
+              ovChanged = true;
+              return { ...ov, imageFile: file };
+            }
+            return ov;
+          });
+          if (ovChanged) {
+            changed = true;
+            return { ...t, overlays: nextOverlays };
+          }
+        }
+        return t;
+      });
+
+      if (session) {
+        const existingNames = new Set(nextTakes.map((t) => t.filename));
+        for (const st of session.takes) {
+          if (st.kind !== 'image' || existingNames.has(st.filename)) continue;
+          const imgKey = st.imageFilename ?? st.filename;
+          const file = imageFiles.get(imgKey);
+          if (!file) continue;
+          const dur = clampImageDurationSec(st.duration ?? DEFAULT_IMAGE_DURATION_SEC);
+          const slide = createImageSlideTake(
+            file,
+            imgKey,
+            st.naturalWidth ?? 1920,
+            st.naturalHeight ?? 1080,
+            dur,
+          );
+          if (st.imageTransform) slide.imageTransform = st.imageTransform;
+          if (st.segments.length > 0) slide.segments = st.segments;
+          nextTakes.push(slide);
+          existingNames.add(slide.filename);
+          changed = true;
+        }
+      }
+
+      return changed ? { ...state, takes: nextTakes } : state;
     }
 
     case 'CLEAR_PROJECT': {

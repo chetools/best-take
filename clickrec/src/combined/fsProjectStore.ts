@@ -31,6 +31,32 @@ export class FsProjectStore implements ProjectStore {
     return this.fileHandle(name, true);
   }
 
+  async getFile(name: string): Promise<File | null> {
+    try {
+      const handle = await this.fileHandle(name);
+      return await handle.getFile();
+    } catch {
+      return null;
+    }
+  }
+
+  async getFileSize(name: string): Promise<number | null> {
+    const file = await this.getFile(name);
+    return file ? file.size : null;
+  }
+
+  async writeBlob(name: string, blob: Blob): Promise<void> {
+    const handle = await this.fileHandle(name, true);
+    const writable = await handle.createWritable();
+    try {
+      await writable.write(blob);
+      await writable.close();
+    } catch (err) {
+      await writable.abort().catch(() => {});
+      throw err;
+    }
+  }
+
   async writeFile(name: string, data: Uint8Array): Promise<void> {
     const handle = await this.fileHandle(name, true);
     const writable = await handle.createWritable();
@@ -44,9 +70,9 @@ export class FsProjectStore implements ProjectStore {
   }
 
   async readFile(name: string): Promise<Uint8Array | null> {
+    const file = await this.getFile(name);
+    if (!file) return null;
     try {
-      const handle = await this.fileHandle(name);
-      const file = await handle.getFile();
       return new Uint8Array(await file.arrayBuffer());
     } catch {
       return null;
@@ -78,15 +104,19 @@ export class FsProjectStore implements ProjectStore {
   async renameFile(from: string, to: string): Promise<void> {
     const handle = (await this.fileHandle(from)) as MovableFileHandle;
     if (typeof handle.move === 'function') {
-      await handle.move(to);
-      return;
+      try {
+        await handle.move(to);
+        return;
+      } catch {
+        // Fall through to copy-then-delete fallback if move() throws.
+      }
     }
     // Fallback: copy the completed temporary file to its final name,
     // then remove the temporary. The final name only ever receives
     // complete content.
-    const data = await this.readFile(from);
-    if (!data) throw new Error(`Cannot rename missing file "${from}".`);
-    await this.writeFile(to, data);
+    const file = await this.getFile(from);
+    if (!file) throw new Error(`Cannot rename missing file "${from}".`);
+    await this.writeBlob(to, file);
     await this.deleteFile(from);
   }
 }

@@ -165,7 +165,7 @@ describe('edit-state fields and v1 compatibility', () => {
       sizeBytes: 1,
       status: 'closed',
       createdAt: 0,
-      markers: [{ id: 'm1', timeSec: 3.5, source: 'auto' }],
+      markers: [{ id: 'm1', timeSec: 3.5, source: 'manual' }],
       identity: 'take-a',
       fingerprint: 'fnv1a-deadbeef',
     });
@@ -259,10 +259,12 @@ describe('rebuildProjectFromScan', () => {
     expect(manifest.timeline).toEqual([]);
   });
 
-  it('excludes Exports entries, non-MP4 files, and temporary/partial names', () => {
+  it('excludes Exports, CleanMainSource, Images entries, non-MP4 files, and temporary/partial names', () => {
     const manifest = rebuildProjectFromScan('Recovered', format, [
       { name: 'Exports/final.mp4', createdAt: 1 },
       { name: 'exports/lower.mp4', createdAt: 2 },
+      { name: 'CleanMainSource/clean.mp4', createdAt: 2 },
+      { name: 'Images/slide.png', createdAt: 2 },
       { name: 'notes.txt', createdAt: 3 },
       { name: 'take-x.partial.webm', createdAt: 4 },
       { name: 'take-y.mp4.tmp', createdAt: 5 },

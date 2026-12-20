@@ -135,4 +135,15 @@ describe('folder-and-counter file names through the lifecycle', () => {
     expect(names).toContain('MyHomework-2.mp4');
     expect(names).not.toContain('MyHomework-2.partial.webm');
   });
+
+  it('skips counters already present in existing disk file names', () => {
+    const manifest = createProjectManifest('H', format, 'p1', 0);
+    const alloc = allocateTakeNumber(manifest, [
+      'CHE234Homework2-1.mp4',
+      'CHE234Homework2-4.partial.webm',
+      'unrelated.txt',
+    ]);
+    expect(alloc.number).toBe(5);
+    expect(alloc.manifest.nextTakeNumber).toBe(6);
+  });
 });

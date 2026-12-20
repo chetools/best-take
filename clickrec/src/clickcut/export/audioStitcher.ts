@@ -87,6 +87,11 @@ export class StreamingPcmCrossfader {
 
   private atSegmentStart = true;
   private isFirstTimelineSegment = true;
+  private initialFadeCursor = 0;
+  private crossfadeTotalLen = 0;
+  private crossfadeCursor = 0;
+  private totalInputFrames = 0;
+  private consumedOverlapFrames = 0;
   private emittedFrames = 0;
 
   constructor(
@@ -109,7 +114,24 @@ export class StreamingPcmCrossfader {
     return this.emittedFrames;
   }
 
+  get pendingTailFrames(): number {
+    return this.prevTailLen;
+  }
+
+  get netTimelineFrames(): number {
+    return this.totalInputFrames - this.consumedOverlapFrames;
+  }
+
   async beginSegment(emit: PcmChunkEmitter): Promise<void> {
+    if (this.totalInputFrames > 0) {
+      this.isFirstTimelineSegment = false;
+    }
+    // Flush any unconsumed prevTail if the prior segment had fewer samples than prevTail
+    if (this.prevTailLen > 0) {
+      const rem = this.prevTail.map((p) => p.slice(0, this.prevTailLen));
+      await this.pushToStage(rem, this.prevTailLen, emit);
+      this.prevTailLen = 0;
+    }
     // Move holdTail from previous segment into prevTail for crossfade with incoming head
     if (this.holdTailLen > 0) {
       for (let c = 0; c < this.channels; c++) {
@@ -118,6 +140,8 @@ export class StreamingPcmCrossfader {
       this.prevTailLen = this.holdTailLen;
       this.holdTailLen = 0;
     }
+    this.crossfadeTotalLen = this.prevTailLen;
+    this.crossfadeCursor = 0;
     this.atSegmentStart = true;
     await this.flushFullStageChunks(emit);
   }
@@ -128,32 +152,43 @@ export class StreamingPcmCrossfader {
   ): Promise<void> {
     const incomingLen = planes[0]?.length ?? 0;
     if (incomingLen === 0) return;
+    this.totalInputFrames += incomingLen;
 
     let offset = 0;
 
     // 1. Handle fade-in (first segment) or crossfade with prevTail (subsequent segments)
     if (this.atSegmentStart) {
       if (this.isFirstTimelineSegment) {
-        this.isFirstTimelineSegment = false;
-        const fadeLen = Math.min(this.crossfadeFrames, incomingLen);
-        const faded: Float32Array[] = planes.map((p) => {
-          const slice = p.slice(0, fadeLen);
-          for (let i = 0; i < fadeLen; i++) {
-            const gain = 0.5 * (1 - Math.cos((Math.PI * (i + 0.5)) / fadeLen));
-            slice[i] *= gain;
-          }
-          return slice;
-        });
-        await this.appendHoldable(faded, fadeLen, emit);
-        offset = fadeLen;
-        this.atSegmentStart = false;
+        const remainingFade = this.crossfadeFrames - this.initialFadeCursor;
+        const fadeCount = Math.min(remainingFade, incomingLen);
+        if (fadeCount > 0) {
+          const totalFade = this.crossfadeFrames;
+          const cursor = this.initialFadeCursor;
+          const faded: Float32Array[] = planes.map((p) => {
+            const slice = p.slice(0, fadeCount);
+            for (let i = 0; i < fadeCount; i++) {
+              const gain = 0.5 * (1 - Math.cos((Math.PI * (cursor + i + 0.5)) / totalFade));
+              slice[i] *= gain;
+            }
+            return slice;
+          });
+          await this.appendHoldable(faded, fadeCount, emit);
+          this.initialFadeCursor += fadeCount;
+          offset = fadeCount;
+        }
+        if (this.initialFadeCursor >= this.crossfadeFrames) {
+          this.isFirstTimelineSegment = false;
+          this.atSegmentStart = false;
+        }
       } else if (this.prevTailLen > 0) {
         const overlap = Math.min(this.prevTailLen, incomingLen);
+        const totalCross = Math.max(this.crossfadeTotalLen, overlap);
+        const cursor = this.crossfadeCursor;
         const mixed = planes.map((p, c) => {
           const out = new Float32Array(overlap);
           const prev = this.prevTail[c];
           for (let i = 0; i < overlap; i++) {
-            const phase = (Math.PI * (i + 0.5)) / overlap;
+            const phase = (Math.PI * (cursor + i + 0.5)) / totalCross;
             const gOut = 0.5 * (1 + Math.cos(phase));
             const gIn = 0.5 * (1 - Math.cos(phase));
             out[i] = prev[i] * gOut + p[i] * gIn;
@@ -161,6 +196,8 @@ export class StreamingPcmCrossfader {
           return out;
         });
         await this.pushToStage(mixed, overlap, emit);
+        this.consumedOverlapFrames += overlap;
+        this.crossfadeCursor += overlap;
         // If incoming chunk happened to be smaller than prevTail, shift remaining prevTail
         if (overlap < this.prevTailLen) {
           const rem = this.prevTailLen - overlap;
@@ -334,6 +371,7 @@ export async function stitchAudioIntervalsToSource(
     totalDuration += Math.max(0, item.interval.end - item.interval.start);
   }
   let processedDuration = 0;
+  let cumulativeVideoSec = 0;
 
   for (const { interval, audioTrack } of items) {
     if (signal?.aborted) {
@@ -342,14 +380,25 @@ export async function stitchAudioIntervalsToSource(
     await stitcher.beginSegment(emitChunk);
 
     const intervalLenSec = Math.max(0, interval.end - interval.start);
-    const expectedFrames = Math.round(intervalLenSec * targetSampleRate);
+    cumulativeVideoSec += intervalLenSec;
+    const overlapCompFrames = stitcher.pendingTailFrames;
+    const targetCumulativeNetFrames = Math.round(cumulativeVideoSec * targetSampleRate);
+    const expectedFrames = Math.max(
+      0,
+      targetCumulativeNetFrames - stitcher.netTimelineFrames + overlapCompFrames,
+    );
+    const overlapSec = overlapCompFrames / targetSampleRate;
+    const preOverlapSec = Math.min(interval.start, overlapSec);
+    const postOverlapSec = Math.max(0, overlapSec - preOverlapSec);
+    const audioWindowStart = interval.start - preOverlapSec;
+    const audioWindowEnd = interval.end + postOverlapSec;
     let pushedFrames = 0;
 
-    if (audioTrack) {
+    if (audioTrack && expectedFrames > 0) {
       const preRoll = Math.max(0.08, (await audioTrack.getPreRollDuration()) ?? 0.05);
-      const decodeStart = Math.max(0, interval.start - preRoll);
+      const decodeStart = Math.max(0, audioWindowStart - preRoll);
       const sink = new AudioSampleSink(audioTrack);
-      const iter = sink.samples(decodeStart, interval.end + 0.03);
+      const iter = sink.samples(decodeStart, audioWindowEnd + 0.03);
 
       try {
         for await (const sample of iter) {
@@ -363,16 +412,16 @@ export async function stitchAudioIntervalsToSource(
             const sampleStart = sample.timestamp;
             const sampleEnd = sampleStart + totalFrames / sampleRate;
 
-            if (sampleEnd <= interval.start) continue;
-            if (sampleStart >= interval.end) break;
+            if (sampleEnd <= audioWindowStart) continue;
+            if (sampleStart >= audioWindowEnd) break;
 
             const frameOffset = Math.max(
               0,
-              Math.floor((interval.start - sampleStart) * sampleRate),
+              Math.floor((audioWindowStart - sampleStart) * sampleRate),
             );
             const endFrame = Math.min(
               totalFrames,
-              Math.ceil((interval.end - sampleStart) * sampleRate),
+              Math.ceil((audioWindowEnd - sampleStart) * sampleRate),
             );
             const copyFrames = endFrame - frameOffset;
             if (copyFrames <= 0) continue;
@@ -414,7 +463,7 @@ export async function stitchAudioIntervalsToSource(
       }
     }
 
-    // Pad remaining sample budget with exact silence to lock A/V sync across 30+ takes
+    // Pad remaining sample budget with exact silence to lock A/V sync across 30+ cuts
     if (pushedFrames < expectedFrames) {
       let rem = expectedFrames - pushedFrames;
       while (rem > 0) {

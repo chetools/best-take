@@ -77,7 +77,7 @@ function synthesizeDemoAudioBuffer(spec: DemoClipSpec, sampleRate = 48000): Audi
   const dataL = new Float32Array(totalSamples);
   const dataR = new Float32Array(totalSamples);
 
-  // Deterministic pseudo-random helper for metallic clicker transient burst
+  // Deterministic pseudo-random helper for metallic click transient burst
   let seed = spec.takeNumber * 1337 + 42;
   const nextRand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -106,7 +106,7 @@ function synthesizeDemoAudioBuffer(spec: DemoClipSpec, sampleRate = 48000): Audi
     dataR[i] = vocal;
   }
 
-  // Inject realistic dog-training clicker double-snap transients (press + release 45 ms apart)
+  // Inject realistic double-snap click transients (press + release 45 ms apart)
   for (const clickSec of spec.clicksSec) {
     const snapOffsets = [0, 0.045];
     for (let sIdx = 0; sIdx < snapOffsets.length; sIdx++) {
@@ -163,10 +163,10 @@ function drawDemoFrame(
   ctx.lineWidth = nearClick ? 3 : 1.5;
   ctx.strokeRect(28, 28, w - 56, h - 56);
 
-  // OBS Badge & Filename
+  // Demo Badge & Filename
   ctx.fillStyle = '#9aa5b4';
   ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(`OBS TAKE #${spec.takeNumber}  ·  ${spec.filename}`, 48, 62);
+  ctx.fillText(`DEMO TAKE #${spec.takeNumber}  ·  ${spec.filename}`, 48, 62);
 
   // Running Timecode
   ctx.fillStyle = '#eef2f6';
@@ -178,13 +178,13 @@ function drawDemoFrame(
   ctx.font = '700 16px system-ui, -apple-system, sans-serif';
   ctx.fillText(note?.label ?? 'CONTENT', 48, 168);
 
-  // Click flash callout
+  // Split marker callout
   if (nearClick) {
     ctx.fillStyle = '#f59e0b';
     ctx.fillRect(w - 196, 48, 148, 34);
     ctx.fillStyle = '#0b0d10';
     ctx.font = '800 13px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('CLICK SNAP!', w - 178, 70);
+    ctx.fillText('SPLIT MARK!', w - 178, 70);
   }
 
   // Simulated audio meter + motion indicator so playback motion is unmistakable
@@ -196,7 +196,7 @@ function drawDemoFrame(
   ctx.fillStyle = note?.color ?? '#14b8a6';
   ctx.fillRect(48, barY, Math.round(barWidth * progress), 16);
 
-  // Click marker ticks on demo progress bar
+  // Marker ticks on demo progress bar
   for (const c of spec.clicksSec) {
     const cx = 48 + Math.round((c / spec.durationSec) * barWidth);
     ctx.fillStyle = '#f59e0b';
@@ -205,7 +205,7 @@ function drawDemoFrame(
 
   ctx.fillStyle = '#6f7c8e';
   ctx.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText('640×360 @ 30fps  ·  H.264 + AAC 48kHz  ·  Synthetic Clicker Audio', 48, h - 46);
+  ctx.fillText('640×360 @ 30fps  ·  H.264 + AAC 48kHz  ·  Demo Audio', 48, h - 46);
 }
 
 export async function generateDemoObsTakes(

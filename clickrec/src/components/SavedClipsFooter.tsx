@@ -5,14 +5,7 @@ interface SavedClipsFooterProps {
 }
 
 /**
- * The single route from the Record view to the Edit & Export panel.
- * Rendered as the fixed footer of the Saved clips ("Your recordings for
- * this homework") panel: the clips list scrolls in its own region above
- * this footer, so the footer is always visible when the panel is, never
- * scrolls away with a long list, and never overlaps the last clip.
- * With no recordings yet the button stays in place, disabled, with the
- * reason stated beside it, so the layout does not change when the first
- * recording appears.
+ * Fixed footer inside the Takes sidebar section offering a direct route to Cut & Export.
  */
 export default function SavedClipsFooter({
   takeCount,
@@ -23,27 +16,29 @@ export default function SavedClipsFooter({
   return (
     <div
       data-testid="saved-clips-footer"
-      className="sticky bottom-0 border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] pt-3"
+      className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-panel)] pt-2"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={!hasRecordings}
-          onClick={onEdit}
-          className="rounded border px-4 py-2 text-sm font-medium disabled:opacity-40"
-        >
-          Edit and export these recordings
-        </button>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!hasRecordings}
+            onClick={onEdit}
+            className="min-h-8 flex-1 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-bold text-[#090b10] transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Edit and export these recordings
+          </button>
+          <button
+            type="button"
+            onClick={onOpenDifferentFolder}
+            className="min-h-8 shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            Open a different folder
+          </button>
+        </div>
         {!hasRecordings ? (
-          <span className="text-sm">Nothing recorded yet</span>
+          <span className="text-[11px] text-[var(--text-muted)]">Nothing recorded yet</span>
         ) : null}
-        <button
-          type="button"
-          onClick={onOpenDifferentFolder}
-          className="rounded border px-4 py-2 text-sm"
-        >
-          Open a different folder
-        </button>
       </div>
     </div>
   );

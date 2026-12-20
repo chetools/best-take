@@ -27,6 +27,60 @@ export const EXPORT_PRESET = {
 export const INTERMEDIATE_SUFFIX = '.partial.webm';
 export const CLOSED_SUFFIX = '.mp4';
 
+export const HOMEWORK_EXPORT_SUFFIX = ' — SUBMIT FOR HOMEWORK (with PiP)';
+export const MAIN_ONLY_EXPORT_SUFFIX = ' — Main Screen Only (NO PiP - do not submit)';
+
+const FORBIDDEN_EXPORT_CHARS_RE = /[/\\:*?"<>|\x00-\x1f]/g;
+
+/**
+ * Strips `.mp4`, accidental suffix/counter copies, and illegal filename
+ * characters from a student-entered export base name.
+ */
+export function sanitizeExportBaseName(raw: string, fallback = 'Homework'): string {
+  const cleanFallback =
+    fallback.replace(FORBIDDEN_EXPORT_CHARS_RE, ' ').replace(/\s+/g, ' ').trim() || 'Homework';
+  let stem = raw.replace(/\.mp4$/i, '').trim();
+  const suffixPatterns = [
+    /\s*—\s*SUBMIT FOR HOMEWORK\s*\(with PiP\)(?:\s+\d+)?$/i,
+    /\s*—\s*Main Screen Only\s*\(NO PiP - do not submit\)(?:\s+\d+)?$/i,
+  ];
+  for (const re of suffixPatterns) {
+    stem = stem.replace(re, '').trim();
+  }
+  stem = stem
+    .replace(FORBIDDEN_EXPORT_CHARS_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+  return stem || cleanFallback;
+}
+
+export function formatHomeworkExportName(base: string, n: number): string {
+  const safeN = Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1;
+  return `${sanitizeExportBaseName(base)}${HOMEWORK_EXPORT_SUFFIX} ${safeN}.mp4`;
+}
+
+export function formatMainOnlyExportName(base: string, n: number): string {
+  const safeN = Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1;
+  return `${sanitizeExportBaseName(base)}${MAIN_ONLY_EXPORT_SUFFIX} ${safeN}.mp4`;
+}
+
+/**
+ * Returns the lowest positive export counter `n >= 1` for which neither the
+ * homework PiP export filename nor the main-only export filename collides
+ * with an existing file in `existingNames`.
+ */
+export function nextExportNumber(existingNames: readonly string[], base: string): number {
+  const taken = new Set(existingNames.map((name) => name.toLowerCase()));
+  for (let n = 1; ; n += 1) {
+    const hw = formatHomeworkExportName(base, n).toLowerCase();
+    const main = formatMainOnlyExportName(base, n).toLowerCase();
+    if (!taken.has(hw) && !taken.has(main)) {
+      return n;
+    }
+  }
+}
+
 /**
  * The next export file name for `base` (with or without a trailing
  * ".mp4") that does not overwrite an existing export. Every export

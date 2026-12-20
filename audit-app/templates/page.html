@@ -187,7 +187,6 @@ th{white-space:nowrap;font-size:12px}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
 #privbanner .pb-inner{width:96%;max-width:1760px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-#privbanner button{margin:0;padding:3px 10px;min-height:26px;font-size:12px;background:#fff;color:#5c3a00;border:1px solid #c9a236}
 html.privacy-on #privbanner{display:block}
 html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
 html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
@@ -201,7 +200,7 @@ html.privacy-on input.priv::placeholder{color:#8a6a1f!important;opacity:1!import
 </style></head><body>
 <header><div class="header-inner"><h1>Teacher Audit — Best Take <span class="appver">· @@APP_VERSION@@</span><button id="updatepill" type="button" class="updatepill" hidden title="Check for updates"></button></h1>
 <div class="header-actions"><a class="btn hdr-wall" href="/wall">Open video wall →</a><button id="privbtn" aria-pressed="false">Hide names &amp; grades</button></div></div></header>
-<div id="privbanner" role="status"><div class="pb-inner"><span><strong>Privacy mode active</strong> — student names, IDs, and grades shown below are fictional placeholders (read-only). Critiques and transcripts remain genuine.</span><button type="button" id="privoffbtn">Turn off privacy mode</button></div></div>
+<div id="privbanner" role="status"><div class="pb-inner"><span><strong>Privacy mode active</strong> — student names, IDs, and grades shown below are fictional placeholders (read-only). Critiques and transcripts remain genuine.</span></div></div>
 <main>
 <p id="spinner">Working…</p>
 <div id="badgepop" hidden role="dialog" aria-live="polite"><strong id="badgepop-title"></strong><p id="badgepop-what"></p><p id="badgepop-fix"></p><button class="secondary" id="badgepop-close">Close</button></div>
@@ -497,12 +496,6 @@ function applyPrivacy(){
   if(typeof renderActivity==="function" && !applyPrivacy._inAct){
     applyPrivacy._inAct=true;
     renderActivity();
-    if(PRIV){
-      document.querySelectorAll("#activitylog .priv").forEach(el=>{
-        el.style.setProperty("--priv-fs","12px");
-        el.dataset.alias=aliasForPrivEl(el, reg);
-      });
-    }
     applyPrivacy._inAct=false;
   }
 }
@@ -1353,6 +1346,7 @@ function activityMsgNode(msg){
 }
 function renderActivity(){
   const box=$("activitylog"); if(!box) return;
+  const reg=PRIV? buildFictRegistry():null;
   const stick=!box.children.length ||
     box.scrollTop+box.clientHeight>=box.scrollHeight-30;
   const top=box.scrollTop;
@@ -1365,6 +1359,12 @@ function renderActivity(){
     d.appendChild(document.createTextNode("] "));
     d.appendChild(activityMsgNode(e.msg));
     box.appendChild(d);
+  }
+  if(PRIV && reg){
+    document.querySelectorAll("#activitylog .priv").forEach(el=>{
+      el.style.setProperty("--priv-fs","12px");
+      el.dataset.alias=aliasForPrivEl(el, reg);
+    });
   }
   box.scrollTop=stick? box.scrollHeight : top;
 }
@@ -1519,9 +1519,6 @@ initDashboardResizers();
 bindViewS();
 $("privbtn").onclick=()=>{ PRIV=!PRIV;
   try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
-  applyPrivacy(); };
-if($("privoffbtn")) $("privoffbtn").onclick=()=>{ PRIV=false;
-  try{ localStorage.setItem(PRIVKEY,"0"); }catch(e){}
   applyPrivacy(); };
 applyPrivacy();
 restoreSnapshots();

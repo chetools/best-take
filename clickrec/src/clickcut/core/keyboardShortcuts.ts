@@ -1,19 +1,8 @@
 /**
- * Decision logic for the Delete/Backspace/D "delete selected pin"
- * shortcut (wired in App.tsx; the bindings are listed in the
- * shortcuts help). D was verified unassigned elsewhere in the app
- * before it was added here.
- *
- * The shortcut fires unless the keystroke belongs to a text-entry
- * context: a text-like input, a textarea, a select, or a
- * contentEditable element. Non-text controls (range sliders,
- * checkboxes, buttons, the canvas, the page body) do NOT block it —
- * adjusting a slider and then pressing Delete must still remove the
- * selected pin. An open dialog also blocks it: Delete must not reach
- * through a modal and delete a pin behind it. The letter D carries
- * one extra guard the named keys do not need: it does not fire with
- * Ctrl/Meta/Alt held, so browser chords such as Ctrl+D keep their
- * native meaning.
+ * Decision logic and pure resolvers for ClickCut keyboard shortcuts:
+ * - `Delete` / `Backspace`: delete currently selected pin.
+ * - `M`: unified marker toggle (remove hovered/selected/nearby pin, or add at playhead).
+ * - `X`: keep/cut section toggle (hovered segment override, else segment at playhead).
  */
 
 export interface ShortcutTargetLike {
@@ -65,10 +54,101 @@ export function shouldDeleteSelectedMarker(
   ctx: DeleteMarkerShortcutContext,
 ): boolean {
   const isNamedDeleteKey = ctx.key === 'Delete' || ctx.key === 'Backspace';
-  const isDKey = ctx.key.length === 1 && ctx.key.toLowerCase() === 'd';
-  if (!isNamedDeleteKey && !isDKey) return false;
-  if (isDKey && ctx.hasModifier) return false;
+  if (!isNamedDeleteKey) return false;
   if (ctx.dialogOpen) return false;
   if (isTextEntryTarget(ctx.target)) return false;
   return ctx.hasActiveTake && Boolean(ctx.selectedMarkerId);
+}
+
+export interface LetterShortcutContext {
+  key: string;
+  hasModifier?: boolean;
+  target: ShortcutTargetLike | null | undefined;
+  dialogOpen: boolean;
+  hasActiveTake: boolean;
+}
+
+export function shouldToggleMarkerShortcut(ctx: LetterShortcutContext): boolean {
+  if (ctx.key.length !== 1 || ctx.key.toLowerCase() !== 'm') return false;
+  if (ctx.hasModifier) return false;
+  if (ctx.dialogOpen) return false;
+  if (isTextEntryTarget(ctx.target)) return false;
+  return ctx.hasActiveTake;
+}
+
+export function shouldToggleSegmentShortcut(ctx: LetterShortcutContext): boolean {
+  if (ctx.key.length !== 1 || ctx.key.toLowerCase() !== 'x') return false;
+  if (ctx.hasModifier) return false;
+  if (ctx.dialogOpen) return false;
+  if (isTextEntryTarget(ctx.target)) return false;
+  return ctx.hasActiveTake;
+}
+
+export interface MarkerToggleContext {
+  markers: readonly { id: string; time: number }[];
+  playheadTimeSec: number;
+  hoveredMarkerId: string | null;
+  selectedMarkerId: string | null;
+  selectedMarkerExplicit: boolean;
+  proximitySec: number;
+}
+
+export type MarkerToggleResolution =
+  | { action: 'delete'; markerId: string }
+  | { action: 'add'; timeSec: number };
+
+export function resolveMarkerToggleAction(
+  ctx: MarkerToggleContext,
+): MarkerToggleResolution {
+  if (ctx.hoveredMarkerId && ctx.markers.some((m) => m.id === ctx.hoveredMarkerId)) {
+    return { action: 'delete', markerId: ctx.hoveredMarkerId };
+  }
+  if (
+    ctx.selectedMarkerExplicit &&
+    ctx.selectedMarkerId &&
+    ctx.markers.some((m) => m.id === ctx.selectedMarkerId)
+  ) {
+    return { action: 'delete', markerId: ctx.selectedMarkerId };
+  }
+  let nearest: { id: string; dist: number } | null = null;
+  const maxDist = Math.max(0, ctx.proximitySec);
+  for (const m of ctx.markers) {
+    const dist = Math.abs(m.time - ctx.playheadTimeSec);
+    if (dist <= maxDist && (!nearest || dist < nearest.dist)) {
+      nearest = { id: m.id, dist };
+    }
+  }
+  if (nearest) {
+    return { action: 'delete', markerId: nearest.id };
+  }
+  return { action: 'add', timeSec: ctx.playheadTimeSec };
+}
+
+export interface SegmentToggleTargetContext {
+  hoveredSegment: { takeId: string; segmentId: string } | null;
+  activeTake: {
+    id: string;
+    segments: readonly { id: string; start: number; end: number }[];
+  } | null;
+  playheadTimeSec: number;
+}
+
+export function resolveSegmentToggleTarget(
+  ctx: SegmentToggleTargetContext,
+): { takeId: string; segmentId: string } | null {
+  if (ctx.hoveredSegment) {
+    return ctx.hoveredSegment;
+  }
+  if (!ctx.activeTake || ctx.activeTake.segments.length === 0) {
+    return null;
+  }
+  const segs = ctx.activeTake.segments;
+  const match =
+    segs.find(
+      (seg, idx) =>
+        ctx.playheadTimeSec >= seg.start &&
+        (ctx.playheadTimeSec < seg.end ||
+          (idx === segs.length - 1 && ctx.playheadTimeSec <= seg.end)),
+    ) ?? segs.find((seg) => ctx.playheadTimeSec >= seg.start && ctx.playheadTimeSec <= seg.end);
+  return match ? { takeId: ctx.activeTake.id, segmentId: match.id } : null;
 }

@@ -5,18 +5,11 @@ import {
   MasterSlice,
   ProjectSettings,
   Segment,
-  SegmentRule,
   SortMode,
   Take,
 } from '../types/project';
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
-  segmentRule: 'bookends',
-  paddingMode: 'symmetric-all',
-  globalClickPaddingSec: 0.25,
-  preClickPaddingSec: 0.25,
-  postClickPaddingSec: 0.25,
-  defaultHpfCutoffHz: 5000,
   defaultAudioTrackIndex: 0,
 };
 
@@ -84,6 +77,10 @@ export function normalizeMarkers(markers: Marker[], duration: number): Marker[] 
   const sorted = [...markers]
     .map((m) => ({
       ...m,
+      // Legacy projects may carry markers recorded with source
+      // 'auto' by the removed detection feature; on load they are
+      // converted to manual markers (no marker is lost).
+      source: 'manual' as const,
       time: Math.max(0.02, Math.min(Math.max(0.02, duration - 0.02), m.time)),
     }))
     .sort((a, b) => a.time - b.time);
@@ -92,10 +89,6 @@ export function normalizeMarkers(markers: Marker[], duration: number): Marker[] 
   for (const m of sorted) {
     const prev = deduped[deduped.length - 1];
     if (prev && Math.abs(m.time - prev.time) < 0.015) {
-      // Prefer manual marker if collision
-      if (m.source === 'manual' && prev.source !== 'manual') {
-        deduped[deduped.length - 1] = m;
-      }
       continue;
     }
     deduped.push(m);
@@ -106,136 +99,51 @@ export function normalizeMarkers(markers: Marker[], duration: number): Marker[] 
 export function buildSegmentsFromMarkers(
   duration: number,
   markers: Marker[],
-  rule: SegmentRule,
   prevSegments?: Segment[],
   preserveOverrides = true,
 ): Segment[] {
   if (duration <= 0) return [];
-  // Segments — and therefore the kept intervals and the export — are
-  // derived from click-detection ('auto') markers: only an auto
-  // marker creates an exclusion or attracts click padding. Manual
-  // markers behave as in a typical non-linear editor (this is the
-  // combined app's governed behaviour, a deliberate deviation from
-  // the standalone ClickCut, where manual markers are neutral
-  // annotations that never touch segments): a manual marker SPLITS
-  // the segment it falls in, both halves inheriting that segment's
-  // exclusion state, so the student can exclude or keep either piece
-  // separately — but the split itself excludes nothing and shaves
-  // nothing (see computeKeptIntervals). Deleting a manual marker
-  // removes the split, never any content. (A detected pin the user
-  // drags becomes 'manual' and likewise stops governing an
-  // exclusion; see MOVE_MARKER in projectReducer.ts.)
-  const sorted = normalizeMarkers(
-    markers.filter((m) => m.source === 'auto'),
-    duration,
-  );
-  const manualTimes = normalizeMarkers(
-    markers.filter((m) => m.source === 'manual'),
-    duration,
-  ).map((m) => m.time);
-
-  const raw: Array<Omit<Segment, 'id'>> = [];
-
-  if (sorted.length === 0) {
-    raw.push({
-      start: 0,
-      end: duration,
-      role: 'middle',
-      excluded: false,
-    });
-  } else if (sorted.length === 1) {
-    const m0 = sorted[0].time;
-    raw.push({
-      start: 0,
-      end: m0,
-      role: 'bookend-start',
-      excluded: rule !== 'manual_only',
-    });
-    raw.push({
-      start: m0,
-      end: duration,
-      role: 'middle',
-      excluded: false,
-    });
-  } else {
-    raw.push({
-      start: 0,
-      end: sorted[0].time,
-      role: 'bookend-start',
-      excluded: rule !== 'manual_only',
-    });
-    for (let i = 0; i < sorted.length - 1; i++) {
-      const start = sorted[i].time;
-      const end = sorted[i + 1].time;
-      let excluded = false;
-      if (rule === 'alternating') {
-        excluded = i % 2 === 1;
-      }
-      raw.push({
-        start,
-        end,
-        role: 'middle',
-        excluded,
-      });
-    }
-    raw.push({
-      start: sorted[sorted.length - 1].time,
-      end: duration,
-      role: 'bookend-end',
-      excluded: rule !== 'manual_only',
-    });
-  }
-
-  const mapped = raw.map((seg) => {
-    const mid = (seg.start + seg.end) * 0.5;
-    let excluded = seg.excluded;
+  // Segments are derived from manual markers only: each marker
+  // splits the take at its time, and every resulting segment is kept
+  // unless the user excludes it (a segment exclusion the user set
+  // explicitly, carried in prevSegments as a userOverride, survives a
+  // rebuild when its span still covers the new segment's midpoint).
+  const times = normalizeMarkers(markers, duration).map((m) => m.time);
+  const bounds = [0, ...times.filter((time) => time > 0.001 && time < duration - 0.001), duration];
+  const segments: Segment[] = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const start = bounds[i];
+    const end = bounds[i + 1];
+    if (end <= start) continue;
+    const mid = (start + end) * 0.5;
+    let excluded = false;
     let userOverride = false;
     if (preserveOverrides && prevSegments) {
       const match = prevSegments.find(
-        (p) => p.userOverride && mid >= p.start && mid <= p.end && p.role === seg.role,
+        (prev) => prev.userOverride && mid >= prev.start && mid <= prev.end,
       );
       if (match) {
         excluded = match.excluded;
         userOverride = true;
       }
     }
-    return {
-      id: '',
-      start: seg.start,
-      end: seg.end,
-      role: seg.role,
+    segments.push({
+      id: `seg-${segments.length}-${Math.round(start * 1000)}-${Math.round(end * 1000)}`,
+      start,
+      end,
+      role: 'middle',
       excluded,
       ...(userOverride ? { userOverride: true } : {}),
-    };
-  });
-
-  // Neutral splits at manual markers (see the note above): each
-  // manual marker inside a segment divides it; both halves inherit
-  // the segment's role, exclusion and override state.
-  const split: typeof mapped = [];
-  for (const seg of mapped) {
-    const cuts = manualTimes.filter((t) => t > seg.start + 0.001 && t < seg.end - 0.001);
-    if (cuts.length === 0) {
-      split.push(seg);
-      continue;
-    }
-    let cursor = seg.start;
-    for (const cut of cuts) {
-      split.push({ ...seg, start: cursor, end: cut });
-      cursor = cut;
-    }
-    split.push({ ...seg, start: cursor, end: seg.end });
+    });
   }
-
-  return split.map((seg, idx) => ({
-    ...seg,
-    id: `seg-${idx}-${Math.round(seg.start * 1000)}-${Math.round(seg.end * 1000)}`,
-  }));
+  return segments;
 }
 
 export function computeKeptIntervals(
-  take: Pick<Take, 'id' | 'duration' | 'segments' | 'clickPaddingSec' | 'markers'>,
-  settings: ProjectSettings,
+  take: Pick<Take, 'id' | 'duration' | 'segments'>,
+  // Kept for call-site compatibility; kept intervals no longer
+  // depend on any project settings (no padding is shaved anywhere).
+  _settings?: ProjectSettings,
 ): KeptInterval[] {
   const { duration, segments } = take;
   if (duration <= 0) return [];
@@ -250,55 +158,15 @@ export function computeKeptIntervals(
     ];
   }
 
-  const symPad = Math.max(0, take.clickPaddingSec);
-  const prePad = Math.max(0, settings.preClickPaddingSec);
-  const postPad = Math.max(0, settings.postClickPaddingSec);
   const intervals: KeptInterval[] = [];
-
-  // Click padding exists to remove the detected click's sound, so it
-  // shaves only at a boundary where a click-detection ('auto') marker
-  // actually sits. A boundary created by a manual marker's neutral
-  // split (see buildSegmentsFromMarkers) shaves nothing — the two
-  // halves of a split kept segment join back into one interval with
-  // nothing lost at the split point. For segment sets derived purely
-  // from auto markers (every interior boundary is an auto marker)
-  // this is exactly the standalone's adjacency-based behaviour.
-  const autoBoundaryTimes = (take.markers ?? [])
-    .filter((m) => m.source === 'auto')
-    .map((m) => m.time);
-  const atAutoBoundary = (time: number) =>
-    autoBoundaryTimes.some((t) => Math.abs(t - time) < 0.002);
-
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
+  for (const seg of segments) {
     if (seg.excluded) continue;
-
-    const prevSeg = i > 0 ? segments[i - 1] : null;
-    const nextSeg = i < segments.length - 1 ? segments[i + 1] : null;
-    const hasLeftMarker = prevSeg !== null && atAutoBoundary(seg.start);
-    const hasRightMarker = nextSeg !== null && atAutoBoundary(seg.end);
-
-    let leftShave = 0;
-    let rightShave = 0;
-
-    if (settings.paddingMode === 'symmetric-all') {
-      leftShave = hasLeftMarker ? symPad : 0;
-      rightShave = hasRightMarker ? symPad : 0;
-    } else if (settings.paddingMode === 'edge-only') {
-      leftShave = hasLeftMarker && prevSeg.excluded ? symPad : 0;
-      rightShave = hasRightMarker && nextSeg.excluded ? symPad : 0;
-    } else {
-      // asymmetric: shave postClickPaddingSec after marker, preClickPaddingSec before marker
-      leftShave = hasLeftMarker ? postPad : 0;
-      rightShave = hasRightMarker ? prePad : 0;
-    }
-
-    const start = Math.max(0, seg.start + leftShave);
-    const end = Math.min(duration, seg.end - rightShave);
+    const start = Math.max(0, seg.start);
+    const end = Math.min(duration, seg.end);
     if (end - start < 0.05) continue;
-
     const prevKept = intervals[intervals.length - 1];
-    // Merge adjacent unpadded segments (e.g. edge-only interior click between two kept segments)
+    // Merge adjacent kept segments (a manual marker's split joins
+    // back into one interval with nothing lost at the split point).
     if (prevKept && Math.abs(prevKept.end - start) < 0.002) {
       prevKept.end = Number(end.toFixed(4));
     } else {
@@ -451,8 +319,20 @@ export function takeTimeToMasterTime(
 }
 
 export function checkStreamCompatibility(takes: Take[]): CompatibilityReport {
-  const readyTakes = takes.filter((t) => t.scanStatus === 'ready' && t.streamInfo.width > 0);
+  const readyImageTakes = takes.filter((t) => t.kind === 'image' && t.duration > 0);
+  const readyTakes = takes.filter(
+    (t) => t.kind !== 'image' && t.scanStatus === 'ready' && t.streamInfo.width > 0,
+  );
   if (readyTakes.length === 0) {
+    if (readyImageTakes.length > 0) {
+      return {
+        smartCutCompatible: true,
+        reasons: [],
+        warnings: [],
+        mismatchedTakeIds: [],
+        requiresInBandParamSets: false,
+      };
+    }
     return {
       smartCutCompatible: false,
       reasons: ['No scanned takes available yet.'],

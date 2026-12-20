@@ -1,29 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Folder } from 'lucide-react';
 import type {
-  CalibrationOutcome,
-  CalibrationPcmCapture,
-  ClickerTelemetry,
-  ClickTemplate,
   NormalizedRect,
+  PeerConnectionStatus,
   PhoneStatusPacket,
   PipLayoutState,
   PipPreset,
+  RecordingPhase,
   ResolutionPreset,
   StorageTier,
 } from './types/clickrec';
+import {
+  detectBestActiveMicrophone,
+  rankMicrophonesForAutoSelect,
+} from './audio/micAutoSelect';
 import { AudioEngine } from './audio/audioEngine';
 import {
   applyMicSelection,
   buildStreamAfterAudioInit,
 } from './audio/audioReadiness';
-import { calibrateFromPcm } from './dsp/realtimeClicker';
-import {
-  analysePromptCapture,
-  buildClickTemplate,
-  templateHasDecay,
-} from './dsp/clickTemplate';
 import { PipCompositor } from './video/compositor';
-import { loadPipLayout, savePipLayout } from './layout/pipLayout';
+import { DEFAULT_PIP_RECT, loadPipLayout, savePipLayout } from './layout/pipLayout';
 import {
   listMediaDevices,
   openDisplayTabCapture,
@@ -33,47 +30,66 @@ import {
 } from './sources/cameraSources';
 import { findIriunCamera } from './sources/vdoNinja';
 import { PhoneHostSession } from './webrtc/signaling';
+import { resolveWebRtcToggle } from './webrtc/phoneSourceState';
 import { buildPhoneConnectUrl, parsePhoneConnectUrl } from './webrtc/qrCodec';
 import { SourceStreamCache, type CachedSourceKind } from './sources/sourceStreams';
 import { RecorderEngine } from './recording/recorderEngine';
-import { negotiateWebmRecorderMime } from './recording/mimeNegotiator';
+import {
+  negotiateCleanMainWebmMime,
+  negotiateWebmRecorderMime,
+} from './recording/mimeNegotiator';
 import { StorageSinkManager } from './storage/storageSink';
-import { loadDirectoryHandle, saveDirectoryHandle } from './storage/directoryStore';
+import {
+  loadDirectoryHandle,
+  loadWorkspaceHandle,
+  saveDirectoryHandle,
+  saveWorkspaceHandle,
+} from './storage/directoryStore';
+import {
+  isStandaloneHomeworkFolder,
+  listHomeworkSubfolders,
+  queryDirPermission,
+} from './storage/workspaceFolders';
 import { buildClickCutProjectJson } from './export/clickcutExport';
 import { WakeLockManager } from './utils/wakeLock';
 import { PreviewStage } from './components/PreviewStage';
 import { SourcePanel, type SourceKindUi } from './components/SourcePanel';
+import { FolderSetupModal } from './components/FolderSetupModal';
 import { PhoneConnectModal } from './components/PhoneConnectModal';
-import { ClickerPanel } from './components/ClickerPanel';
-import { CalibrationModal } from './components/CalibrationModal';
+import { AudioPanel } from './components/AudioPanel';
 import { RecordingPanel } from './components/RecordingPanel';
 import { AudioWaveform } from './components/AudioWaveform';
 import { ClassroomFeedbackHud } from './components/ClassroomFeedbackHud';
 import { PhoneCameraView } from './components/PhoneCameraView';
-import { ClickCutPanel, type PanelTakeInput } from './clickcut/PanelApp';
+import {
+  ClickCutPanel,
+  type DualExportFilesPrep,
+  type ImportedImageResult,
+  type PanelTakeInput,
+} from './clickcut/PanelApp';
 import { applyEditorSessionToManifest } from './clickcut/editorBridge';
 import type { SerializedProjectSession } from './clickcut/types/project';
 import SavedClipsFooter from './components/SavedClipsFooter';
-import HomeworkGuidance from './components/HomeworkGuidance';
+import { StudioSidebarHeader } from './components/StudioSidebarHeader';
+import { ToastStack } from './components/ToastStack';
+import { useToastQueue } from './hooks/useToastQueue';
 import { assessFolderGate, startRecordingBlockReason } from './combined/folderGate';
 import {
-  CLICK_PRE_GUARD_MS,
-  FALLBACK_CLICK_DECAY_MS,
-  MonitorSession,
-  type MonitorPhase,
-} from './combined/monitoring';
-import {
   allocateTakeNumber,
+  CLEAN_MAIN_FOLDER_NAME,
   checkFormatLock,
   createProjectManifest,
+  IMAGES_FOLDER_NAME,
   loadProject,
   rebuildProjectFromScan,
   saveProject,
   takeIdentity,
   updateTake,
   writeFileAtomic,
+  type CleanMainStatus,
   type ProjectFormat,
   type ProjectManifest,
+  type TakePipSnapshot,
 } from './combined/project';
 import {
   closedNameForBase,
@@ -83,24 +99,37 @@ import {
 } from './combined/takeNaming';
 import { DELETED_FOLDER_NAME, moveFileToDeleted } from './combined/moveToDeleted';
 import { countCuts, deleteTakeImpact, removeTakeSegments } from './combined/editState';
-import { fingerprint, matchFilesToTakes } from './combined/identity';
-import { closedFileFor, intermediateFileFor, nextExportName } from './combined/lifecycle';
+import { fingerprint, fingerprintBlob, matchFilesToTakes } from './combined/identity';
 import {
-  closeTakeInStore,
-  closeTakeWithRangesInStore,
-  recoverOrphansInStore,
+  closedFileFor,
+  formatHomeworkExportName,
+  formatMainOnlyExportName,
+  intermediateFileFor,
+  nextExportName,
+  nextExportNumber,
+  sanitizeExportBaseName,
+} from './combined/lifecycle';
+import {
+  closeCleanMainTakeInStore,
+  closeTakeBlobInStore,
+  reconcileAndRecoverCleanMain,
+  reconcileStuckIntermediates,
+  recoverOrphansBlobInStore,
   registerIntermediateTake,
-  type CloseFn,
-  type RangesCloseFn,
+  type CloseBlobFn,
+  type ProbeMp4Fn,
 } from './combined/closeTake';
 import {
-  closeIntermediateRangesToMp4,
-  closeIntermediateToMp4,
+  closeIntermediateToMp4Async,
   probeDurationSec,
   readEmbeddedTakeId,
 } from './combined/transcode';
 import { FsProjectStore } from './combined/fsProjectStore';
 import { newStableId } from './combined/project';
+import {
+  formatCompactRecordedAt,
+  formatFullRecordedAt,
+} from './combined/recordedTime';
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -122,11 +151,15 @@ function DesktopStudio() {
   const audioRef = useRef<AudioEngine | null>(null);
   const recorderRef = useRef<RecorderEngine | null>(null);
   const sinkRef = useRef<StorageSinkManager | null>(null);
+  const cleanRecorderRef = useRef<RecorderEngine | null>(null);
+  const cleanSinkRef = useRef<StorageSinkManager | null>(null);
   const hostRef = useRef<PhoneHostSession | null>(null);
   const wakeLockRef = useRef<WakeLockManager | null>(null);
 
   if (!recorderRef.current) recorderRef.current = new RecorderEngine();
   if (!sinkRef.current) sinkRef.current = new StorageSinkManager();
+  if (!cleanRecorderRef.current) cleanRecorderRef.current = new RecorderEngine();
+  if (!cleanSinkRef.current) cleanSinkRef.current = new StorageSinkManager();
   if (!wakeLockRef.current) wakeLockRef.current = new WakeLockManager();
 
   // ----- Media element / stream refs -----
@@ -162,47 +195,26 @@ function DesktopStudio() {
   const [sourceNote, setSourceNote] = useState<string | null>(null);
   const [vdoCaptured, setVdoCaptured] = useState(false);
 
-  const [telemetry, setTelemetry] = useState<ClickerTelemetry | null>(null);
-  const [cooldownMs, setCooldownMs] = useState(1750);
-  const cooldownMsRef = useRef(1750);
-  const [chimeEnabled, setChimeEnabled] = useState(false);
-  const chimeRef = useRef(false);
-  const [phoneMixEnabled, setPhoneMixEnabled] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [fsmNote, setFsmNote] = useState<string | null>(null);
-  const [cutoffHz, setCutoffHz] = useState(5000);
-  const [sensitivity, setSensitivity] = useState(0.5);
   const audioReadyRef = useRef(false);
-  // Microphones calibrated this session (device id, '' for the
-  // default). Monitoring requires the selected microphone to be in
-  // this set: the student calibrates with their own clicker in their
-  // own room before the first Start Monitoring, and can re-run the
-  // calibration at any time.
-  const calibratedMicsRef = useRef<Set<string>>(new Set());
-  const [calibratedMicIds, setCalibratedMicIds] = useState<string[]>([]);
-  // The applied calibration's template, and whether it carries the
-  // measured click decay. Monitoring's guarded span boundaries need
-  // the decay; a template without one (built before decay was
-  // measured) does not satisfy the gate — the student recalibrates.
-  const appliedTemplateRef = useRef<ClickTemplate | null>(null);
-  const [templateDecayOk, setTemplateDecayOk] = useState(false);
+  const [autoDetectedMic, setAutoDetectedMic] = useState(false);
+  const userSelectedMicRef = useRef(false);
 
-  // ----- Monitoring (the one recording workflow) -----
-  // Start Monitoring (at the laptop) starts the click detector
-  // listening; each click then toggles recording <-> paused, and
-  // only the recorded spans are kept, joined into one take at Stop
-  // Monitoring. The MonitorSession (combined/monitoring.ts) owns the
-  // phase, the cooldown gate and the span list; the refs below hold
-  // the session and the take it is recording into.
-  const monitorRef = useRef<MonitorSession | null>(null);
-  const [monitorPhase, setMonitorPhase] = useState<MonitorPhase>('idle');
-  const monitorPhaseRef = useRef<MonitorPhase>('idle');
+  // ----- Manual recording (the one recording workflow) -----
+  const [recordPhase, setRecordPhase] = useState<RecordingPhase>('idle');
+  const recordPhaseRef = useRef<RecordingPhase>('idle');
   const [elapsedMs, setElapsedMs] = useState(0);
-  const monitorTakeRef = useRef<{
+  const recordingTakeRef = useRef<{
     id: string;
     base: string;
     intermediateFile: string;
     closedFile: string;
+    cleanMainFile: string;
+    cleanMainIntermediateFile: string;
+    cleanMainActive: boolean;
+    cleanMainFailed: boolean;
+    sawSecondary: boolean;
+    pipHistory: TakePipSnapshot[];
     /** True once the take stands registered in project.json. */
     registered: boolean;
   } | null>(null);
@@ -213,15 +225,6 @@ function DesktopStudio() {
   const [folderPermissionPending, setFolderPermissionPending] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
   const [folderBlocked, setFolderBlocked] = useState(false);
-  // Whether the student has selected the homework folder in this
-  // session — by picking it in Chrome's folder picker, or by the
-  // explicit Reconnect act that re-grants the folder restored from a
-  // previous visit. Nothing else sets this: the sink restoring a
-  // handle silently at page load does not, and neither does clicking
-  // a Choose/Open-folder button until the picker it opens returns a
-  // folder. The folder gate requires an in-session selection, so a
-  // recording can never start into a folder the student did not
-  // choose this visit.
   const [folderSelected, setFolderSelected] = useState(false);
   const folderSelectedRef = useRef(false);
   const markFolderSelected = useCallback(() => {
@@ -229,18 +232,31 @@ function DesktopStudio() {
     setFolderSelected(true);
   }, []);
   const [recordError, setRecordError] = useState<string | null>(null);
-  // ----- Combined Best Take app (Record / Edit & Export) -----
+  // ----- Combined BestTake Record app (Record / Cut & Export) -----
   const [activePanel, setActivePanel] = useState<'record' | 'cutexport'>('record');
   const activePanelRef = useRef(activePanel);
   activePanelRef.current = activePanel;
+  const handleModeChange = useCallback((mode: 'record' | 'cutexport') => {
+    setActivePanel(mode);
+  }, []);
   const [panelTakes, setPanelTakes] = useState<PanelTakeInput[]>([]);
+  const [imageFiles, setImageFiles] = useState<Map<string, File>>(() => new Map());
   /**
    * Record-panel rows for every manifest take (including ones whose
    * file is missing), parallel to panelTakes' editing inputs.
    */
   const [recordTakes, setRecordTakes] = useState<
-    Array<{ id: string; title: string; closedFileName: string; durationSec: number; missing: boolean }>
+    Array<{
+      id: string;
+      title: string;
+      closedFileName: string;
+      durationSec: number;
+      createdAt?: number;
+      missing: boolean;
+      status?: 'intermediate' | 'closed' | 'recovered';
+    }>
   >([]);
+  const [closingTakeIds, setClosingTakeIds] = useState<string[]>([]);
   const [projectNotice, setProjectNotice] = useState<string | null>(null);
   const [projectSummary, setProjectSummary] = useState<{
     folderName: string;
@@ -252,6 +268,8 @@ function DesktopStudio() {
   const [projectKey, setProjectKey] = useState<string>('none');
   const [recoveredTakes, setRecoveredTakes] = useState<Array<{ id: string; closedFile: string }>>([]);
   const projectRef = useRef<ProjectManifest | null>(null);
+  const manifestQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const { toasts, pushToast, dismissToast } = useToastQueue();
   /**
    * The take ids the editor panel has been seeded with for the
    * current project — the set the editor-session bridge treats as
@@ -260,10 +278,21 @@ function DesktopStudio() {
   const editorSeededIdsRef = useRef<Set<string>>(new Set());
 
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
-  const [calibModalOpen, setCalibModalOpen] = useState(false);
   const [phoneStatus, setPhoneStatus] = useState('Not connected');
+  const [phoneConnState, setPhoneConnState] = useState<PeerConnectionStatus>('idle');
+  const [phoneHasStream, setPhoneHasStream] = useState(false);
+  const [phonePairingError, setPhonePairingError] = useState<string | null>(null);
   const [peerUrl, setPeerUrl] = useState<string | null>(null);
-  const peerStartedRef = useRef(false);
+  const phoneTrackCleanupRef = useRef<(() => void) | null>(null);
+  const peerRequestSeqRef = useRef(0);
+  const phoneConnected = phoneConnState === 'connected' && phoneHasStream;
+
+  const workspaceHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const [workspaceName, setWorkspaceName] = useState<string | null>(null);
+  const [workspacePending, setWorkspacePending] = useState(false);
+  const [workspaceSubfolders, setWorkspaceSubfolders] = useState<string[]>([]);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderModalBusy, setFolderModalBusy] = useState(false);
 
   // ----- Helpers -----
   const getAudio = useCallback((): AudioEngine => {
@@ -271,17 +300,60 @@ function DesktopStudio() {
     return audioRef.current;
   }, []);
 
-  const showSubStream = useCallback((stream: MediaStream | null) => {
-    if (subVideoRef.current) {
-      subVideoRef.current.srcObject = stream;
-      if (stream) subVideoRef.current.play().catch(() => {});
-    }
-  }, []);
+  const snapshotCurrentPip = useCallback(
+    (timeSec: number, hasSecondaryOverride?: boolean): TakePipSnapshot => {
+      const cur = compositorRef.current?.getLayout() ?? layoutRef.current;
+      const subSrc = subVideoRef.current?.srcObject;
+      const subLive =
+        typeof MediaStream !== 'undefined' &&
+        subSrc instanceof MediaStream &&
+        subSrc.getVideoTracks().some((tr) => tr.readyState === 'live');
+      const hasSecondary =
+        hasSecondaryOverride ??
+        Boolean(compositorRef.current?.hasActiveSecondarySource() || subLive);
+      const effectivePreset: TakePipSnapshot['preset'] =
+        cur.preset === 'swap' ? 'bottom-right' : cur.preset;
+      const effectiveSwapped =
+        cur.preset === 'swap' ? !Boolean(cur.swapped) : Boolean(cur.swapped);
+      return {
+        timeSec: Math.max(0, Math.round(timeSec * 1000) / 1000),
+        preset: effectivePreset,
+        freeformRect: { ...cur.freeformRect },
+        swapped: effectiveSwapped,
+        hasSecondary,
+      };
+    },
+    [],
+  );
+
+  const showSubStream = useCallback(
+    (stream: MediaStream | null) => {
+      if (subVideoRef.current) {
+        subVideoRef.current.srcObject = stream;
+        if (stream) subVideoRef.current.play().catch(() => {});
+      }
+      if (recordingTakeRef.current && recordPhaseRef.current !== 'idle') {
+        const hasLive =
+          stream !== null &&
+          stream.getVideoTracks().some((tr) => tr.readyState === 'live');
+        if (hasLive) {
+          recordingTakeRef.current.sawSecondary = true;
+        }
+        const tSec = (recorderRef.current?.getActiveElapsedMs() ?? 0) / 1000;
+        recordingTakeRef.current.pipHistory.push(
+          snapshotCurrentPip(tSec, hasLive),
+        );
+      }
+    },
+    [snapshotCurrentPip],
+  );
 
   const getHost = useCallback((): PhoneHostSession => {
     if (!hostRef.current) {
       const host = new PhoneHostSession();
       host.onRemoteStream((stream) => {
+        phoneTrackCleanupRef.current?.();
+        phoneTrackCleanupRef.current = null;
         // Cache the phone stream under its own kind; show it only when Phone
         // is the selected source, and never disturb the other sources.
         subStreamsRef.current?.set('phone', stream);
@@ -289,18 +361,52 @@ function DesktopStudio() {
           showSubStream(stream);
         }
         if (stream) {
-          audioRef.current?.setPhoneAudioStream(stream);
+          const tracks =
+            typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+          if (tracks.length > 0) {
+            const onTrackEnded = () => {
+              if (!subStreamsRef.current?.has('phone')) {
+                setPhoneHasStream(false);
+                setPhoneStatus('Disconnected');
+                if (sourceKindRef.current === 'phone') {
+                  showSubStream(null);
+                }
+              }
+            };
+            for (const track of tracks) {
+              track.addEventListener('ended', onTrackEnded);
+            }
+            phoneTrackCleanupRef.current = () => {
+              for (const track of tracks) {
+                track.removeEventListener('ended', onTrackEnded);
+              }
+            };
+          }
+          setPhoneHasStream(true);
           setPhoneStatus('Connected');
+          setPhonePairingError(null);
           // Pairing succeeded: close the pairing modal immediately and
           // return to the main studio view (Phone source stays toggled on).
           setPhoneModalOpen(false);
+        } else {
+          setPhoneHasStream(false);
         }
       });
       host.onConnectionState((state) => {
-        setPhoneStatus(state.charAt(0).toUpperCase() + state.slice(1));
-        if (state === 'connected') {
-          setPhoneModalOpen(false);
-        }
+        setPhoneConnState(state);
+        const label =
+          state === 'idle'
+            ? 'Not connected'
+            : state === 'waiting'
+              ? 'Waiting for phone'
+              : state === 'connecting'
+                ? 'Connecting'
+                : state === 'connected'
+                  ? 'Connected'
+                  : state === 'disconnected'
+                    ? 'Disconnected'
+                    : 'Connection failed';
+        setPhoneStatus(label);
       });
       hostRef.current = host;
     }
@@ -351,10 +457,12 @@ function DesktopStudio() {
       );
     }
     if (lists.microphones.length > 0) {
+      const ranked = rankMicrophonesForAutoSelect(lists.microphones);
+      const preferredMicId = ranked[0]?.deviceId ?? lists.microphones[0].deviceId;
       setMicDeviceId((prev) =>
         prev && lists.microphones.some((m) => m.deviceId === prev)
           ? prev
-          : lists.microphones[0].deviceId,
+          : preferredMicId,
       );
     }
     return lists;
@@ -391,6 +499,8 @@ function DesktopStudio() {
     setStorageTier(sinkRef.current?.getActiveTier() ?? 'blob');
 
     let cancelled = false;
+    let detachGestureWake = () => {};
+
     const initCameras = async () => {
       try {
         const stream = await openMainCamera(undefined, resolutionRef.current);
@@ -412,7 +522,53 @@ function DesktopStudio() {
         await refreshDevices().catch(() => {});
       }
     };
-    void initCameras();
+
+    const initMicrophone = async () => {
+      try {
+        const lists = await listMediaDevices();
+        if (cancelled || lists.microphones.length === 0) return;
+        setMicrophones(lists.microphones);
+
+        const best = await detectBestActiveMicrophone(lists.microphones, {
+          sampleWindowMs: 110,
+        });
+        if (cancelled || !best) return;
+
+        if (!userSelectedMicRef.current) {
+          setMicDeviceId(best.deviceId);
+          setAutoDetectedMic(true);
+        }
+
+        if (best.active) {
+          if (!userSelectedMicRef.current) {
+            void ensureAudio(best.deviceId);
+          }
+          return;
+        }
+
+        // Autoplay-suspended AudioContext requires a user gesture before resuming
+        // when no mic signal was measured during startup; initialize on first gesture.
+        const onGesture = () => {
+          detachGestureWake();
+          if (!cancelled && !audioReadyRef.current) {
+            void ensureAudio(userSelectedMicRef.current ? undefined : best.deviceId);
+          }
+        };
+        detachGestureWake = () => {
+          window.removeEventListener('pointerdown', onGesture);
+          window.removeEventListener('keydown', onGesture);
+        };
+        window.addEventListener('pointerdown', onGesture, { once: true });
+        window.addEventListener('keydown', onGesture, { once: true });
+      } catch {
+        // Startup mic probe is best-effort; recording start re-initializes audio.
+      }
+    };
+
+    void (async () => {
+      await initCameras();
+      if (!cancelled) await initMicrophone();
+    })();
 
     const onDeviceChange = () => {
       void refreshDevices().catch(() => {});
@@ -421,6 +577,7 @@ function DesktopStudio() {
 
     return () => {
       cancelled = true;
+      detachGestureWake();
       navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
       compositor.dispose();
       stopStream(mainStreamRef.current);
@@ -429,6 +586,8 @@ function DesktopStudio() {
       }
       subOwnedRef.current.clear();
       mainStreamRef.current = null;
+      phoneTrackCleanupRef.current?.();
+      phoneTrackCleanupRef.current = null;
       hostRef.current?.dispose();
       void audioRef.current?.dispose();
       void wakeLockRef.current?.release();
@@ -443,21 +602,62 @@ function DesktopStudio() {
     layoutRef.current = next;
     compositorRef.current?.setLayout(next);
     if (persist) savePipLayout(next);
+    if (recordingTakeRef.current && recordPhaseRef.current !== 'idle') {
+      const timeSec = (recorderRef.current?.getActiveElapsedMs() ?? 0) / 1000;
+      const subSrc = subVideoRef.current?.srcObject;
+      const hasSecondary = Boolean(
+        compositorRef.current?.hasActiveSecondarySource() ||
+          (typeof MediaStream !== 'undefined' &&
+            subSrc instanceof MediaStream &&
+            subSrc.getVideoTracks().some((tr) => tr.readyState === 'live')),
+      );
+      const effectivePreset: TakePipSnapshot['preset'] =
+        next.preset === 'swap' ? 'bottom-right' : next.preset;
+      const effectiveSwapped =
+        next.preset === 'swap' ? !Boolean(next.swapped) : Boolean(next.swapped);
+      recordingTakeRef.current.pipHistory.push({
+        timeSec: Math.max(0, Math.round(timeSec * 1000) / 1000),
+        preset: effectivePreset,
+        freeformRect: { ...next.freeformRect },
+        swapped: effectiveSwapped,
+        hasSecondary,
+      });
+    }
   }, []);
 
   const handlePresetChange = useCallback(
     (preset: PipPreset) => {
-      applyLayout({ ...layoutRef.current, preset }, true);
+      const cur = layoutRef.current;
+      applyLayout(
+        {
+          ...cur,
+          preset,
+          freeformEnabled: preset === 'bottom-right' ? true : cur.freeformEnabled,
+        },
+        true,
+      );
     },
     [applyLayout],
   );
 
-  const handleFreeformToggle = useCallback(
-    (enabled: boolean) => {
-      applyLayout({ ...layoutRef.current, freeformEnabled: enabled }, true);
-    },
-    [applyLayout],
-  );
+  const handleSwapToggle = useCallback(() => {
+    const cur = layoutRef.current;
+    const preset: PipPreset = cur.preset === 'swap' ? 'bottom-right' : cur.preset;
+    const currentSwapped =
+      cur.preset === 'swap' ? !Boolean(cur.swapped) : Boolean(cur.swapped);
+    applyLayout({ ...cur, preset, swapped: !currentSwapped }, true);
+  }, [applyLayout]);
+
+  const handleRectReset = useCallback(() => {
+    applyLayout(
+      {
+        ...layoutRef.current,
+        freeformEnabled: true,
+        freeformRect: { ...DEFAULT_PIP_RECT },
+      },
+      true,
+    );
+  }, [applyLayout]);
 
   const handleRectChange = useCallback(
     (rect: NormalizedRect) => {
@@ -474,7 +674,7 @@ function DesktopStudio() {
   );
 
   const handleResolutionChange = useCallback((preset: ResolutionPreset) => {
-    if (monitorRef.current) return;
+    if (recordPhaseRef.current !== 'idle') return;
     setResolution(preset);
     resolutionRef.current = preset;
     compositorRef.current?.setResolution(preset);
@@ -602,6 +802,22 @@ function DesktopStudio() {
   const handleToggleSource = useCallback(
     (kind: SourceKindUi, on: boolean) => {
       setSourceNote(null);
+      if (kind === 'phone') {
+        const decision = resolveWebRtcToggle({
+          turningOn: on,
+          currentSource: sourceKindRef.current,
+          connectionState: hostRef.current?.getState() ?? 'idle',
+          cachedPhoneStream: subStreamsRef.current?.get('phone') ?? null,
+        });
+        sourceKindRef.current = decision.nextSource;
+        setSourceKind(decision.nextSource);
+        showSubStream(decision.attachStream);
+        if (decision.openQrModal) {
+          setPhonePairingError(null);
+          setPhoneModalOpen(true);
+        }
+        return;
+      }
       if (!on) {
         if (sourceKindRef.current === kind) {
           sourceKindRef.current = 'none';
@@ -618,9 +834,7 @@ function DesktopStudio() {
       } else {
         showSubStream(null);
       }
-      if (kind === 'phone') {
-        setPhoneModalOpen(true);
-      } else if (kind === 'iriun' && !cached) {
+      if (kind === 'iriun' && !cached) {
         const idx = findIriunCamera(cameras);
         if (idx >= 0) {
           void openIriunCamera(cameras[idx].deviceId);
@@ -654,28 +868,78 @@ function DesktopStudio() {
   }, [sourceKind, iriunCamera, openIriunCamera]);
 
   // ----- Phone host handlers -----
-  const handleStartPeerJs = useCallback(() => {
-    if (peerStartedRef.current) return;
-    peerStartedRef.current = true;
+  const handleEnsurePeerJs = useCallback(() => {
+    const seq = ++peerRequestSeqRef.current;
     const host = getHost();
+    setPhonePairingError(null);
+    if (host.getState() !== 'connected') {
+      setPhoneStatus('Connecting');
+    }
+    host
+      .ensurePeerJsForPairing()
+      .then(({ peerId }) => {
+        if (peerRequestSeqRef.current !== seq) return;
+        // The QR code encodes the full connect URL, peer id included, so
+        // scanning it opens the phone page and auto-connects.
+        setPeerUrl(buildPhoneConnectUrl(window.location.href, peerId));
+        if (host.getState() !== 'connected') {
+          setPhoneStatus('Waiting for phone');
+        }
+      })
+      .catch((err) => {
+        if (peerRequestSeqRef.current !== seq) return;
+        setPhonePairingError(
+          errorMessage(err, 'Could not connect to pairing server.'),
+        );
+        if (host.getState() !== 'connected') {
+          setPhoneStatus('PeerJS unavailable');
+        }
+      });
+  }, [getHost]);
+
+  const handleResetPeerJs = useCallback(() => {
+    const seq = ++peerRequestSeqRef.current;
+    const host = getHost();
+    setPhonePairingError(null);
+    setPeerUrl(null);
     setPhoneStatus('Connecting');
     host
       .startPeerJs()
       .then((peerId) => {
-        // The QR code encodes the full connect URL, peer id included, so
-        // scanning it opens the phone page and auto-connects.
+        if (peerRequestSeqRef.current !== seq) return;
         setPeerUrl(buildPhoneConnectUrl(window.location.href, peerId));
         setPhoneStatus('Waiting for phone');
       })
-      .catch(() => {
-        peerStartedRef.current = false;
+      .catch((err) => {
+        if (peerRequestSeqRef.current !== seq) return;
+        setPhonePairingError(
+          errorMessage(err, 'Could not connect to pairing server.'),
+        );
         setPhoneStatus('PeerJS unavailable');
       });
   }, [getHost]);
 
-  // ----- Clicker handlers -----
+  const handleDisconnectPhone = useCallback(() => {
+    peerRequestSeqRef.current += 1;
+    phoneTrackCleanupRef.current?.();
+    phoneTrackCleanupRef.current = null;
+    hostRef.current?.disconnect();
+    subStreamsRef.current?.set('phone', null);
+    if (sourceKindRef.current === 'phone') {
+      showSubStream(null);
+    }
+    setPhoneHasStream(false);
+    setPhoneConnState('idle');
+    setPhoneStatus('Not connected');
+    setPeerUrl(null);
+    setPhonePairingError(null);
+  }, [showSubStream]);
+
+  // ----- Audio handlers -----
   const handleMicChange = useCallback(
     async (deviceId: string) => {
+      userSelectedMicRef.current = true;
+      setAutoDetectedMic(false);
       setMicDeviceId(deviceId);
       // From a cold state, choosing a microphone is what starts the
       // audio engine, so the Recording audio waveform goes live at
@@ -693,24 +957,6 @@ function DesktopStudio() {
       });
     },
     [getAudio, ensureAudio],
-  );
-
-  const handleCooldownChange = useCallback((ms: number) => {
-    setCooldownMs(ms);
-    cooldownMsRef.current = ms;
-  }, []);
-
-  const handleChimeChange = useCallback((enabled: boolean) => {
-    setChimeEnabled(enabled);
-    chimeRef.current = enabled;
-  }, []);
-
-  const handlePhoneMixChange = useCallback(
-    (enabled: boolean) => {
-      setPhoneMixEnabled(enabled);
-      getAudio().setPhoneAudioMixEnabled(enabled);
-    },
-    [getAudio],
   );
 
   // The one active-time clock for the whole studio: the
@@ -737,6 +983,18 @@ function DesktopStudio() {
     return handle ? new FsProjectStore(handle) : null;
   }, []);
 
+  const runManifestOp = useCallback(
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
+      const next = manifestQueueRef.current.then(fn, fn);
+      manifestQueueRef.current = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
+    [],
+  );
+
   /** Loads the project manifest from the granted folder, or creates one. */
   const ensureProject = useCallback(async (): Promise<ProjectManifest | null> => {
     const store = projectStore();
@@ -747,56 +1005,130 @@ function DesktopStudio() {
       projectRef.current = loaded.manifest;
       return projectRef.current;
     }
-    const manifest = createProjectManifest('Best Take Project', currentProjectFormat());
-    projectRef.current = manifest;
-    projectRef.current = await saveProject(store, manifest);
+    const manifest = createProjectManifest('BestTake Project', currentProjectFormat());
+    projectRef.current = await runManifestOp(() => saveProject(store, manifest));
     return projectRef.current;
-  }, [projectStore, currentProjectFormat]);
+  }, [projectStore, currentProjectFormat, runManifestOp]);
 
-  const mediabunnyClose: CloseFn = useCallback(async (bytes, expectedDurationSec, takeId) => {
-    const blob = new Blob([bytes as BlobPart], { type: 'video/webm' });
-    const result = await closeIntermediateToMp4(blob, expectedDurationSec, takeId);
+  const mediabunnyCloseBlob: CloseBlobFn = useCallback(
+    async (blob, expectedDurationSec, takeId) => {
+      const result = await closeIntermediateToMp4Async(blob, expectedDurationSec, takeId);
+      return {
+        mp4: result.mp4,
+        durationSec: result.durationSec,
+        verified: result.verified,
+        problems: result.problems,
+      };
+    },
+    [],
+  );
+
+  const probeMp4InStore: ProbeMp4Fn = useCallback(async (store, closedFile) => {
+    const file =
+      typeof store.getFile === 'function' ? await store.getFile(closedFile) : null;
+    if (file) {
+      if (file.size <= 0) return { sizeBytes: 0, durationSec: null };
+      const durationSec = await probeDurationSec(file);
+      const fp =
+        durationSec !== null ? await fingerprintBlob(file, durationSec) : undefined;
+      return {
+        sizeBytes: file.size,
+        durationSec,
+        ...(fp ? { fingerprint: fp } : {}),
+      };
+    }
+    const bytes = await store.readFile(closedFile);
+    if (!bytes) return null;
+    if (bytes.byteLength <= 0) return { sizeBytes: 0, durationSec: null };
+    const blob = new Blob([bytes as BlobPart], { type: 'video/mp4' });
+    const durationSec = await probeDurationSec(blob);
     return {
-      mp4Bytes: new Uint8Array(await result.mp4.arrayBuffer()),
-      durationSec: result.durationSec,
-      verified: result.verified,
-      problems: result.problems,
+      sizeBytes: bytes.byteLength,
+      durationSec,
+      ...(durationSec !== null
+        ? { fingerprint: fingerprint(bytes, durationSec, bytes.byteLength) }
+        : {}),
     };
   }, []);
 
-  const mediabunnyRangesClose: RangesCloseFn = useCallback(async (bytes, ranges, takeId) => {
-    const blob = new Blob([bytes as BlobPart], { type: 'video/webm' });
-    const result = await closeIntermediateRangesToMp4(blob, ranges, takeId);
-    return {
-      mp4Bytes: new Uint8Array(await result.mp4.arrayBuffer()),
-      durationSec: result.durationSec,
-      verified: result.verified,
-      problems: result.problems,
-    };
-  }, []);
+  const syncProjectFromFolderRef = useRef<() => Promise<void>>(async () => {});
 
-  /** Launch scan: close orphan intermediates automatically (see lifecycle.ts). */
+  /** Launch scan: heal stuck intermediates & close orphan intermediates automatically. */
   const runRecoveryScan = useCallback(async () => {
     const store = projectStore();
     if (!store) return;
     try {
-      const { manifest, recovered, problems } = await recoverOrphansInStore(store, mediabunnyClose);
+      await runManifestOp(async () => {
+        const loaded = await loadProject(store);
+        if (loaded) {
+          const reconciled = await reconcileStuckIntermediates(
+            store,
+            loaded.manifest,
+            probeMp4InStore,
+          );
+          projectRef.current = reconciled.manifest;
+          if (reconciled.healedTakeIds.length > 0) {
+            pushToast(
+              `Healed ${reconciled.healedTakeIds.length} recording(s).`,
+              'success',
+            );
+          }
+        }
+      });
+
+      const { manifest, recovered, problems } = await recoverOrphansBlobInStore(
+        store,
+        mediabunnyCloseBlob,
+      );
       if (manifest) projectRef.current = manifest;
+
+      const rootDir = sinkRef.current?.getDirectoryHandle();
+      if (rootDir && projectRef.current) {
+        try {
+          const cleanDir = await rootDir.getDirectoryHandle(CLEAN_MAIN_FOLDER_NAME, {
+            create: false,
+          });
+          const cleanStore = new FsProjectStore(cleanDir);
+          const cleanRecovered = await reconcileAndRecoverCleanMain(
+            cleanStore,
+            store,
+            projectRef.current,
+            probeMp4InStore,
+            mediabunnyCloseBlob,
+            Date.now(),
+            {
+              commitManifest: (apply) =>
+                runManifestOp(async () => {
+                  const cur =
+                    projectRef.current ?? (await loadProject(store))?.manifest ?? manifest!;
+                  const next = await saveProject(store, apply(cur));
+                  projectRef.current = next;
+                  return next;
+                }),
+            },
+          );
+          projectRef.current = cleanRecovered.manifest;
+        } catch {
+          // CleanMainSource folder absent or inaccessible; non-blocking
+        }
+      }
+
       if (recovered.length > 0) {
         setRecoveredTakes(recovered.map((t) => ({ id: t.id, closedFile: t.closedFile })));
-        setProjectNotice(
-          `Recovered ${recovered.length} unfinished recording(s) from an earlier session; each was closed to MP4 automatically. Keep or delete each below.`,
+        pushToast(
+          `Recovered ${recovered.length} unfinished recording(s).`,
+          'info',
         );
       }
       if (problems.length > 0) {
-        setProjectNotice((prev) => [prev, ...problems].filter(Boolean).join(' '));
+        pushToast(problems.join(' '), 'error');
       }
-      await syncProjectFromFolder();
+      await syncProjectFromFolderRef.current();
     } catch {
       // Recovery is best-effort at launch; the files remain on disk for
       // the next launch's scan.
     }
-  }, [projectStore, mediabunnyClose]);
+  }, [projectStore, runManifestOp, probeMp4InStore, mediabunnyCloseBlob, pushToast]);
 
   const handleRecoveredKeep = useCallback((id: string) => {
     setRecoveredTakes((prev) => prev.filter((t) => t.id !== id));
@@ -815,23 +1147,44 @@ function DesktopStudio() {
       const intermediateName = recorded?.intermediateFile ?? intermediateFileFor(id);
       await store.deleteFile(closedName).catch(() => {});
       await store.deleteFile(intermediateName).catch(() => {});
+      const rootDir = sinkRef.current?.getDirectoryHandle();
+      if (rootDir && (recorded?.cleanMainFile || recorded?.cleanMainIntermediateFile)) {
+        try {
+          const cleanDir = await rootDir.getDirectoryHandle(CLEAN_MAIN_FOLDER_NAME, {
+            create: false,
+          });
+          const cleanStore = new FsProjectStore(cleanDir);
+          if (recorded.cleanMainFile) {
+            await cleanStore.deleteFile(recorded.cleanMainFile).catch(() => {});
+          }
+          if (recorded.cleanMainIntermediateFile) {
+            await cleanStore.deleteFile(recorded.cleanMainIntermediateFile).catch(() => {});
+          }
+        } catch {
+          // Ignore if CleanMainSource absent
+        }
+      }
       if (projectRef.current) {
-        projectRef.current = {
-          ...projectRef.current,
-          takes: projectRef.current.takes.filter((t) => t.id !== id),
-        };
-        await saveProject(store, projectRef.current).catch(() => {});
+        await runManifestOp(async () => {
+          const cur = projectRef.current;
+          if (!cur) return;
+          const next = {
+            ...cur,
+            takes: cur.takes.filter((t) => t.id !== id),
+          };
+          projectRef.current = await saveProject(store, next).catch(() => next);
+        });
       }
     }
     setRecoveredTakes((prev) => prev.filter((t) => t.id !== id));
-  }, [projectStore, recoveredTakes]);
+  }, [projectStore, recoveredTakes, runManifestOp]);
 
   // ----- Folder sync: load, reconcile, summarise -----
 
   /**
    * Builds the panel inputs from the manifest: the editor's takes
-   * (closed takes whose files are in the folder, with their blobs)
-   * and the Record panel's rows (every take, missing ones flagged).
+   * (closed takes whose files are in the folder, with their lazy blobs)
+   * and the Record panel's rows (every take, missing/intermediate flagged).
    */
   const buildPanelTakes = useCallback(
     async (
@@ -839,32 +1192,119 @@ function DesktopStudio() {
       store: FsProjectStore,
     ): Promise<{
       inputs: PanelTakeInput[];
-      rows: Array<{ id: string; title: string; closedFileName: string; durationSec: number; missing: boolean }>;
+      rows: Array<{
+        id: string;
+        title: string;
+        closedFileName: string;
+        durationSec: number;
+        createdAt?: number;
+        missing: boolean;
+        status: 'intermediate' | 'closed' | 'recovered';
+      }>;
     }> => {
       const present = new Set(await store.listFiles());
+      let cleanStore: FsProjectStore | null = null;
+      let cleanPresent = new Set<string>();
+      const needsCleanStore = manifest.takes.some(
+        (tk) => tk.cleanMainStatus === 'closed' && Boolean(tk.cleanMainFile),
+      );
+      if (needsCleanStore) {
+        const rootDir = sinkRef.current?.getDirectoryHandle();
+        if (rootDir) {
+          try {
+            const cleanDir = await rootDir.getDirectoryHandle(CLEAN_MAIN_FOLDER_NAME, {
+              create: false,
+            });
+            cleanStore = new FsProjectStore(cleanDir);
+            cleanPresent = new Set(await cleanStore.listFiles());
+          } catch {
+            cleanStore = null;
+          }
+        }
+      }
+
       const inputs: PanelTakeInput[] = [];
-      const rows: Array<{ id: string; title: string; closedFileName: string; durationSec: number; missing: boolean }> = [];
+      const rows: Array<{
+        id: string;
+        title: string;
+        closedFileName: string;
+        durationSec: number;
+        createdAt?: number;
+        missing: boolean;
+        status: 'intermediate' | 'closed' | 'recovered';
+      }> = [];
       for (const [i, take] of manifest.takes.entries()) {
         const missing =
           take.status !== 'intermediate' && !present.has(take.closedFile);
+        let createdAt =
+          typeof take.createdAt === 'number' &&
+          Number.isFinite(take.createdAt) &&
+          take.createdAt > 0
+            ? take.createdAt
+            : undefined;
         rows.push({
           id: take.id,
           title: `Take ${i + 1}`,
           closedFileName: take.closedFile,
           durationSec: take.durationSec,
+          createdAt,
           missing,
+          status: take.status,
         });
         if (missing || take.status === 'intermediate') continue;
-        const bytes = await store.readFile(take.closedFile);
-        if (!bytes) {
-          rows[rows.length - 1].missing = true;
-          continue;
+        let videoBlob: Blob | null =
+          typeof store.getFile === 'function' ? await store.getFile(take.closedFile) : null;
+        if (!videoBlob) {
+          const bytes = await store.readFile(take.closedFile);
+          if (!bytes) {
+            rows[rows.length - 1].missing = true;
+            continue;
+          }
+          videoBlob = new Blob([bytes as BlobPart], { type: 'video/mp4' });
         }
+        if (
+          createdAt === undefined &&
+          typeof File !== 'undefined' &&
+          videoBlob instanceof File &&
+          Number.isFinite(videoBlob.lastModified) &&
+          videoBlob.lastModified > 0
+        ) {
+          createdAt = videoBlob.lastModified;
+          rows[rows.length - 1].createdAt = createdAt;
+        }
+
+        let cleanMainBlob: Blob | null = null;
+        let cleanMainStatus = take.cleanMainStatus;
+        if (
+          take.cleanMainStatus === 'closed' &&
+          take.cleanMainFile &&
+          cleanStore &&
+          cleanPresent.has(take.cleanMainFile)
+        ) {
+          const cleanFile = await cleanStore.getFile(take.cleanMainFile);
+          if (cleanFile) {
+            cleanMainBlob = cleanFile;
+          } else {
+            const cleanBytes = await cleanStore.readFile(take.cleanMainFile);
+            if (cleanBytes) {
+              cleanMainBlob = new Blob([cleanBytes as BlobPart], { type: 'video/mp4' });
+            } else {
+              cleanMainStatus = 'unavailable';
+            }
+          }
+        } else if (take.cleanMainStatus === 'closed') {
+          cleanMainStatus = 'unavailable';
+        }
+
         inputs.push({
           id: take.id,
           closedFileName: take.closedFile,
-          videoBlob: new Blob([bytes as BlobPart], { type: 'video/mp4' }),
+          videoBlob,
           durationSec: take.durationSec,
+          createdAt,
+          cleanMainBlob,
+          cleanMainStatus,
+          pipHistory: take.pipHistory,
         });
       }
       return { inputs, rows };
@@ -876,7 +1316,14 @@ function DesktopStudio() {
   const applyPanelTakes = useCallback(
     (built: {
       inputs: PanelTakeInput[];
-      rows: Array<{ id: string; title: string; closedFileName: string; durationSec: number; missing: boolean }>;
+      rows: Array<{
+        id: string;
+        title: string;
+        closedFileName: string;
+        durationSec: number;
+        missing: boolean;
+        status: 'intermediate' | 'closed' | 'recovered';
+      }>;
     }) => {
       setPanelTakes(built.inputs);
       setRecordTakes(built.rows);
@@ -897,7 +1344,7 @@ function DesktopStudio() {
     if (st) setExistingExportNames(await st.listFiles());
   }, [exportsStore]);
 
-  // ----- Edit & Export panel host channels -----
+  // ----- Cut & Export panel host channels -----
   /**
    * The panel's autosave: the serialized editor session is stored
    * in project.json, and the manifest's timeline and per-take
@@ -905,19 +1352,30 @@ function DesktopStudio() {
    */
   const handleEditorSessionChange = useCallback(
     (session: SerializedProjectSession) => {
-      const manifest = projectRef.current;
-      if (!manifest) return;
-      const next = applyEditorSessionToManifest(
-        manifest,
-        session,
-        editorSeededIdsRef.current,
-      );
-      projectRef.current = next;
-      void persistProject(next);
+      void runManifestOp(async () => {
+        const store = projectStore();
+        const manifest = projectRef.current;
+        if (!store || !manifest) return;
+        const next = applyEditorSessionToManifest(
+          manifest,
+          session,
+          editorSeededIdsRef.current,
+        );
+        const saved = await saveProject(store, next);
+        projectRef.current = saved;
+        setProjectSummary((prev) =>
+          prev
+            ? {
+                ...prev,
+                lastSaved: saved.updatedAt,
+                takeCount: saved.takes.length,
+                cutCount: countCuts(saved),
+              }
+            : prev,
+        );
+      });
     },
-    // persistProject is defined below; the callback runs after mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [runManifestOp, projectStore],
   );
 
   /** Registers one folder MP4 as a closed take; returns its panel input. */
@@ -927,36 +1385,61 @@ function DesktopStudio() {
       store: FsProjectStore,
       name: string,
     ): Promise<{ manifest: ProjectManifest; input: PanelTakeInput | null }> => {
-      const bytes = await store.readFile(name);
-      if (!bytes) return { manifest, input: null };
-      const blob = new Blob([bytes as BlobPart], { type: 'video/mp4' });
-      const embeddedId = await readEmbeddedTakeId(blob);
-      const durationSec = (await probeDurationSec(blob)) ?? 0;
+      const file = await store.getFile(name);
+      if (!file) return { manifest, input: null };
+      const embeddedId = await readEmbeddedTakeId(file);
+      const durationSec = (await probeDurationSec(file)) ?? 0;
+      const fp = await fingerprintBlob(file, durationSec);
       const id =
         embeddedId && !manifest.takes.some((t) => t.id === embeddedId)
           ? embeddedId
           : newStableId('take');
+      const createdAt =
+        typeof File !== 'undefined' &&
+        file instanceof File &&
+        Number.isFinite(file.lastModified) &&
+        file.lastModified > 0
+          ? file.lastModified
+          : Date.now();
       const take = {
         id,
         intermediateFile: intermediateFileFor(id),
         closedFile: name,
         durationSec,
-        sizeBytes: bytes.byteLength,
+        sizeBytes: file.size,
         status: 'closed' as const,
-        createdAt: Date.now(),
-        fingerprint: fingerprint(bytes, durationSec, bytes.byteLength),
+        createdAt,
+        fingerprint: fp,
       };
       const next: ProjectManifest = { ...manifest, takes: [...manifest.takes, take] };
       return {
         manifest: next,
-        input: { id, closedFileName: name, videoBlob: blob, durationSec },
+        input: { id, closedFileName: name, videoBlob: file, durationSec, createdAt },
       };
     },
     [],
   );
 
+  const persistProject = useCallback(
+    async (manifest: ProjectManifest) => {
+      const store = projectStore();
+      if (!store) return;
+      const saved = await runManifestOp(async () => {
+        const written = await saveProject(store, manifest);
+        projectRef.current = written;
+        return written;
+      });
+      setProjectSummary((prev) =>
+        prev
+          ? { ...prev, lastSaved: saved.updatedAt, takeCount: saved.takes.length, cutCount: countCuts(saved) }
+          : prev,
+      );
+    },
+    [projectStore, runManifestOp],
+  );
+
   /**
-   * Panel "Add Takes": video files in the folder that the project
+   * Panel "Sync / Add Takes": video files in the folder that the project
    * does not know (copied in by hand, or left by another tool) are
    * registered as takes. Intermediates are recovery's business and
    * are never adopted.
@@ -981,15 +1464,11 @@ function DesktopStudio() {
       }
     }
     if (added.length > 0) {
-      projectRef.current = manifest;
       await persistProject(manifest);
-      applyPanelTakes(await buildPanelTakes(manifest, store));
+      applyPanelTakes(await buildPanelTakes(projectRef.current ?? manifest, store));
     }
     return added;
-    // persistProject (declared below) is used through the closure;
-    // it is initialised before any panel callback can run.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectStore, ensureProject, adoptFolderFile, buildPanelTakes, applyPanelTakes]);
+  }, [projectStore, ensureProject, adoptFolderFile, persistProject, buildPanelTakes, applyPanelTakes]);
 
   /**
    * Panel import: files from elsewhere are copied into the folder
@@ -1021,14 +1500,12 @@ function DesktopStudio() {
         }
       }
       if (added.length > 0) {
-        projectRef.current = manifest;
         await persistProject(manifest);
-        applyPanelTakes(await buildPanelTakes(manifest, store));
+        applyPanelTakes(await buildPanelTakes(projectRef.current ?? manifest, store));
       }
       return added;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectStore, ensureProject, adoptFolderFile, buildPanelTakes, applyPanelTakes],
+    [projectStore, ensureProject, adoptFolderFile, persistProject, buildPanelTakes, applyPanelTakes],
   );
 
   /**
@@ -1051,12 +1528,139 @@ function DesktopStudio() {
     [exportsStore, refreshExportNames],
   );
 
+  const handlePrepareDualExportFiles = useCallback(
+    async (baseName: string, includeMainOnly: boolean): Promise<DualExportFilesPrep> => {
+      const st = await exportsStore();
+      if (!st) {
+        throw new Error('No homework folder is open, so the finished video could not be saved.');
+      }
+      const existing = await st.listFiles();
+      const safeBase = sanitizeExportBaseName(
+        baseName,
+        projectSummary?.folderName || 'Homework',
+      );
+      const exportNumber = nextExportNumber(existing, safeBase);
+      const homeworkName = formatHomeworkExportName(safeBase, exportNumber);
+      const hwHandle = await st.createFileHandle(homeworkName);
+      let mainOnlyPrep: { handle: FileSystemFileHandle; filename: string } | undefined;
+      if (includeMainOnly) {
+        const mainOnlyName = formatMainOnlyExportName(safeBase, exportNumber);
+        const mainHandle = await st.createFileHandle(mainOnlyName);
+        mainOnlyPrep = { handle: mainHandle, filename: mainOnlyName };
+      }
+      await refreshExportNames();
+      return {
+        exportNumber,
+        homework: { handle: hwHandle, filename: homeworkName },
+        ...(mainOnlyPrep ? { mainOnly: mainOnlyPrep } : {}),
+      };
+    },
+    [exportsStore, projectSummary?.folderName, refreshExportNames],
+  );
+
+  const loadProjectImages = useCallback(async () => {
+    const rootDir = sinkRef.current?.getDirectoryHandle();
+    if (!rootDir) {
+      setImageFiles(new Map());
+      return;
+    }
+    try {
+      const imgDir = await rootDir.getDirectoryHandle(IMAGES_FOLDER_NAME, {
+        create: false,
+      });
+      const imgStore = new FsProjectStore(imgDir);
+      const names = await imgStore.listFiles();
+      const loaded = new Map<string, File>();
+      for (const name of names) {
+        const file = await imgStore.getFile(name);
+        if (file) loaded.set(name, file);
+      }
+      setImageFiles(loaded);
+    } catch {
+      setImageFiles(new Map());
+    }
+  }, []);
+
+  const handleImportImages = useCallback(
+    async (files: File[]): Promise<ImportedImageResult[]> => {
+      const measure = async (file: File): Promise<{ width: number; height: number }> => {
+        if (typeof createImageBitmap === 'function') {
+          try {
+            const bmp = await createImageBitmap(file);
+            const res = { width: bmp.width || 1920, height: bmp.height || 1080 };
+            bmp.close();
+            return res;
+          } catch {
+            // Fallback below
+          }
+        }
+        const url = URL.createObjectURL(file);
+        try {
+          return await new Promise<{ width: number; height: number }>((resolve) => {
+            const img = new Image();
+            img.onload = () =>
+              resolve({
+                width: img.naturalWidth || 1920,
+                height: img.naturalHeight || 1080,
+              });
+            img.onerror = () => resolve({ width: 1920, height: 1080 });
+            img.src = url;
+          });
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      };
+
+      const store = projectStore();
+      if (!store) {
+        return Promise.all(
+          files.map(async (file) => ({
+            filename: file.name,
+            file,
+            ...(await measure(file)),
+          })),
+        );
+      }
+
+      const imgStore = await store.openSubfolder(IMAGES_FOLDER_NAME);
+      const existing = new Set(await imgStore.listFiles());
+      const results: ImportedImageResult[] = [];
+      const nextEntries: Array<[string, File]> = [];
+
+      for (const file of files) {
+        let name = file.name || `image-${Date.now()}.png`;
+        if (existing.has(name)) {
+          const dot = name.lastIndexOf('.');
+          const stem = dot > 0 ? name.slice(0, dot) : name;
+          const ext = dot > 0 ? name.slice(dot) : '';
+          let n = 2;
+          while (existing.has(`${stem}-${n}${ext}`)) n += 1;
+          name = `${stem}-${n}${ext}`;
+        }
+        existing.add(name);
+        await writeFileAtomic(imgStore, name, new Uint8Array(await file.arrayBuffer()));
+        const storedFile = (await imgStore.getFile(name)) ?? file;
+        const dims = await measure(storedFile);
+        nextEntries.push([name, storedFile]);
+        results.push({ filename: name, file: storedFile, ...dims });
+      }
+
+      if (nextEntries.length > 0) {
+        setImageFiles((prev) => {
+          const updated = new Map(prev);
+          for (const [k, f] of nextEntries) updated.set(k, f);
+          return updated;
+        });
+      }
+      return results;
+    },
+    [projectStore],
+  );
+
   /**
-   * Loads the project from the granted folder: backup fallback when the
-   * project file is unreadable, a rebuild from the folder's recordings
-   * when both copies are unusable, and identity reconciliation for
-   * files renamed outside the app. The granted folder's project
-   * becomes the current project.
+   * Loads the project from the granted folder: heals stuck intermediates,
+   * falls back to backup when needed, rebuilds from disk when both copies
+   * are unreadable, and reconciles files renamed outside the app.
    */
   const syncProjectFromFolder = useCallback(async () => {
     const store = projectStore();
@@ -1067,54 +1671,63 @@ function DesktopStudio() {
     if (loaded) {
       manifest = loaded.manifest;
       if (loaded.recoveredFrom === 'backup') {
-        notices.push('The project file could not be read, so its backup copy was used. No recordings were lost.');
+        pushToast('Opened from project backup copy.', 'info');
       }
     } else {
       const names = await store.listFiles();
       const mp4s = names.filter((n) => n.toLowerCase().endsWith('.mp4'));
       if (mp4s.length > 0) {
         manifest = rebuildProjectFromScan(
-          sinkRef.current?.getDirectoryName() ?? 'Best Take Project',
+          sinkRef.current?.getDirectoryName() ?? 'BestTake Project',
           currentProjectFormat(),
           mp4s.map((name) => ({ name })),
         );
-        manifest = await saveProject(store, manifest);
-        notices.push(
-          'The project file and its backup could not be read. A new project file was built from the recordings in this folder: every recording was recovered, but cuts and markers could not be recovered.',
-        );
+        manifest = await runManifestOp(() => saveProject(store, manifest));
+        pushToast('Rebuilt project from folder recordings.', 'warning');
       } else {
-        manifest = await saveProject(
-          store,
-          createProjectManifest('Best Take Project', currentProjectFormat()),
+        manifest = await runManifestOp(() =>
+          saveProject(
+            store,
+            createProjectManifest('BestTake Project', currentProjectFormat()),
+          ),
         );
       }
     }
 
-    // The folder the student chose is the project: the chosen folder's
-    // project simply becomes the current one, with no confirmation and
-    // no mismatch state. Nothing is lost by switching — every change
-    // to the previously open project was saved into its own folder at
-    // the moment it was made (takes, markers, cuts and deletions all
-    // persist immediately), so that project stands complete in its
-    // folder and reopens exactly as left.
+    const reconciled = await runManifestOp(() =>
+      reconcileStuckIntermediates(store, manifest, probeMp4InStore),
+    );
+    manifest = reconciled.manifest;
+    if (reconciled.healedTakeIds.length > 0) {
+      pushToast(`Finished syncing ${reconciled.healedTakeIds.length} recording(s).`, 'success');
+    }
 
     // Identity reconciliation: a file renamed outside the app is found
     // by the identity inside the video file, then by fingerprint.
     const fileNames = await store.listFiles();
     const scanned = [];
+    const scannedLastModified = new Map<string, number>();
     for (const name of fileNames) {
       if (!name.toLowerCase().endsWith('.mp4')) continue;
-      const bytes = await store.readFile(name);
-      if (!bytes) continue;
-      const blob = new Blob([bytes as BlobPart], { type: 'video/mp4' });
-      const embeddedId = await readEmbeddedTakeId(blob);
-      const durationSec = (await probeDurationSec(blob)) ?? 0;
+      const file = await store.getFile(name);
+      if (!file) continue;
+      if (
+        typeof File !== 'undefined' &&
+        file instanceof File &&
+        Number.isFinite(file.lastModified) &&
+        file.lastModified > 0
+      ) {
+        scannedLastModified.set(name, file.lastModified);
+      }
+      const embeddedId = await readEmbeddedTakeId(file);
+      const durationSec = (await probeDurationSec(file)) ?? 0;
+      const fp = await fingerprintBlob(file, durationSec);
       scanned.push({
         name,
-        sizeBytes: bytes.byteLength,
+        sizeBytes: file.size,
         durationSec,
         ...(embeddedId ? { embeddedId } : {}),
-        fingerprint: fingerprint(bytes, durationSec, bytes.byteLength),
+        fingerprint: fp,
       });
     }
     const matches = matchFilesToTakes(manifest.takes, scanned);
@@ -1126,9 +1739,7 @@ function DesktopStudio() {
       if (match.status === 'found' && match.fileName) {
         if (match.renamed) {
           const takeNo = manifest.takes.findIndex((t) => t.id === take.id) + 1;
-          notices.push(
-            `Take ${takeNo}: \u201C${take.closedFile}\u201D is now named \u201C${match.fileName}\u201D. It is the same recording; nothing in it has changed. The app will keep calling it Take ${takeNo}.`,
-          );
+          pushToast(`Take ${takeNo} linked to renamed file "${match.fileName}".`, 'info');
           take.closedFile = match.fileName;
           changed = true;
         }
@@ -1144,19 +1755,12 @@ function DesktopStudio() {
         missingNames.push(`Take ${takeNo} (${take.closedFile})`);
       }
     }
-    // A video file in the folder that carries a take identity the
-    // project does not know — for example a recording that was removed
-    // and later found and copied back — is added back as a take. It is
-    // not placed in the finished video; the student adds it explicitly.
     const claimedNames = new Set(
       matches.filter((mm) => mm.status === 'found').map((mm) => mm.fileName),
     );
     for (const sc of scanned) {
       if (claimedNames.has(sc.name)) continue;
       if (!sc.embeddedId) continue;
-      // Known means the identity is one of this project's takes —
-      // compared against each take's recorded identity (which is
-      // what the file's tag carries), not only its id.
       if (manifest.takes.some((t) => takeIdentity(t) === sc.embeddedId)) continue;
       manifest = {
         ...manifest,
@@ -1169,26 +1773,20 @@ function DesktopStudio() {
             durationSec: sc.durationSec,
             sizeBytes: sc.sizeBytes,
             status: 'closed' as const,
-            createdAt: Date.now(),
+            createdAt: scannedLastModified.get(sc.name) || Date.now(),
             fingerprint: sc.fingerprint,
           },
         ],
       };
       changed = true;
-      notices.push(
-        `Found \u201C${sc.name}\u201D in this folder and added it back as a recording. It is not in your finished video yet; add it in \u201CEdit and export these recordings\u201D if it belongs there.`,
-      );
+      pushToast(`Added "${sc.name}" from folder.`, 'info');
     }
     if (missingNames.length === 1) {
-      notices.push(
-        `This recording is missing from this folder: ${missingNames[0]}. Its place in your finished video is being kept. Choose the folder that has it, or remove the recording, before exporting.`,
-      );
+      notices.push(`Missing file: ${missingNames[0]}.`);
     } else if (missingNames.length > 1) {
-      notices.push(
-        `These recordings are missing from this folder: ${missingNames.join(', ')}. Their places in your finished video are being kept. Choose the folder that has them, or remove the recordings, before exporting.`,
-      );
+      notices.push(`Missing files: ${missingNames.join(', ')}.`);
     }
-    if (changed) manifest = await saveProject(store, manifest);
+    if (changed) manifest = await runManifestOp(() => saveProject(store, manifest));
 
     projectRef.current = manifest;
     const cuts = countCuts(manifest);
@@ -1198,26 +1796,23 @@ function DesktopStudio() {
       takeCount: manifest.takes.length,
       cutCount: cuts,
     });
+    await loadProjectImages();
     applyPanelTakes(await buildPanelTakes(manifest, store));
     setProjectKey(`${manifest.projectId}-${Date.now()}`);
     await refreshExportNames();
-    setProjectNotice(notices.join(' '));
-  }, [projectStore, currentProjectFormat, buildPanelTakes, applyPanelTakes, refreshExportNames]);
-
-  const persistProject = useCallback(
-    async (manifest: ProjectManifest) => {
-      const store = projectStore();
-      if (!store) return;
-      projectRef.current = await saveProject(store, manifest);
-      const saved = projectRef.current;
-      setProjectSummary((prev) =>
-        prev
-          ? { ...prev, lastSaved: saved.updatedAt, takeCount: saved.takes.length, cutCount: countCuts(saved) }
-          : prev,
-      );
-    },
-    [projectStore],
-  );
+    setProjectNotice(notices.length > 0 ? notices.join(' ') : null);
+  }, [
+    projectStore,
+    currentProjectFormat,
+    runManifestOp,
+    probeMp4InStore,
+    loadProjectImages,
+    buildPanelTakes,
+    applyPanelTakes,
+    refreshExportNames,
+    pushToast,
+  ]);
+  syncProjectFromFolderRef.current = syncProjectFromFolder;
 
   const handleDeleteProjectTake = useCallback(
     async (takeId: string) => {
@@ -1234,24 +1829,22 @@ function DesktopStudio() {
         const parts = impact
           .map((seg) => {
             const pos = manifest.timeline.findIndex((x) => x.id === seg.id) + 1;
-            return `part ${pos} of your finished video (${mmss(seg.startSec)}\u2013${mmss(seg.endSec)} inside this recording)`;
+            return `part ${pos} of the finished video (${mmss(seg.startSec)}\u2013${mmss(seg.endSec)})`;
           })
           .join('; ');
         const ok = window.confirm(
-          `${takeTitle} is used in your finished video: ${parts}. Deleting it will move its file to a folder named \u201C${DELETED_FOLDER_NAME}\u201D inside this homework folder and remove those parts. Delete it anyway?`,
+          `${takeTitle} is used in the finished video (${parts}). Delete ${takeTitle}? Its file moves to \u201C${DELETED_FOLDER_NAME}\u201D in your homework folder and those parts are removed from the timeline.`,
         );
         if (!ok) return;
       } else {
         const ok = window.confirm(
-          `Delete ${takeTitle}? It is not in your finished video. Its file will be moved to a folder named \u201C${DELETED_FOLDER_NAME}\u201D inside this homework folder, where you can get it back in your file app.`,
+          `Delete ${takeTitle}? It is not used in the finished video. Its file moves to \u201C${DELETED_FOLDER_NAME}\u201D in your homework folder.`,
         );
         if (!ok) return;
       }
       // Move, never hard-delete: the file goes to the Deleted folder
       // inside this homework folder (a web page cannot use the
-      // computer's Recycle Bin or Trash). The move copies and verifies
-      // before removing the original; if it fails, the take stays in
-      // the project and the student is told.
+      // computer's Recycle Bin or Trash).
       try {
         const deletedStore = await store.openSubfolder(DELETED_FOLDER_NAME);
         await moveFileToDeleted(store, deletedStore, take.closedFile);
@@ -1259,9 +1852,37 @@ function DesktopStudio() {
         if (present.has(take.intermediateFile)) {
           await moveFileToDeleted(store, deletedStore, take.intermediateFile);
         }
+        const rootDir = sinkRef.current?.getDirectoryHandle();
+        if (rootDir && (take.cleanMainFile || take.cleanMainIntermediateFile)) {
+          try {
+            const cleanDir = await rootDir.getDirectoryHandle(CLEAN_MAIN_FOLDER_NAME, {
+              create: false,
+            });
+            const cleanStore = new FsProjectStore(cleanDir);
+            const cleanFiles = new Set(await cleanStore.listFiles());
+            const deletedCleanStore = await deletedStore.openSubfolder(
+              CLEAN_MAIN_FOLDER_NAME,
+            );
+            if (take.cleanMainFile && cleanFiles.has(take.cleanMainFile)) {
+              await moveFileToDeleted(cleanStore, deletedCleanStore, take.cleanMainFile);
+            }
+            if (
+              take.cleanMainIntermediateFile &&
+              cleanFiles.has(take.cleanMainIntermediateFile)
+            ) {
+              await moveFileToDeleted(
+                cleanStore,
+                deletedCleanStore,
+                take.cleanMainIntermediateFile,
+              );
+            }
+          } catch {
+            // Ignore when CleanMainSource folder is absent
+          }
+        }
       } catch (err) {
         setProjectNotice(
-          `${takeTitle} was not deleted: its file could not be moved to the ${DELETED_FOLDER_NAME} folder (${errorMessage(err, 'unknown error')}). The recording is still in your homework.`,
+          `${takeTitle} was not deleted because moving its file to ${DELETED_FOLDER_NAME} failed (${errorMessage(err, 'unknown error')}).`,
         );
         return;
       }
@@ -1290,9 +1911,9 @@ function DesktopStudio() {
       projectRef.current = next;
       await persistProject(next);
       applyPanelTakes(await buildPanelTakes(next, store));
-      setProjectNotice('The missing recording was removed from the project. Its parts are no longer in your finished video.');
+      pushToast('Removed missing recording from project.', 'info');
     },
-    [projectStore, persistProject, buildPanelTakes, applyPanelTakes],
+    [projectStore, persistProject, buildPanelTakes, applyPanelTakes, pushToast],
   );
 
   // ----- Recording -----
@@ -1308,21 +1929,21 @@ function DesktopStudio() {
     return new MediaStream(tracks);
   }, []);
 
-  const setMonitorPhaseBoth = useCallback((phase: MonitorPhase) => {
-    monitorPhaseRef.current = phase;
-    setMonitorPhase(phase);
+  const setRecordPhaseBoth = useCallback((phase: RecordingPhase) => {
+    recordPhaseRef.current = phase;
+    setRecordPhase(phase);
   }, []);
 
   /**
-   * Starts the recorder for a monitored take: the stream is built
-   * after the audio engine is running (a video-only recording is
-   * refused, as before), the recorder writes the take's crash-safe
-   * intermediate, and the take is registered in project.json at
-   * once — a take the app knows about from its first second can
-   * never be orphaned (the S9 guarantee).
+   * Starts the recorder for a take: the stream is built after the
+   * audio engine is running (a video-only recording is refused, as
+   * before), the recorder writes the take's crash-safe intermediate,
+   * and the take is registered in project.json at once — a take the
+   * app knows about from its first second can never be orphaned
+   * (the S9 guarantee).
    */
-  const beginMonitoredRecording = useCallback(async (): Promise<boolean> => {
-    const take = monitorTakeRef.current;
+  const beginRecording = useCallback(async (): Promise<boolean> => {
+    const take = recordingTakeRef.current;
     if (!take) return false;
     const mime = negotiateWebmRecorderMime();
     const stream = await buildStreamAfterAudioInit({
@@ -1343,32 +1964,110 @@ function DesktopStudio() {
         setRecordError(
           `Recording stopped: writing to the recordings folder failed (${errorMessage(err, 'unknown error')}). Check the folder, the disk space, and that the drive or folder is still connected, then record the section again.`,
         );
-        void stopMonitoringRef.current();
+        void stopRecordingRef.current();
       },
     });
+
+    const rootDir = sinkRef.current?.getDirectoryHandle();
+    if (
+      take.sawSecondary &&
+      rootDir &&
+      compositorRef.current &&
+      cleanRecorderRef.current &&
+      cleanSinkRef.current
+    ) {
+      try {
+        const cleanDir = await rootDir.getDirectoryHandle(CLEAN_MAIN_FOLDER_NAME, {
+          create: true,
+        });
+        cleanSinkRef.current.setActiveDirectory(cleanDir);
+        compositorRef.current.setCleanMainCapture(true);
+        const cleanStream = compositorRef.current.getCleanMainStream();
+        await cleanRecorderRef.current.startRecording(
+          cleanStream,
+          take.cleanMainIntermediateFile,
+          cleanSinkRef.current,
+          {
+            resolution: resolutionRef.current,
+            mime: negotiateCleanMainWebmMime(),
+            skipDurationPatch: true,
+            onWriteError: () => {
+              take.cleanMainFailed = true;
+              take.cleanMainActive = false;
+              compositorRef.current?.setCleanMainCapture(false);
+              void cleanRecorderRef.current?.stopRecording().catch(() => {});
+              pushToast(
+                'Clean main-screen capture paused (your homework PiP recording is unaffected).',
+                'warning',
+              );
+            },
+            onRecorderError: () => {
+              take.cleanMainFailed = true;
+              take.cleanMainActive = false;
+              compositorRef.current?.setCleanMainCapture(false);
+              pushToast(
+                'Clean main-screen capture paused (your homework PiP recording is unaffected).',
+                'warning',
+              );
+            },
+          },
+        );
+        take.cleanMainActive = true;
+      } catch {
+        take.cleanMainFailed = true;
+        take.cleanMainActive = false;
+        compositorRef.current?.setCleanMainCapture(false);
+        cleanSinkRef.current?.clearDirectory();
+        pushToast(
+          'Could not start clean main-screen capture (your homework PiP recording is unaffected).',
+          'warning',
+        );
+      }
+    }
+
     const store = projectStore();
-    let manifest = await ensureProject();
-    if (store && manifest) {
-      manifest = registerIntermediateTake(manifest, take.id, 0, 0, Date.now(), {
-        intermediateFile: take.intermediateFile,
-        closedFile: take.closedFile,
+    const manifest0 = await ensureProject();
+    if (store && manifest0) {
+      await runManifestOp(async () => {
+        const cur = projectRef.current ?? manifest0;
+        const cleanMainStatus: CleanMainStatus = take.cleanMainActive
+          ? 'intermediate'
+          : take.sawSecondary
+            ? 'unavailable'
+            : 'same-as-primary';
+        const next = registerIntermediateTake(cur, take.id, 0, 0, Date.now(), {
+          intermediateFile: take.intermediateFile,
+          closedFile: take.closedFile,
+          cleanMainIntermediateFile: take.cleanMainActive
+            ? take.cleanMainIntermediateFile
+            : undefined,
+          cleanMainFile: take.cleanMainActive ? take.cleanMainFile : undefined,
+          cleanMainStatus,
+          pipHistory: take.pipHistory,
+        });
+        projectRef.current = await saveProject(store, next);
       });
-      projectRef.current = manifest;
-      await saveProject(store, manifest);
       take.registered = true;
     }
     return true;
-  }, [buildRecordingStream, ensureAudio, micDeviceId, ensureProject, projectStore]);
+  }, [
+    buildRecordingStream,
+    ensureAudio,
+    micDeviceId,
+    ensureProject,
+    projectStore,
+    runManifestOp,
+    pushToast,
+  ]);
 
   /**
-   * Start Monitoring, pressed at the laptop: the folder gate and a
-   * microphone the student has calibrated (with their own clicker,
-   * in their own room) are required. The take's counter number is
-   * allocated and saved before listening starts, so the number is
-   * never reused — not after a deletion, and not after a crash.
+   * Start Recording, pressed at the laptop: the folder gate is the
+   * only requirement. The take's counter number is allocated and
+   * saved before recording starts, so the number is never reused —
+   * not after a deletion, and not after a crash.
    */
-  const startMonitoring = useCallback(async () => {
-    if (monitorRef.current) return;
+  const startRecording = useCallback(async () => {
+    if (recordPhaseRef.current !== 'idle') return;
     setRecordError(null);
     const sink = sinkRef.current;
     const gate = assessFolderGate({
@@ -1383,187 +2082,199 @@ function DesktopStudio() {
       setRecordError(gate.message);
       return;
     }
-    if (!calibratedMicsRef.current.has(micDeviceId)) {
-      setRecordError(
-        'Calibrate your clicker first: in the Audio Clicker panel, press \u201CCalibrate clicker\u201D \u2014 click once each time ClickRec asks, then read the passage on the screen aloud. The detector learns your clicker\u2019s level, spectrum and shape in your room, measures how long the click rings, and checks that your voice cannot imitate it.',
-      );
-      return;
-    }
-    if (!templateHasDecay(appliedTemplateRef.current)) {
-      setRecordError(
-        'This calibration predates echo measurement, so ClickRec does not know how long your click rings in this room. Calibrate again \u2014 click once each time ClickRec asks \u2014 so the click and its echo can be kept out of your recording.',
-      );
-      return;
-    }
     try {
       if (projectRef.current) {
         const diffs = checkFormatLock(projectRef.current, currentProjectFormat());
         if (diffs.length > 0) {
-          setProjectNotice(
-            `This sitting's setup differs from the project's locked format: ${diffs.join('; ')}. Sections of one submission should be recorded with one setup.`,
-          );
+          pushToast(`Setup differs from locked project format: ${diffs.join('; ')}`, 'warning');
         }
       }
       const ok = await ensureAudio(micDeviceId || undefined);
       if (!ok) {
         setRecordError(
-          'Monitoring not started: the microphone could not be opened. See the microphone error above.',
+          'Recording not started: the microphone could not be opened. Check audio settings.',
         );
         return;
       }
       const store = projectStore();
       const manifest0 = await ensureProject();
       if (!store || !manifest0) {
-        setRecordError('Monitoring not started: no homework folder is open.');
+        setRecordError('Recording not started: no homework folder is open.');
         return;
       }
-      const allocated = allocateTakeNumber(manifest0);
-      projectRef.current = allocated.manifest;
-      await saveProject(store, allocated.manifest);
+      const allocated = await runManifestOp(async () => {
+        const cur = projectRef.current ?? manifest0;
+        const existingFiles = await store.listFiles().catch(() => []);
+        const nextAlloc = allocateTakeNumber(cur, existingFiles);
+        projectRef.current = await saveProject(store, nextAlloc.manifest);
+        return nextAlloc;
+      });
       const base = recordingBaseName(
         sinkRef.current?.getDirectoryName() ?? allocated.manifest.name,
         allocated.number,
       );
       lastTakeNumberRef.current = allocated.number;
-      monitorTakeRef.current = {
+      const subSrc = subVideoRef.current?.srcObject;
+      const subHasLive =
+        typeof MediaStream !== 'undefined' &&
+        subSrc instanceof MediaStream &&
+        subSrc.getVideoTracks().some((tr) => tr.readyState === 'live');
+      const sawSecondary = Boolean(
+        compositorRef.current?.hasActiveSecondarySource() || subHasLive,
+      );
+      recordingTakeRef.current = {
         id: newStableId('take'),
         base,
         intermediateFile: intermediateNameForBase(base),
         closedFile: closedNameForBase(base),
+        cleanMainFile: closedNameForBase(base),
+        cleanMainIntermediateFile: intermediateNameForBase(base),
+        cleanMainActive: false,
+        cleanMainFailed: false,
+        sawSecondary,
+        pipHistory: [snapshotCurrentPip(0, sawSecondary)],
         registered: false,
       };
-      const session = new MonitorSession(cooldownMsRef.current, {
-        preGuardMs: CLICK_PRE_GUARD_MS,
-        decayMs: appliedTemplateRef.current?.decayMs ?? FALLBACK_CLICK_DECAY_MS,
-      });
-      session.start();
-      monitorRef.current = session;
-      setElapsedMs(0);
-      setMonitorPhaseBoth('listening');
-      setFsmNote('Monitoring: click your clicker to start recording.');
-      await wakeLockRef.current?.acquire();
-    } catch (err) {
-      setRecordError(`Monitoring failed to start: ${errorMessage(err, 'unknown error')}`);
-    }
-  }, [ensureAudio, micDeviceId, currentProjectFormat, ensureProject, projectStore, setMonitorPhaseBoth]);
-
-  /**
-   * One toggle act — a detected click, the on-screen mirror button,
-   * or the space bar. The MonitorSession decides (cooldown included)
-   * and this applies the recorder side effect: start on the first
-   * click, pause/resume after that. The chime is the state change
-   * made audible: the rising tone on starting, the falling tone on
-   * pausing. It sounds on every accepted toggle during monitoring,
-   * whether the Chime switch is on or not — a student who cannot
-   * see the screen must still hear the state change.
-   */
-  const monitorChainRef = useRef<Promise<void>>(Promise.resolve());
-  const handleMonitorToggle = useCallback(
-    (clickAgeMs: number | null) => {
-      const session = monitorRef.current;
-      if (!session || session.getPhase() === 'idle') return;
-      const recorder = recorderRef.current;
-      const activeNowMs = recorder?.isRecording() ? activeElapsedNow() : 0;
-      const outcome = session.toggle(Date.now(), activeNowMs, clickAgeMs);
-      if (!outcome.accepted) {
-        if (outcome.reason === 'cooldown') setFsmNote('Click ignored (cooldown).');
+      const started = await beginRecording();
+      if (!started) {
+        recordingTakeRef.current = null;
         return;
       }
-      const phase = outcome.phase;
-      setMonitorPhaseBoth(phase);
-      if (audioReadyRef.current) {
-        audioRef.current?.playChime(phase === 'recording' ? 'start' : 'stop');
-      }
-      monitorChainRef.current = monitorChainRef.current.then(async () => {
-        const rec = recorderRef.current;
-        if (!rec) return;
-        try {
-          if (phase === 'recording' && !rec.isRecording()) {
-            const started = await beginMonitoredRecording();
-            if (!started) {
-              // No recorder could be started: end the session
-              // rather than pretend to record.
-              monitorRef.current = null;
-              monitorTakeRef.current = null;
-              session.reset();
-              setMonitorPhaseBoth('idle');
-            }
-          } else if (phase === 'paused' && rec.isRecording() && !rec.isPaused()) {
-            rec.pauseRecording();
-            setElapsedMs(rec.getActiveElapsedMs());
-          } else if (phase === 'recording' && rec.isRecording() && rec.isPaused()) {
-            rec.resumeRecording();
-          }
-        } catch (err) {
-          setRecordError(`The clicker toggle failed: ${errorMessage(err, 'unknown error')}`);
+      setElapsedMs(0);
+      setRecordPhaseBoth('recording');
+      await wakeLockRef.current?.acquire();
+    } catch (err) {
+      recordingTakeRef.current = null;
+      setRecordPhaseBoth('idle');
+      setRecordError(`Recording failed to start: ${errorMessage(err, 'unknown error')}`);
+    }
+  }, [
+    ensureAudio,
+    micDeviceId,
+    currentProjectFormat,
+    ensureProject,
+    projectStore,
+    runManifestOp,
+    setRecordPhaseBoth,
+    snapshotCurrentPip,
+    beginRecording,
+    pushToast,
+  ]);
+
+  /** Pause while recording, resume while paused — manual controls only. */
+  const pauseResumeRecording = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    if (recordPhaseRef.current === 'recording' && recorder.isRecording() && !recorder.isPaused()) {
+      recorder.pauseRecording();
+      try {
+        if (cleanRecorderRef.current?.isRecording() && !cleanRecorderRef.current.isPaused()) {
+          cleanRecorderRef.current.pauseRecording();
         }
-      });
-    },
-    [activeElapsedNow, beginMonitoredRecording, setMonitorPhaseBoth],
-  );
-  const handleMonitorToggleRef = useRef(handleMonitorToggle);
-  handleMonitorToggleRef.current = handleMonitorToggle;
+      } catch {
+        // Ignore clean recorder pause mismatch
+      }
+      setElapsedMs(recorder.getActiveElapsedMs());
+      setRecordPhaseBoth('paused');
+    } else if (recordPhaseRef.current === 'paused' && recorder.isRecording() && recorder.isPaused()) {
+      recorder.resumeRecording();
+      try {
+        if (cleanRecorderRef.current?.isRecording() && cleanRecorderRef.current.isPaused()) {
+          cleanRecorderRef.current.resumeRecording();
+        }
+      } catch {
+        // Ignore clean recorder resume mismatch
+      }
+      setRecordPhaseBoth('recording');
+    }
+  }, [setRecordPhaseBoth]);
+  const pauseResumeRef = useRef(pauseResumeRecording);
+  pauseResumeRef.current = pauseResumeRecording;
 
   /**
-   * Stop Monitoring, pressed at the laptop: the session ends and
-   * its kept spans are closed to ONE MP4 take — the whole-file close
-   * when nothing was ever paused out, the ranges close otherwise.
-   * A session in which no click was ever heard saves nothing and
-   * says so.
+   * Stop Recording, pressed at the laptop: the recorded take is
+   * closed to ONE MP4 take with the whole-file close, then any
+   * parallel clean-main capture is closed sequentially afterward.
    */
-  const stopMonitoring = useCallback(async () => {
-    const session = monitorRef.current;
-    if (!session) return;
-    const take = monitorTakeRef.current;
-    session.finish(activeElapsedNow());
-    const keepRanges = session.keepRanges();
-    const hadMedia = session.hasMedia();
-    monitorRef.current = null;
-    monitorTakeRef.current = null;
-    setMonitorPhaseBoth('idle');
+  const stopRecording = useCallback(async () => {
+    if (recordPhaseRef.current === 'idle') return;
+    const take = recordingTakeRef.current;
+    recordingTakeRef.current = null;
+    setRecordPhaseBoth('idle');
     setElapsedMs(0);
-    setFsmNote(null);
     await wakeLockRef.current?.release();
-    if (!hadMedia || !take) {
-      setProjectNotice(
-        'Monitoring stopped. No click was heard, so nothing was recorded. Next time, click your clicker once to start recording and again to pause.',
-      );
-      return;
-    }
+    if (!take) return;
+    setClosingTakeIds((prev) => (prev.includes(take.id) ? prev : [...prev, take.id]));
     try {
       const recorder = recorderRef.current;
+      const cleanRecorder = cleanRecorderRef.current;
+      const primaryPromise = recorder?.isRecording()
+        ? recorder.stopRecording()
+        : Promise.resolve(null);
+      const cleanPromise =
+        cleanRecorder?.isRecording()
+          ? cleanRecorder.stopRecording()
+          : Promise.resolve(null);
+      const [primarySettled, cleanSettled] = await Promise.allSettled([
+        primaryPromise,
+        cleanPromise,
+      ]);
+      compositorRef.current?.setCleanMainCapture(false);
+      cleanSinkRef.current?.clearDirectory();
+
       const result =
-        recorder?.isRecording() ? await recorder.stopRecording() : null;
+        primarySettled.status === 'fulfilled' ? primarySettled.value : null;
+      if (cleanSettled.status === 'rejected') {
+        take.cleanMainFailed = true;
+        take.cleanMainActive = false;
+      }
+
       const durationMs =
         result && result.durationMs > 0 ? result.durationMs : activeElapsedNow();
       const store = projectStore();
-      let manifest = await ensureProject();
-      if (!store || !manifest || !take.registered) {
-        setProjectNotice(
-          'The recording was made, but it could not be registered in the homework project. Its WebM intermediate is safe in the recordings folder and will be closed automatically at the next launch.',
+      const manifest0 = await ensureProject();
+      if (!store || !manifest0 || !take.registered) {
+        pushToast(
+          'Recording saved as intermediate WebM; it will auto-close on next launch.',
+          'warning',
         );
         return;
       }
-      manifest = updateTake(manifest, take.id, {
-        durationSec: durationMs / 1000,
-        sizeBytes: result?.sizeBytes ?? 0,
+      const fallbackCleanStatus: CleanMainStatus = take.cleanMainActive
+        ? 'intermediate'
+        : take.sawSecondary
+          ? 'unavailable'
+          : 'same-as-primary';
+      const updatedManifest = await runManifestOp(async () => {
+        const cur = projectRef.current ?? manifest0;
+        const next = updateTake(cur, take.id, {
+          durationSec: durationMs / 1000,
+          sizeBytes: result?.sizeBytes ?? 0,
+          pipHistory: take.pipHistory,
+          cleanMainStatus: fallbackCleanStatus,
+        });
+        projectRef.current = await saveProject(store, next);
+        return projectRef.current;
       });
-      projectRef.current = manifest;
-      await saveProject(store, manifest);
+      applyPanelTakes(await buildPanelTakes(updatedManifest, store));
       const durationSec = durationMs / 1000;
-      const wholeFile =
-        keepRanges.length === 1 &&
-        keepRanges[0].startSec <= 0.001 &&
-        keepRanges[0].endSec >= durationSec - 0.05;
-      const closed = wholeFile
-        ? await closeTakeInStore(store, manifest, take.id, mediabunnyClose)
-        : await closeTakeWithRangesInStore(
-            store,
-            manifest,
-            take.id,
-            keepRanges,
-            mediabunnyRangesClose,
-          );
+      const closed = await closeTakeBlobInStore(
+        store,
+        updatedManifest,
+        take.id,
+        mediabunnyCloseBlob,
+        Date.now(),
+        {
+          commitManifest: (apply) =>
+            runManifestOp(async () => {
+              const cur =
+                projectRef.current ?? (await loadProject(store))?.manifest ?? updatedManifest;
+              const next = await saveProject(store, apply(cur));
+              projectRef.current = next;
+              return next;
+            }),
+        },
+      );
       projectRef.current = closed.manifest;
       if (closed.outcome.closed) {
         const closedTake = closed.manifest.takes.find((t) => t.id === take.id);
@@ -1572,8 +2283,6 @@ function DesktopStudio() {
           fileSize: closedTake?.sizeBytes ?? 0,
           durationSec: closedTake?.durationSec ?? durationSec,
           markers: [],
-          hpfCutoffHz: cutoffHz,
-          sensitivity,
         });
         void sinkRef.current
           ?.writeSmallTextFile(
@@ -1592,46 +2301,78 @@ function DesktopStudio() {
               }
             : prev,
         );
-        setProjectNotice(
-          closed.manifest.timeline.length > 0
-            ? 'Recording saved to your homework folder. This new recording is not in your finished video yet: in \u201CEdit and export these recordings\u201D below, add it where it belongs, then export again. Nothing has been submitted yet \u2014 you submit the exported video yourself.'
-            : 'Recording saved to your homework folder. When you are ready, use \u201CEdit and export these recordings\u201D below to cut it and export your finished video. Nothing has been submitted yet \u2014 you submit the exported video yourself.',
-        );
+        pushToast(`Saved ${take.closedFile}`, 'success');
+
+        // Sequentially close clean-main track after PiP take completes
+        if (take.cleanMainActive && !take.cleanMainFailed) {
+          try {
+            const cleanStore = await store.openSubfolder(CLEAN_MAIN_FOLDER_NAME);
+            const cleanClosed = await closeCleanMainTakeInStore(
+              cleanStore,
+              store,
+              projectRef.current ?? closed.manifest,
+              take.id,
+              mediabunnyCloseBlob,
+              Date.now(),
+              {
+                commitManifest: (apply) =>
+                  runManifestOp(async () => {
+                    const cur =
+                      projectRef.current ??
+                      (await loadProject(store))?.manifest ??
+                      closed.manifest;
+                    const next = await saveProject(store, apply(cur));
+                    projectRef.current = next;
+                    return next;
+                  }),
+              },
+            );
+            projectRef.current = cleanClosed.manifest;
+            applyPanelTakes(await buildPanelTakes(cleanClosed.manifest, store));
+          } catch {
+            pushToast(
+              `Saved homework take ${take.closedFile}, but clean main-screen capture could not finish closing.`,
+              'warning',
+            );
+          }
+        }
       } else {
-        setProjectNotice(
-          `The recording was made but could not be closed to MP4 yet (${closed.outcome.problems.join('; ')}). Its WebM intermediate is safe in the project folder and will be closed automatically at the next launch.`,
+        pushToast(
+          `Could not finish ${take.closedFile}: ${closed.outcome.problems.join('; ')}`,
+          'error',
         );
       }
     } catch (err) {
-      setProjectNotice(
-        `The recording was made, but saving it failed (${errorMessage(err, 'unknown error')}). The recording file is in the project folder.`,
+      pushToast(
+        `Could not finish ${take.closedFile}: ${errorMessage(err, 'unknown error')}`,
+        'error',
       );
+    } finally {
+      setClosingTakeIds((prev) => prev.filter((id) => id !== take.id));
     }
   }, [
     activeElapsedNow,
-    cutoffHz,
-    sensitivity,
     projectStore,
     ensureProject,
-    mediabunnyClose,
-    mediabunnyRangesClose,
+    runManifestOp,
+    mediabunnyCloseBlob,
     buildPanelTakes,
     applyPanelTakes,
-    setMonitorPhaseBoth,
+    setRecordPhaseBoth,
+    pushToast,
   ]);
-  const stopMonitoringRef = useRef(stopMonitoring);
-  stopMonitoringRef.current = stopMonitoring;
+  const stopRecordingRef = useRef(stopRecording);
+  stopRecordingRef.current = stopRecording;
 
   const runRecoveryScanRef = useRef(runRecoveryScan);
   runRecoveryScanRef.current = runRecoveryScan;
 
-  // Space bar is the clicker's mirror: while monitoring it toggles
-  // recording <-> paused through the same state machine as a click.
+  // Space bar mirrors the Pause/Resume button while recording.
   // Guards: never hijack Space from form fields (typing a space) or
   // from a focused button (Space would click it, causing a double
-  // action); never active outside a monitoring session, and never
-  // while the Edit & Export panel is open (Space is the editor's
-  // play/pause there).
+  // action); never active outside a recording, and never while the
+  // Edit & Export panel is open (Space is the editor's play/pause
+  // there).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
@@ -1649,60 +2390,35 @@ function DesktopStudio() {
         }
         if (tag === 'BUTTON' || target.closest?.('button')) return;
       }
-      if (!monitorRef.current || monitorRef.current.getPhase() === 'idle') return;
+      if (recordPhaseRef.current === 'idle') return;
       if (activePanelRef.current !== 'record') return;
       event.preventDefault();
-      handleMonitorToggleRef.current(null);
+      pauseResumeRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // ----- Clicker wiring: telemetry + the monitoring toggle -----
-  useEffect(() => {
-    const audio = getAudio();
-    const offTelemetry = audio.onTelemetry((t) => setTelemetry(t));
-    const offClick = audio.onClick((detection) => {
-      const session = monitorRef.current;
-      if (!session || session.getPhase() === 'idle') return;
-      // The detection's age: how long before delivery its onset
-      // occurred, both on the audio context's clock. The session
-      // discards a guarded interval around the onset (the age, a
-      // pre-guard, and the calibrated decay after it), so neither
-      // the click nor its echo is in the kept recording.
-      const ctxNow = audio.getContextTimeSec();
-      const ageMs =
-        ctxNow !== null
-          ? Math.min(500, Math.max(0, (ctxNow - detection.timeSec) * 1000))
-          : 0;
-      handleMonitorToggleRef.current(ageMs);
-    });
-    return () => {
-      offTelemetry();
-      offClick();
-    };
-  }, [getAudio]);
-
   // ----- Recorded-time clock (pauses excluded by the engine) -----
   useEffect(() => {
-    if (monitorPhase !== 'recording') return;
+    if (recordPhase !== 'recording') return;
     const interval = window.setInterval(() => {
       setElapsedMs(activeElapsedNow());
     }, 200);
     return () => window.clearInterval(interval);
-  }, [monitorPhase, activeElapsedNow]);
+  }, [recordPhase, activeElapsedNow]);
 
-  // ----- Phone status sync (on change + 1 Hz heartbeat while monitoring) -----
+  // ----- Phone status sync (on change + 1 Hz heartbeat while recording) -----
   useEffect(() => {
     const send = () => {
       const host = hostRef.current;
       if (!host) return;
-      const phase = monitorPhaseRef.current;
+      const phase = recordPhaseRef.current;
       const packet: PhoneStatusPacket = {
         type: 'status',
         recording: phase === 'recording' || phase === 'paused',
         armed: phase !== 'idle',
-        mode: 'monitoring',
+        mode: 'manual',
         elapsedMs: phase === 'idle' ? 0 : activeElapsedNow(),
         clipNumber: Math.max(1, lastTakeNumberRef.current),
         markerCount: 0,
@@ -1711,24 +2427,94 @@ function DesktopStudio() {
       host.sendStatus(packet);
     };
     send();
-    if (monitorPhase === 'idle') return;
+    if (recordPhase === 'idle') return;
     const interval = window.setInterval(send, 1000);
     return () => window.clearInterval(interval);
-  }, [monitorPhase, activeElapsedNow]);
+  }, [recordPhase, activeElapsedNow]);
 
-  // ----- Storage -----
-  // Restore the recordings folder chosen in a previous session (persisted in
-  // IndexedDB). Permission is re-checked: 'granted' reactivates the folder at
-  // once; 'prompt' shows the folder name and waits for a Reconnect click.
+  // ----- Storage (Option 1: workspace root + per-homework subfolders) -----
+  const activateHomeworkFolder = useCallback(
+    async (handle: FileSystemDirectoryHandle) => {
+      const sink = sinkRef.current;
+      if (!sink) return;
+      sink.setActiveDirectory(handle);
+      setStorageTier(sink.getActiveTier());
+      setDirectoryName(sink.getDirectoryName());
+      setFolderPermissionPending(false);
+      setFolderError(null);
+      setFolderBlocked(false);
+      markFolderSelected();
+      void saveDirectoryHandle(handle).catch(() => {});
+      await runRecoveryScanRef.current();
+    },
+    [markFolderSelected],
+  );
+
   useEffect(() => {
     let cancelled = false;
     const restore = async () => {
       const sink = sinkRef.current;
       if (!sink) return;
       try {
-        const handle = await loadDirectoryHandle();
-        if (!handle || cancelled) return;
-        const state = await sink.adoptStoredDirectory(handle);
+        const [savedWorkspace, savedDir] = await Promise.all([
+          loadWorkspaceHandle().catch(() => null),
+          loadDirectoryHandle().catch(() => null),
+        ]);
+        if (cancelled) return;
+
+        if (savedWorkspace) {
+          workspaceHandleRef.current = savedWorkspace;
+          setWorkspaceName(savedWorkspace.name);
+          const wsPerm = await queryDirPermission(savedWorkspace, false);
+          if (cancelled) return;
+          if (wsPerm === 'granted') {
+            setWorkspacePending(false);
+            const subs = await listHomeworkSubfolders(savedWorkspace);
+            if (cancelled) return;
+            setWorkspaceSubfolders(subs);
+            if (savedDir) {
+              const dirPerm = await sink.adoptStoredDirectory(savedDir);
+              if (cancelled) return;
+              if (dirPerm === 'granted') {
+                setStorageTier(sink.getActiveTier());
+                setDirectoryName(sink.getDirectoryName());
+                setFolderPermissionPending(false);
+                void runRecoveryScanRef.current();
+                return;
+              }
+              if (subs.includes(savedDir.name)) {
+                try {
+                  const sub = await savedWorkspace.getDirectoryHandle(savedDir.name, {
+                    create: false,
+                  });
+                  if (cancelled) return;
+                  sink.setActiveDirectory(sub);
+                  setStorageTier(sink.getActiveTier());
+                  setDirectoryName(sub.name);
+                  setFolderPermissionPending(false);
+                  void runRecoveryScanRef.current();
+                  return;
+                } catch {
+                  // Subfolder no longer accessible cleanly; fall back to prompt state below.
+                }
+              }
+              setDirectoryName(savedDir.name);
+              setFolderPermissionPending(true);
+            }
+            return;
+          }
+          setWorkspacePending(true);
+          if (savedDir) {
+            await sink.adoptStoredDirectory(savedDir);
+            if (cancelled) return;
+            setDirectoryName(savedDir.name);
+            setFolderPermissionPending(true);
+          }
+          return;
+        }
+
+        if (!savedDir) return;
+        const state = await sink.adoptStoredDirectory(savedDir);
         if (cancelled) return;
         if (state === 'granted') {
           setStorageTier(sink.getActiveTier());
@@ -1736,7 +2522,7 @@ function DesktopStudio() {
           setFolderPermissionPending(false);
           void runRecoveryScanRef.current();
         } else {
-          setDirectoryName(handle.name);
+          setDirectoryName(savedDir.name);
           setFolderPermissionPending(true);
         }
       } catch {
@@ -1749,174 +2535,169 @@ function DesktopStudio() {
     };
   }, []);
 
-  /**
-   * Folder selection, the in-session act that makes recording
-   * possible (see the folder gate). Two intents:
-   * - 'reconnect' (the Recording panel's folder button while it is
-   *   labelled "Reconnect Folder"): re-grant the folder restored from
-   *   a previous visit, from this click (requestPermission requires a
-   *   user gesture). That explicit act is itself an in-session
-   *   selection of that folder. If the re-grant is denied, fall
-   *   through to the picker so a different folder can be chosen.
-   * - 'choose' (every other folder button: "Choose folder…", "Choose
-   *   a different folder", "Open a different folder", "Choose the
-   *   folder that has it"): ALWAYS opens Chrome's folder picker,
-   *   whatever folder state the app is in — a button named Choose
-   *   must choose, visibly. The picker opens at the currently granted
-   *   folder when there is one (startIn). Only a successful pick —
-   *   the picker returning a folder — selects a folder for this
-   *   session and opens its project; cancelling the picker changes
-   *   nothing.
-   */
-  const handlePickFolder = useCallback(async (intent: 'choose' | 'reconnect' = 'choose') => {
+  const handleReconnectFolder = useCallback(async () => {
     const sink = sinkRef.current;
     if (!sink) return;
-    if (intent === 'reconnect' && sink.getPendingDirectoryName()) {
-      const granted = await sink.requestPendingDirectoryPermission();
-      if (granted) {
-        setStorageTier(sink.getActiveTier());
-        setDirectoryName(sink.getDirectoryName());
-        setFolderPermissionPending(false);
-        setFolderError(null);
-        setFolderBlocked(false);
-        markFolderSelected();
-        void runRecoveryScanRef.current();
+    setFolderModalBusy(true);
+    try {
+      const ws = workspaceHandleRef.current;
+      if (ws) {
+        const state = await queryDirPermission(ws, true);
+        if (state === 'granted') {
+          setWorkspaceName(ws.name);
+          setWorkspacePending(false);
+          const subs = await listHomeworkSubfolders(ws);
+          setWorkspaceSubfolders(subs);
+          const pendingName = sink.getPendingDirectoryName();
+          if (pendingName && subs.includes(pendingName)) {
+            try {
+              const subHandle = await ws.getDirectoryHandle(pendingName, { create: false });
+              await activateHomeworkFolder(subHandle);
+              setFolderModalOpen(false);
+              return;
+            } catch {
+              // Subfolder was removed or renamed; fall through to pending check or modal.
+            }
+          }
+        }
+      }
+      if (sink.getPendingDirectoryName()) {
+        const granted = await sink.requestPendingDirectoryPermission();
+        if (granted) {
+          const handle = sink.getDirectoryHandle();
+          if (handle) {
+            await activateHomeworkFolder(handle);
+            setFolderModalOpen(false);
+            return;
+          }
+        }
+      }
+      setFolderModalOpen(true);
+    } finally {
+      setFolderModalBusy(false);
+    }
+  }, [activateHomeworkFolder]);
+
+  const handleSelectWorkspace = useCallback(async () => {
+    const sink = sinkRef.current;
+    if (!sink) return;
+    setFolderModalBusy(true);
+    try {
+      const handle = await sink.browseDirectory(
+        workspaceHandleRef.current ?? sink.getDirectoryHandle(),
+        'besttake-homework',
+      );
+      if (!handle) return;
+      setFolderError(null);
+      setFolderBlocked(false);
+
+      if (await isStandaloneHomeworkFolder(handle)) {
+        await activateHomeworkFolder(handle);
+        setFolderModalOpen(false);
+        pushToast(`Opened homework folder “${handle.name}”.`, 'success');
         return;
       }
-      // Permission denied: fall through to the picker, so a different
-      // folder can be chosen instead.
-    }
-    let pickedName: string | null = null;
-    try {
-      pickedName = await sink.pickDirectory(sink.getDirectoryHandle());
-      if (pickedName !== null) {
-        setFolderError(null);
-        setFolderBlocked(false);
-      }
+
+      workspaceHandleRef.current = handle;
+      setWorkspaceName(handle.name);
+      setWorkspacePending(false);
+      void saveWorkspaceHandle(handle).catch(() => {});
+      const subs = await listHomeworkSubfolders(handle);
+      setWorkspaceSubfolders(subs);
+      pushToast(`Workspace “${handle.name}” selected.`, 'success');
     } catch (err) {
-      // AbortError (user cancelled) is handled inside the sink and never
-      // reaches here. Anything else — notably Chrome's SecurityError for
-      // blocklisted folders such as Documents or Downloads themselves —
-      // gets a specific hint. Chrome rejects the pick before returning
-      // any handle, and on some systems even the picker's own New folder
-      // route is refused for those folders, so the instruction is to
-      // create the folder first.
       const name = (err as { name?: unknown } | null)?.name;
       if (name !== 'AbortError') {
         setFolderBlocked(true);
         setFolderError(
-          'Chrome blocked that folder because it is a system folder. First create a folder for recordings — for example ClickRec Recordings inside Documents — then choose that folder here. Chrome blocks Documents, Downloads and Desktop themselves.',
+          'Chrome blocks system folders such as Documents, Desktop, and Downloads. Create a subfolder (for example BestTake) inside Documents and select that subfolder.',
         );
       }
+    } finally {
+      setFolderModalBusy(false);
     }
-    setStorageTier(sink.getActiveTier());
-    setDirectoryName(sink.getDirectoryName());
-    setFolderPermissionPending(Boolean(sink.getPendingDirectoryName()));
-    if (pickedName === null) {
-      // Picker cancelled, unsupported, or failed: nothing was chosen,
-      // so nothing changes — no in-session selection, no project
-      // switch; the states above still describe the folder, if any,
-      // that was already granted.
+  }, [activateHomeworkFolder, pushToast]);
+
+  const handleCreateHomework = useCallback(
+    async (cleanName: string) => {
+      const ws = workspaceHandleRef.current;
+      if (!ws) return;
+      setFolderModalBusy(true);
+      try {
+        const sub = await ws.getDirectoryHandle(cleanName, { create: true });
+        const subs = await listHomeworkSubfolders(ws);
+        setWorkspaceSubfolders(subs);
+        await activateHomeworkFolder(sub);
+        setFolderModalOpen(false);
+        pushToast(`Opened “${sub.name}”.`, 'success');
+      } catch (err) {
+        setFolderBlocked(false);
+        setFolderError(`Could not create folder: ${errorMessage(err, 'unknown error')}`);
+      } finally {
+        setFolderModalBusy(false);
+      }
+    },
+    [activateHomeworkFolder, pushToast],
+  );
+
+  const handleOpenSubfolder = useCallback(
+    async (name: string) => {
+      const ws = workspaceHandleRef.current;
+      if (!ws) return;
+      setFolderModalBusy(true);
+      try {
+        const sub = await ws.getDirectoryHandle(name, { create: false });
+        await activateHomeworkFolder(sub);
+        setFolderModalOpen(false);
+        pushToast(`Opened “${sub.name}”.`, 'success');
+      } catch (err) {
+        setFolderBlocked(false);
+        setFolderError(`Could not open folder: ${errorMessage(err, 'unknown error')}`);
+      } finally {
+        setFolderModalBusy(false);
+      }
+    },
+    [activateHomeworkFolder, pushToast],
+  );
+
+  const handleOpenStandaloneFolder = useCallback(async () => {
+    const sink = sinkRef.current;
+    if (!sink) return;
+    setFolderModalBusy(true);
+    try {
+      const handle = await sink.browseDirectory(
+        sink.getDirectoryHandle(),
+        'besttake-homework',
+      );
+      if (!handle) return;
+      setFolderError(null);
+      setFolderBlocked(false);
+      await activateHomeworkFolder(handle);
+      setFolderModalOpen(false);
+      pushToast(`Opened homework folder “${handle.name}”.`, 'success');
+    } catch (err) {
+      const name = (err as { name?: unknown } | null)?.name;
+      if (name !== 'AbortError') {
+        setFolderBlocked(true);
+        setFolderError(
+          'Chrome blocks system folders such as Documents, Desktop, and Downloads. Create a subfolder (for example BestTake) inside Documents and select that subfolder.',
+        );
+      }
+    } finally {
+      setFolderModalBusy(false);
+    }
+  }, [activateHomeworkFolder, pushToast]);
+
+  const handleFolderButtonClick = useCallback(() => {
+    if (folderPermissionPending) {
+      void handleReconnectFolder();
       return;
     }
-    const handle = sink.getDirectoryHandle();
-    if (handle) {
-      void saveDirectoryHandle(handle).catch(() => {});
-      markFolderSelected();
-      void runRecoveryScanRef.current();
-    }
-  }, [markFolderSelected]);
+    setFolderError(null);
+    setFolderBlocked(false);
+    setFolderModalOpen(true);
+  }, [folderPermissionPending, handleReconnectFolder]);
 
-
-  // ----- Calibration -----
-  // Two-step template calibration. Step 1 is prompted: ClickRec
-  // asks for one click at a time and records each in isolation,
-  // following its energy until the room settles, so the template
-  // carries both the click's features (level window, spectrum,
-  // transient shape) and its measured decay in this room. Step 2
-  // records the student's speech reading a passage aloud. The
-  // calibration is accepted only when the speech sample provably
-  // cannot match the template.
-  const handleCalibrationCaptureClick =
-    useCallback(async (): Promise<CalibrationPcmCapture> => {
-      const ok = await ensureAudio(micDeviceId || undefined);
-      if (!ok) throw new Error('Microphone is not available for calibration.');
-      return getAudio().captureCalibrationPcm(2500);
-    }, [ensureAudio, getAudio, micDeviceId]);
-
-  /** Did this capture hear a click? (Prompt feedback in the modal.) */
-  // Prompt probe: did that capture contain a CLICK? The shape gate
-  // is the calibration's own (analysePromptCapture): a sustained
-  // sound — a rustle, a cough, speech — is not a click, so the
-  // modal re-prompts instead of storing it as the prompted click.
-  // (The full template analysis, with the consistency cluster,
-  // runs later over all five stored captures.)
-  const handleCalibrationProbeClick = useCallback(
-    (capture: CalibrationPcmCapture): boolean =>
-      analysePromptCapture(capture).heard,
-    [],
-  );
-
-  const handleCalibrationCaptureSpeech =
-    useCallback(async (): Promise<CalibrationPcmCapture> => {
-      const ok = await ensureAudio(micDeviceId || undefined);
-      if (!ok) throw new Error('Microphone is not available for calibration.');
-      return getAudio().captureCalibrationPcm(18000);
-    }, [ensureAudio, getAudio, micDeviceId]);
-
-  const handleCalibrationAnalyze = useCallback(
-    (
-      clicks: CalibrationPcmCapture[],
-      speech: CalibrationPcmCapture,
-    ): CalibrationOutcome => {
-      // The cutoff/sensitivity recommendation runs over all the
-      // click captures joined (its sweep only needs click energy
-      // against room background).
-      const total = clicks.reduce((n, c) => n + c.pcm.length, 0);
-      const joined = new Float32Array(total);
-      let offset = 0;
-      for (const c of clicks) {
-        joined.set(c.pcm, offset);
-        offset += c.pcm.length;
-      }
-      const result = calibrateFromPcm(
-        joined,
-        clicks[0]?.sampleRate ?? speech.sampleRate,
-      );
-      const built = buildClickTemplate(clicks, speech.pcm);
-      return {
-        result,
-        template: built.template,
-        separationOk: built.separationOk,
-        separationMessage: built.separationMessage,
-        clickCount: built.template?.clickCount ?? built.clickFeatures.length,
-      };
-    },
-    [],
-  );
-
-  const handleCalibrationApply = useCallback(
-    (outcome: CalibrationOutcome) => {
-      const result = outcome.result;
-      setCutoffHz(result.recommendedCutoffHz);
-      setSensitivity(result.recommendedSensitivity);
-      getAudio().updateDetectorConfig({
-        cutoffHz: result.recommendedCutoffHz,
-        sensitivity: result.recommendedSensitivity,
-        baselineRms: result.baselineRms,
-        template: outcome.template,
-      });
-      appliedTemplateRef.current = outcome.template;
-      setTemplateDecayOk(templateHasDecay(outcome.template));
-      // Applying an accepted calibration is what makes the selected
-      // microphone calibrated for this session (the monitoring gate).
-      // The modal only offers Apply when the separation check passed,
-      // so a template speech can trip is never stored.
-      calibratedMicsRef.current.add(micDeviceId);
-      setCalibratedMicIds([...calibratedMicsRef.current]);
-    },
-    [getAudio, micDeviceId],
-  );
 
   const duplicateWarning =
     sourceKind === 'local' &&
@@ -1954,18 +2735,12 @@ function DesktopStudio() {
     folderSelectedThisSession: folderSelected,
     projectOpen: projectSummary !== null,
   });
-  // Start Monitoring's block state: the folder gate first, then the
-  // calibration requirement — the same checks startMonitoring
-  // enforces, shown beside the disabled button without clicking.
-  const monitorBlockReason =
-    monitorPhase !== 'idle'
-      ? null
-      : (startRecordingBlockReason(startGate) ??
-        (!calibratedMicIds.includes(micDeviceId)
-          ? 'Calibrate your clicker before monitoring: press \u201CCalibrate clicker\u201D in the Audio Clicker panel \u2014 click once each time ClickRec asks, then read the passage on the screen aloud, so the detector can tell your clicker from your voice and measure how long the click rings.'
-          : !templateDecayOk
-            ? 'Calibrate your clicker before monitoring: this calibration predates echo measurement. Calibrate again so ClickRec can measure how long your click rings in this room.'
-            : null));
+  // Start Recording's block state, from the same folder gate that
+  // startRecording enforces: when recording is blocked, the button
+  // is disabled and this reason stands beside it, visible without
+  // clicking anything.
+  const recordBlockReason =
+    recordPhase !== 'idle' ? null : startRecordingBlockReason(startGate);
   const defaultExportName = nextExportName(
     existingExportNames,
     projectSummary ? `${projectSummary.folderName} \u2014 Finished video` : 'Finished video',
@@ -1978,14 +2753,11 @@ function DesktopStudio() {
   const isChrome = /Chrome\//.test(ua) && !/Edg\/|OPR\/|SamsungBrowser|YaBrowser/.test(ua);
   if (!isChrome) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-4 p-6">
-        <h1 className="text-xl font-semibold">Best Take</h1>
-        <p className="text-base">
-          This app works only in Google Chrome, because only Chrome gives a web page continuing
-          access to a folder on your computer, and your recordings and edits are kept in that
-          folder. Open this page in Google Chrome instead. If Chrome is not on this computer,
-          use a computer that has it. This browser cannot record or save your work here, and
-          seeing this message has not changed anything in your homework folder.
+      <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-4 p-6 text-[var(--text-primary)]">
+        <h1 className="text-xl font-semibold">BestTake Record</h1>
+        <p className="text-sm text-[var(--text-secondary)]">
+          BestTake Record runs only in Google Chrome because Chrome saves recordings and edits
+          directly to a folder on your computer. Open this address in Google Chrome.
         </p>
       </main>
     );
@@ -1994,38 +2766,90 @@ function DesktopStudio() {
   return (
     <main
       data-testid="studio-root"
-      className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-5 p-4 sm:p-6"
+      className="flex min-h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] lg:h-dvh lg:overflow-hidden"
     >
-      {projectNotice ? (
-        <p role="status" className="rounded border px-3 py-2 text-sm">
-          {projectNotice}
-        </p>
-      ) : null}
+      <StudioSidebarHeader
+        variant="mobile"
+        mode={activePanel}
+        onModeChange={handleModeChange}
+        takeCount={recordTakes.length}
+        recordingPhase={recordPhase}
+      />
 
-      {recoveredTakes.length > 0 ? (
-        <div className="rounded border px-3 py-2 text-sm">
-          <p className="font-medium">Recovered recordings</p>
-          <ul className="mt-1 flex flex-col gap-1">
-            {recoveredTakes.map((t) => (
-              <li key={t.id} className="flex items-center gap-2">
-                <span>{t.closedFile}</span>
-                <button type="button" onClick={() => handleRecoveredKeep(t.id)} className="rounded border px-2 py-0.5">
-                  Keep
-                </button>
-                <button type="button" onClick={() => void handleRecoveredDelete(t.id)} className="rounded border px-2 py-0.5">
-                  Delete
-                </button>
-              </li>
-            ))}
-          </ul>
+      {projectNotice || recoveredTakes.length > 0 ? (
+        <div className="fixed bottom-3 left-3 z-40 flex max-w-md flex-col gap-2">
+          {projectNotice ? (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)]/95 px-3 py-2 text-xs text-[var(--text-primary)] shadow-2xl backdrop-blur-md"
+            >
+              <p className="min-w-0 flex-1 leading-snug">{projectNotice}</p>
+              <button
+                type="button"
+                onClick={() => setProjectNotice(null)}
+                aria-label="Dismiss notice"
+                className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-white/10 hover:text-[var(--text-primary)]"
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+
+          {recoveredTakes.length > 0 ? (
+            <div className="rounded-xl border border-amber-500/40 bg-[var(--bg-panel)]/95 px-3 py-2 text-xs text-[var(--text-primary)] shadow-2xl backdrop-blur-md">
+              <p className="font-semibold text-amber-200">Recovered recordings</p>
+              <ul className="mt-1.5 flex flex-col gap-1.5">
+                {recoveredTakes.map((t) => (
+                  <li key={t.id} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 truncate">{t.closedFile}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleRecoveredKeep(t.id)}
+                        className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium hover:border-[var(--accent)]"
+                      >
+                        Keep
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRecoveredDelete(t.id)}
+                        className="rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/25"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {activePanel === 'cutexport' ? (
+      <div
+        className={
+          activePanel === 'cutexport'
+            ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden'
+            : 'hidden'
+        }
+      >
         <ClickCutPanel
           key={projectKey}
+          active={activePanel === 'cutexport'}
+          sidebarHeaderSlot={
+            activePanel === 'cutexport' ? (
+              <StudioSidebarHeader
+                variant="sidebar"
+                mode={activePanel}
+                onModeChange={handleModeChange}
+                takeCount={recordTakes.length}
+                recordingPhase={recordPhase}
+              />
+            ) : null
+          }
           projectKey={projectKey}
           takes={panelTakes}
+          imageFiles={imageFiles}
           editorSession={
             (projectRef.current?.editor as SerializedProjectSession | null | undefined) ??
             null
@@ -2034,206 +2858,317 @@ function DesktopStudio() {
           onEditorSessionChange={handleEditorSessionChange}
           onAdoptFolderFiles={handleAdoptFolderFiles}
           onImportFiles={handleImportFiles}
-          onPrepareExportFile={handlePrepareExportFile}
+          onImportImages={handleImportImages}
+          onPrepareExportFile={projectSummary ? handlePrepareExportFile : undefined}
+          onPrepareDualExportFiles={
+            projectSummary ? handlePrepareDualExportFiles : undefined
+          }
           defaultExportName={defaultExportName}
-          onRecordMore={() => setActivePanel('record')}
-          onOpenDifferentFolder={() => void handlePickFolder()}
+          defaultExportBaseName={projectSummary?.folderName || 'Homework'}
+          existingExportNames={existingExportNames}
+          onNotify={pushToast}
         />
-      ) : null}
+      </div>
 
-      <div className={activePanel === 'cutexport' ? 'hidden' : undefined}>
-      <PreviewStage
-        canvasRef={canvasRefCallback}
-        layout={layout}
-        onPresetChange={handlePresetChange}
-        onFreeformToggle={handleFreeformToggle}
-        onRectChange={handleRectChange}
-        onRectCommit={handleRectCommit}
-      />
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="flex flex-col gap-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <SourcePanel
-            cameras={cameras}
-            mainDeviceId={mainDeviceId}
-            onMainDeviceChange={(id) => void handleMainDeviceChange(id)}
-            secondDeviceId={secondDeviceId}
-            onSecondDeviceChange={handleSecondDeviceChange}
-            activeSource={sourceKind === 'none' ? null : sourceKind}
-            onToggleSource={handleToggleSource}
-            onOpenPhonePanel={() => setPhoneModalOpen(true)}
-            phoneStatus={phoneStatus}
-            cameraError={cameraError}
-            sourceNote={sourceNote}
-            duplicateWarning={duplicateWarning}
-            vdoCaptured={vdoCaptured}
-            onCaptureVdoTab={() => void handleCaptureVdoTab()}
-            iriunCamera={iriunCamera}
-            onRecheckDevices={handleRecheckDevices}
-          />
-          <ClickerPanel
-            microphones={microphones}
-            micDeviceId={micDeviceId}
-            onMicDeviceChange={(id) => void handleMicChange(id)}
-            telemetry={telemetry}
-            cooldownMs={cooldownMs}
-            onCooldownChange={handleCooldownChange}
-            chimeEnabled={chimeEnabled}
-            onChimeChange={handleChimeChange}
-            phoneMixEnabled={phoneMixEnabled}
-            onPhoneMixChange={handlePhoneMixChange}
-            onCalibrate={() => setCalibModalOpen(true)}
-            calibrated={calibratedMicIds.includes(micDeviceId)}
-            audioError={audioError}
-            fsmNote={fsmNote}
-          />
-        </div>
-
-        <div className="flex flex-col gap-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <AudioWaveform getAnalyser={() => audioRef.current?.getRecordingAnalyser() ?? null} />
-          <RecordingPanel
-            resolution={resolution}
-            onResolutionChange={handleResolutionChange}
-            monitorPhase={monitorPhase}
-            onStartMonitoring={() => void startMonitoring()}
-            onStopMonitoring={() => void stopMonitoring()}
-            onMirrorToggle={() => handleMonitorToggleRef.current(null)}
+      <div
+        className={
+          activePanel === 'record'
+            ? 'grid min-h-0 w-full flex-1 grid-cols-1 gap-2 p-2 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_360px]'
+            : 'hidden'
+        }
+      >
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <PreviewStage
+            canvasRef={canvasRefCallback}
+            layout={layout}
+            recordingPhase={recordPhase}
             elapsedMs={elapsedMs}
-            storageTier={storageTier}
-            directoryName={directoryName}
-            folderPermissionPending={folderPermissionPending}
-            folderError={folderError}
-            folderBlocked={folderBlocked}
-            onPickFolder={() =>
-              void handlePickFolder(folderPermissionPending ? 'reconnect' : 'choose')
+            onPresetChange={handlePresetChange}
+            onSwapToggle={handleSwapToggle}
+            onRectReset={handleRectReset}
+            onRectChange={handleRectChange}
+            onRectCommit={handleRectCommit}
+            transportSlot={
+              <RecordingPanel
+                resolution={resolution}
+                onResolutionChange={handleResolutionChange}
+                recordingPhase={recordPhase}
+                onStartRecording={() => void startRecording()}
+                onStopRecording={() => void stopRecording()}
+                onPauseResume={() => pauseResumeRef.current()}
+                elapsedMs={elapsedMs}
+                directoryName={directoryName}
+                folderPermissionPending={folderPermissionPending}
+                onPickFolder={handleFolderButtonClick}
+                recordError={recordError}
+                recordBlockReason={recordBlockReason}
+              />
             }
-            recordError={recordError}
-            monitorBlockReason={monitorBlockReason}
           />
         </div>
-      </div>
 
-      </div>
+        <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          {activePanel === 'record' ? (
+            <StudioSidebarHeader
+              variant="sidebar"
+              mode={activePanel}
+              onModeChange={handleModeChange}
+              takeCount={recordTakes.length}
+              recordingPhase={recordPhase}
+            />
+          ) : null}
 
-      {activePanel === 'record' ? (
-        <section aria-label="Your recordings for this homework" className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <h2 className="text-base font-semibold">Your recordings for this homework</h2>
-          {projectSummary ? (
-            <p className="text-sm">
-              Folder: {projectSummary.folderName} · Last saved{' '}
-              {new Date(projectSummary.lastSaved).toLocaleString()} · {projectSummary.takeCount}{' '}
-              recording(s) · {projectSummary.cutCount} place(s) cut out
-            </p>
-          ) : (
-            <p className="text-sm">
-              No homework folder is open yet. Choose a folder above to start.
-            </p>
-          )}
-          <HomeworkGuidance />
-          {recordTakes.length > 0 ? (
-            <div className="max-h-[50vh] overflow-y-auto pr-1">
-            <ul className="flex flex-col gap-1">
-              {recordTakes.map((t) => (
-                <li key={t.id} className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">{t.title}</span>
-                  <span>{t.closedFileName}</span>
-                  <span>{Math.round(t.durationSec)}s</span>
-                  {t.missing ? (
-                    <>
-                      <span className="font-medium">
-                        This recording is missing from the folder. Its place in your finished
-                        video is being kept. Your finished video cannot be exported until
-                        this is sorted out.
-                      </span>
-                      <button type="button" onClick={() => void handlePickFolder()} className="rounded border px-2 py-0.5">
-                        Choose the folder that has it
-                      </button>
-                      <button type="button" onClick={() => void handleRemoveMissingTake(t.id)} className="rounded border px-2 py-0.5">
-                        Remove it from your homework
-                      </button>
-                      <span className="opacity-80">
-                        (This button lets you choose a folder. Choosing a folder does not
-                        change or delete anything in this
-                        folder. If the folder you choose is another copy of this homework,
-                        the app opens that copy, and that is the copy you then work in. If
-                        the missing recording is in another copy of this homework
-                        folder,
-                        choose that copy instead — it will open with everything in it.
-                        Removing does not delete any file — the file is already missing. It
-                        only takes this recording out of your finished video. If you find the
-                        file and copy it back into this folder without removing the recording
-                        here first, it returns to its place in your finished video on its own.
-                        If you removed it here first and find the file later, copy it into
-                        this folder and it comes back as a recording; you can then add it to
-                        your finished video again in the editor.)
-                      </span>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteProjectTake(t.id)}
-                      aria-label={`Delete ${t.title}`}
-                      title={`Delete ${t.title}`}
-                      className="rounded border px-2 py-0.5"
-                    >
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                        width="16"
-                        height="16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="inline-block align-[-2px]"
-                      >
-                        <path d="M3 6h18" />
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-                        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                        <line x1="10" y1="11" x2="10" y2="17" />
-                        <line x1="14" y1="11" x2="14" y2="17" />
-                      </svg>
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">
+            {/* Compact Homework Folder Strip */}
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                data-testid="pick-folder-btn"
+                disabled={recordPhase !== 'idle'}
+                onClick={handleFolderButtonClick}
+                title={directoryName ? `Homework folder: ${directoryName}` : 'Set up homework folder'}
+                className="flex min-h-8 w-full items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-left text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]/60 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {folderPermissionPending
+                    ? `Reconnect “${directoryName ?? 'Folder'}”…`
+                    : directoryName
+                      ? directoryName
+                      : 'Choose Folder…'}
+                </span>
+                {folderPermissionPending ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                  />
+                ) : folderSelected && directoryName ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+                  />
+                ) : null}
+              </button>
+              <span data-testid="storage-tier" className="visually-hidden">
+                {storageTier}
+              </span>
+              {folderError ? (
+                <p
+                  role="alert"
+                  className={`rounded-lg border px-2 py-1 text-[11px] leading-snug ${
+                    folderBlocked
+                      ? 'border-amber-500/40 bg-amber-950/60 text-amber-100'
+                      : 'border-rose-500/40 bg-rose-950/60 text-rose-100'
+                  }`}
+                >
+                  {folderError}
+                </p>
+              ) : null}
             </div>
-          ) : null}
-          {projectSummary && projectSummary.cutCount > 0 ? (
-            <p role="status" className="rounded border px-3 py-2 text-sm">
-              Your homework has places cut out. The finished video is made in the Edit &amp;
-              Export panel, where those cuts are applied.
-            </p>
-          ) : null}
-          <SavedClipsFooter
-            takeCount={recordTakes.length}
-            onEdit={() => setActivePanel('cutexport')}
-            onOpenDifferentFolder={() => void handlePickFolder()}
-          />
-        </section>
-      ) : null}
 
-      <ClassroomFeedbackHud phase={monitorPhase} elapsedMs={elapsedMs} />
+            <SourcePanel
+              cameras={cameras}
+              mainDeviceId={mainDeviceId}
+              onMainDeviceChange={(id) => void handleMainDeviceChange(id)}
+              secondDeviceId={secondDeviceId}
+              onSecondDeviceChange={handleSecondDeviceChange}
+              activeSource={sourceKind === 'none' ? null : sourceKind}
+              onToggleSource={handleToggleSource}
+              onOpenPhonePanel={() => {
+                setPhonePairingError(null);
+                setPhoneModalOpen(true);
+              }}
+              phoneStatus={phoneStatus}
+              phoneConnected={phoneConnected}
+              onDisconnectPhone={handleDisconnectPhone}
+              cameraError={cameraError}
+              sourceNote={sourceNote}
+              duplicateWarning={duplicateWarning}
+              vdoCaptured={vdoCaptured}
+              onCaptureVdoTab={() => void handleCaptureVdoTab()}
+              iriunCamera={iriunCamera}
+              onRecheckDevices={handleRecheckDevices}
+            />
+
+            <AudioPanel
+              microphones={microphones}
+              micDeviceId={micDeviceId}
+              onMicDeviceChange={(id) => void handleMicChange(id)}
+              audioError={audioError}
+              autoDetectedMic={autoDetectedMic}
+            />
+
+            <AudioWaveform
+              getAnalyser={() => audioRef.current?.getRecordingAnalyser() ?? null}
+              active={activePanel === 'record'}
+            />
+
+            <section
+              aria-label="Your recordings for this homework"
+              className="flex min-h-0 flex-1 flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <h2 className="m-0 text-xs font-semibold text-[var(--text-secondary)]">
+                  Saved Clips
+                </h2>
+                {projectSummary ? (
+                  <span className="mono-num text-[11px] text-[var(--text-muted)]">
+                    {projectSummary.takeCount} take{projectSummary.takeCount === 1 ? '' : 's'}
+                    {projectSummary.cutCount > 0 ? ` · ${projectSummary.cutCount} cut` : ''}
+                  </span>
+                ) : null}
+              </div>
+
+              {recordTakes.length > 0 ? (
+                <div className="min-h-[56px] flex-1 overflow-y-auto pr-0.5">
+                  <ul className="flex flex-col gap-1">
+                    {recordTakes.map((t) => {
+                      const isClosing =
+                        t.status === 'intermediate' || closingTakeIds.includes(t.id);
+                      const recordedLabel = formatCompactRecordedAt(t.createdAt);
+                      const recordedTitle = formatFullRecordedAt(t.createdAt);
+                      return (
+                        <li
+                          key={t.id}
+                          className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-2 py-1 text-xs"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <span className="shrink-0 font-semibold text-[var(--text-primary)]">
+                              {t.title}
+                            </span>
+                            <span
+                              className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-muted)]"
+                              title={t.closedFileName}
+                            >
+                              {t.closedFileName}
+                            </span>
+                            {recordedLabel && t.createdAt ? (
+                              <time
+                                dateTime={new Date(t.createdAt).toISOString()}
+                                title={recordedTitle ? `Recorded ${recordedTitle}` : undefined}
+                                data-testid={`record-take-time-${t.id}`}
+                                className="mono-num shrink-0 text-[10px] text-[var(--text-muted)]"
+                              >
+                                {recordedLabel}
+                              </time>
+                            ) : null}
+                            <span className="mono-num shrink-0 text-[11px] text-[var(--text-secondary)]">
+                              {Math.round(t.durationSec)}s
+                            </span>
+                            {isClosing ? (
+                              <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                                Saving…
+                              </span>
+                            ) : null}
+                          </div>
+
+                          {t.missing ? (
+                            <div className="flex flex-col gap-1 pt-1 text-[11px]">
+                              <span className="font-medium text-amber-200">
+                                Missing from folder — kept in timeline.
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  type="button"
+                                  onClick={handleFolderButtonClick}
+                                  className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 hover:border-[var(--accent)]"
+                                >
+                                  Choose folder…
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveMissingTake(t.id)}
+                                  className="rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-rose-200 hover:bg-rose-500/25"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                              <span className="text-[10px] leading-snug text-[var(--text-muted)]">
+                                If the missing recording is in another copy of this homework folder,
+                                choose that copy instead — it will open with everything in it.
+                                Removing does not delete files; restoring the file puts it back in
+                                place.
+                              </span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isClosing}
+                              onClick={() => void handleDeleteProjectTake(t.id)}
+                              aria-label={`Delete ${t.title}`}
+                              title={`Delete ${t.title}`}
+                              className="shrink-0 rounded border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:border-rose-500/50 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <svg
+                                aria-hidden="true"
+                                viewBox="0 0 24 24"
+                                width="13"
+                                height="13"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M3 6h18" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                <line x1="10" y1="11" x2="10" y2="17" />
+                                <line x1="14" y1="11" x2="14" y2="17" />
+                              </svg>
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+
+              <SavedClipsFooter
+                takeCount={recordTakes.length}
+                onEdit={() => setActivePanel('cutexport')}
+                onOpenDifferentFolder={() => {
+                  setFolderError(null);
+                  setFolderBlocked(false);
+                  setFolderModalOpen(true);
+                }}
+              />
+            </section>
+          </div>
+        </aside>
+      </div>
+
+      <ClassroomFeedbackHud phase={recordPhase} elapsedMs={elapsedMs} />
+
+      <FolderSetupModal
+        open={folderModalOpen}
+        onClose={() => setFolderModalOpen(false)}
+        workspaceName={workspaceName}
+        workspacePending={workspacePending}
+        subfolders={workspaceSubfolders}
+        activeFolderName={directoryName}
+        error={folderError}
+        busy={folderModalBusy}
+        onSelectWorkspace={handleSelectWorkspace}
+        onReconnectWorkspace={handleReconnectFolder}
+        onOpenStandaloneFolder={handleOpenStandaloneFolder}
+        onCreateHomework={handleCreateHomework}
+        onOpenSubfolder={handleOpenSubfolder}
+      />
 
       <PhoneConnectModal
         open={phoneModalOpen}
         onClose={() => setPhoneModalOpen(false)}
         peerUrl={peerUrl}
         peerStatus={phoneStatus}
-        onStartPeerJs={handleStartPeerJs}
+        isConnected={phoneConnected}
+        pairingError={phonePairingError}
+        onEnsurePeerJs={handleEnsurePeerJs}
+        onResetPeerJs={handleResetPeerJs}
       />
 
-      <CalibrationModal
-        open={calibModalOpen}
-        onClose={() => setCalibModalOpen(false)}
-        onCaptureClick={handleCalibrationCaptureClick}
-        onProbeClick={handleCalibrationProbeClick}
-        onCaptureSpeech={handleCalibrationCaptureSpeech}
-        onAnalyze={handleCalibrationAnalyze}
-        onApply={handleCalibrationApply}
-      />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       <video ref={mainVideoRef} autoPlay playsInline muted style={hiddenVideoStyle} aria-hidden="true" />
       <video ref={subVideoRef} autoPlay playsInline muted style={hiddenVideoStyle} aria-hidden="true" />

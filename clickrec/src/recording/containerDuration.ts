@@ -192,8 +192,10 @@ export function computeMp4DurationPatches(
   }
 
   for (const mdhd of boxes.mdhd) {
+    if (mdhd.contentStart >= bytes.length) continue;
     const version = bytes[mdhd.contentStart];
-    const timescaleOffset = mdhd.contentStart + (version === 1 ? 20 : 8);
+    if (version !== 0 && version !== 1) continue;
+    const timescaleOffset = mdhd.contentStart + (version === 1 ? 20 : 12);
     const durationOffset = timescaleOffset + 4;
     const durationSize = version === 1 ? 8 : 4;
     if (durationOffset + durationSize > bytes.length) continue;
@@ -217,9 +219,9 @@ const EBML_ID_SEGMENT = 0x18538067;
 const EBML_ID_CLUSTER = 0x1f43b675;
 const EBML_ID_TIMECODE_SCALE = 0x2ad7b1;
 const EBML_ID_DURATION = 0x4489;
-const EBML_ID_MUXING_APP = 0x4d80;
-const EBML_ID_WRITING_APP = 0x5741;
 const EBML_ID_TRACKS = 0x1654ae6b;
+const EBML_ID_SEEK_HEAD = 0x114d9b74;
+const EBML_ID_CUES = 0x1c53bb6b;
 const DEFAULT_TIMECODE_SCALE = 1_000_000;
 
 interface EbmlElement {
@@ -300,21 +302,29 @@ export function computeWebmDurationPatch(
   // Walk top-level elements until the Segment, then its children until Info.
   let offset = 0;
   let info: EbmlElement | null = null;
+  let segmentHasFiniteSize = false;
+  let sawIndexBeforeInfo = false;
   let guard = 0;
   while (offset < bytes.length && guard < 64) {
     guard += 1;
     const el = readEbmlElement(bytes, offset);
     if (!el) break;
     if (el.id === EBML_ID_SEGMENT) {
+      segmentHasFiniteSize = el.size >= 0;
+      const segmentEnd =
+        el.size >= 0 ? Math.min(bytes.length, el.dataStart + el.size) : bytes.length;
       let childOffset = el.dataStart;
       let childGuard = 0;
-      while (childOffset < bytes.length && childGuard < 64) {
+      while (childOffset < segmentEnd && childGuard < 64) {
         childGuard += 1;
         const child = readEbmlElement(bytes, childOffset);
         if (!child) break;
         if (child.id === EBML_ID_INFO) {
           info = child;
           break;
+        }
+        if (child.id === EBML_ID_SEEK_HEAD || child.id === EBML_ID_CUES) {
+          sawIndexBeforeInfo = true;
         }
         if (child.id === EBML_ID_CLUSTER || child.id === EBML_ID_TRACKS || child.size < 0) {
           break;
@@ -338,7 +348,7 @@ export function computeWebmDurationPatch(
   while (childOffset < infoDataEnd && childGuard < 256) {
     childGuard += 1;
     const child = readEbmlElement(bytes, childOffset);
-    if (!child || child.size < 0) break;
+    if (!child || child.size < 0 || child.dataStart + child.size > infoDataEnd) break;
     if (child.id === EBML_ID_TIMECODE_SCALE) {
       let value = 0;
       for (let i = 0; i < child.size && child.dataStart + i < bytes.length; i += 1) {
@@ -347,12 +357,6 @@ export function computeWebmDurationPatch(
       if (value > 0) timecodeScale = value;
     } else if (child.id === EBML_ID_DURATION) {
       durationElement = child;
-    } else if (
-      child.id !== EBML_ID_MUXING_APP &&
-      child.id !== EBML_ID_WRITING_APP &&
-      child.size === 0
-    ) {
-      break;
     }
     childOffset = child.dataStart + child.size;
   }
@@ -373,6 +377,12 @@ export function computeWebmDurationPatch(
       ],
       insertion: null,
     };
+  }
+
+  // Inserting a Duration element shifts everything after Info and grows
+  // Segment; never break a finite-size Segment or an earlier SeekHead/Cues.
+  if (segmentHasFiniteSize || sawIndexBeforeInfo) {
+    return EMPTY_PLAN;
   }
 
   // Insert a new Duration element (ID 0x4489, 8-byte float) at the end of

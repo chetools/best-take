@@ -124,4 +124,47 @@ describe('nalUtils', () => {
     expect(toInBandCodecString('hvc1.1.6.L93.B0', 'hevc')).toBe('hev1.1.6.L93.B0');
     expect(toInBandCodecString('avc3.640028', 'avc')).toBe('avc3.640028');
   });
+
+  it('preserves leading AUD NALs ahead of injected AVC SPS/PPS and HEVC VPS/SPS/PPS', () => {
+    const audAvc = new Uint8Array([0x09, 0xf0]); // type 9
+    const spsAvc = new Uint8Array([0x67, 0x64, 0x00, 0x28]);
+    const ppsAvc = new Uint8Array([0x68, 0xee, 0x3c, 0x80]);
+    const idrAvc = new Uint8Array([0x65, 0x88, 0x84]);
+    const avcC = new Uint8Array([
+      1, 0x64, 0x00, 0x28, 0xff,
+      0xe1, 0x00, spsAvc.length, ...spsAvc,
+      1, 0x00, ppsAvc.length, ...ppsAvc,
+    ]);
+    const rawAvc = new Uint8Array([...lenPrefix4(audAvc), ...lenPrefix4(idrAvc)]);
+    const nalsAvc = iterateLengthPrefixedNals(
+      injectInBandParameterSets(rawAvc, 'avc', avcC),
+      4,
+    )!;
+    expect(nalsAvc).toEqual([audAvc, spsAvc, ppsAvc, idrAvc]);
+
+    const audHevc = new Uint8Array([35 << 1, 0x01, 0x50]); // type 35
+    const vps = new Uint8Array([0x40, 0x01, 0x0c]);
+    const spsHevc = new Uint8Array([0x42, 0x01, 0x01]);
+    const ppsHevc = new Uint8Array([0x44, 0x01, 0xc0]);
+    const idrHevc = new Uint8Array([20 << 1, 0x01, 0x99]);
+    const hvcC = new Uint8Array(23 + 3 * (3 + 2 + 3));
+    hvcC[21] = 0xff;
+    hvcC[22] = 3;
+    let off = 23;
+    for (const [nalType, data] of [[32, vps], [33, spsHevc], [34, ppsHevc]] as const) {
+      hvcC[off++] = nalType & 0x3f;
+      hvcC[off++] = 0;
+      hvcC[off++] = 1;
+      hvcC[off++] = 0;
+      hvcC[off++] = data.length;
+      hvcC.set(data, off);
+      off += data.length;
+    }
+    const rawHevc = new Uint8Array([...lenPrefix4(audHevc), ...lenPrefix4(idrHevc)]);
+    const nalsHevc = iterateLengthPrefixedNals(
+      injectInBandParameterSets(rawHevc, 'hevc', hvcC),
+      4,
+    )!;
+    expect(nalsHevc).toEqual([audHevc, vps, spsHevc, ppsHevc, idrHevc]);
+  });
 });

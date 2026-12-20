@@ -5,8 +5,10 @@ import {
   clampNormalizedRect,
   computeCoverCrop,
   computeLayoutDraws,
+  computePrimaryOnlyDraw,
   DEFAULT_PIP_LAYOUT,
   DEFAULT_PIP_RECT,
+  getEffectivePipRect,
   hitTestPipBox,
   loadPipLayout,
   MIN_PIP_HEIGHT,
@@ -32,7 +34,7 @@ describe('pipLayout defaults & constants', () => {
   it('defines expected storage key and bottom-right 1/3 PiP default', () => {
     expect(PIP_LAYOUT_STORAGE_KEY).toBe('clickrec:pip-layout:v1');
     expect(DEFAULT_PIP_LAYOUT.preset).toBe('bottom-right');
-    expect(DEFAULT_PIP_LAYOUT.freeformEnabled).toBe(false);
+    expect(DEFAULT_PIP_LAYOUT.freeformEnabled).toBe(true);
     expect(DEFAULT_PIP_RECT.w).toBeCloseTo(1 / 3, 6);
     expect(DEFAULT_PIP_RECT.h).toBeCloseTo(1 / 3, 6);
     expect(DEFAULT_PIP_RECT.x).toBeGreaterThan(0.6);
@@ -204,6 +206,39 @@ describe('computeLayoutDraws', () => {
     expect(rightOp.border).toBeUndefined();
   });
 
+  it('swaps sources cleanly across PiP, Split, and Main Only when swapped is true', () => {
+    const pipSwapped = computeLayoutDraws(
+      { ...DEFAULT_PIP_LAYOUT, preset: 'bottom-right', swapped: true },
+      1920,
+      1080,
+      mainDims,
+      subLandscape,
+    );
+    expect(pipSwapped).toHaveLength(2);
+    expect(pipSwapped[0].source).toBe('sub');
+    expect(pipSwapped[1].source).toBe('main');
+
+    const splitSwapped = computeLayoutDraws(
+      { ...DEFAULT_PIP_LAYOUT, preset: 'side-by-side', swapped: true },
+      1920,
+      1080,
+      mainDims,
+      subLandscape,
+    );
+    expect(splitSwapped[0].source).toBe('sub');
+    expect(splitSwapped[1].source).toBe('main');
+
+    const soloSwapped = computeLayoutDraws(
+      { ...DEFAULT_PIP_LAYOUT, preset: 'main-only', swapped: true },
+      1920,
+      1080,
+      mainDims,
+      subLandscape,
+    );
+    expect(soloSwapped).toHaveLength(1);
+    expect(soloSwapped[0].source).toBe('sub');
+  });
+
   it('returns empty array on zero or non-finite canvas or source dimensions', () => {
     expect(computeLayoutDraws(DEFAULT_PIP_LAYOUT, 0, 1080, mainDims, subLandscape)).toEqual([]);
     expect(computeLayoutDraws(DEFAULT_PIP_LAYOUT, 1920, Number.NaN, mainDims, subLandscape)).toEqual([]);
@@ -216,6 +251,67 @@ describe('computeLayoutDraws', () => {
         { width: -10, height: 720 },
       ),
     ).toEqual([]);
+  });
+});
+
+describe('computePrimaryOnlyDraw & getEffectivePipRect', () => {
+  const mainDims = { width: 1920, height: 1080 };
+  const subLandscape = { width: 1280, height: 720 };
+
+  it('draws primary source full-screen in bottom-right, split, and main-only', () => {
+    for (const preset of ['bottom-right', 'side-by-side', 'main-only'] as const) {
+      const op = computePrimaryOnlyDraw(
+        { ...DEFAULT_PIP_LAYOUT, preset },
+        1920,
+        1080,
+        mainDims,
+        subLandscape,
+      );
+      expect(op).not.toBeNull();
+      expect(op?.source).toBe('main');
+      expect(op?.dx).toBe(0);
+      expect(op?.dy).toBe(0);
+      expect(op?.dw).toBe(1920);
+      expect(op?.dh).toBe(1080);
+      expect(op?.border).toBeUndefined();
+    }
+  });
+
+  it('follows swapped primary camera when secondary source is ready', () => {
+    const swapped = computePrimaryOnlyDraw(
+      { ...DEFAULT_PIP_LAYOUT, preset: 'side-by-side', swapped: true },
+      1920,
+      1080,
+      mainDims,
+      subLandscape,
+    );
+    expect(swapped?.source).toBe('sub');
+    expect(swapped?.dw).toBe(1920);
+
+    const missingSub = computePrimaryOnlyDraw(
+      { ...DEFAULT_PIP_LAYOUT, preset: 'bottom-right', swapped: true },
+      1920,
+      1080,
+      mainDims,
+      null,
+    );
+    expect(missingSub?.source).toBe('main');
+  });
+
+  it('computes effective PiP rectangle across presets', () => {
+    const customRect = { x: 0.1, y: 0.2, w: 0.25, h: 0.25 };
+    expect(
+      getEffectivePipRect({ preset: 'bottom-right', freeformEnabled: true, freeformRect: customRect }),
+    ).toEqual(customRect);
+    expect(
+      getEffectivePipRect({ preset: 'bottom-right', freeformEnabled: false, freeformRect: customRect }),
+    ).toEqual(DEFAULT_PIP_RECT);
+    expect(
+      getEffectivePipRect({ preset: 'side-by-side', freeformEnabled: true, freeformRect: customRect }),
+    ).toEqual({ x: 0.5, y: 0, w: 0.5, h: 1 });
+    expect(
+      getEffectivePipRect({ preset: 'main-only', freeformEnabled: true, freeformRect: customRect }),
+    ).toBeNull();
   });
 });
 
@@ -370,23 +466,29 @@ describe('applyPipDragResize', () => {
 });
 
 describe('localStorage persistence (loadPipLayout / savePipLayout)', () => {
-  it('round-trips a custom layout through storage with clamping', () => {
+  it('migrates legacy swap preset to bottom-right + swapped:true and round-trips swapped state', () => {
     const storage = createMemoryStorage();
-    const state: PipLayoutState = {
+    const legacyState: PipLayoutState = {
       preset: 'swap',
       freeformEnabled: true,
       freeformRect: { x: 0.95, y: -0.1, w: 0.25, h: 0.3 },
     };
 
-    savePipLayout(state, storage);
+    savePipLayout(legacyState, storage);
     const loaded = loadPipLayout(storage);
 
-    expect(loaded.preset).toBe('swap');
+    expect(loaded.preset).toBe('bottom-right');
+    expect(loaded.swapped).toBe(true);
     expect(loaded.freeformEnabled).toBe(true);
     expect(loaded.freeformRect.x).toBeCloseTo(0.75, 6);
     expect(loaded.freeformRect.y).toBe(0);
     expect(loaded.freeformRect.w).toBeCloseTo(0.25, 6);
     expect(loaded.freeformRect.h).toBeCloseTo(0.3, 6);
+
+    savePipLayout({ preset: 'side-by-side', freeformEnabled: true, freeformRect: DEFAULT_PIP_RECT, swapped: true }, storage);
+    const loadedSplit = loadPipLayout(storage);
+    expect(loadedSplit.preset).toBe('side-by-side');
+    expect(loadedSplit.swapped).toBe(true);
   });
 
   it('returns default layout when storage is null, empty, corrupt JSON, or wrong schema', () => {

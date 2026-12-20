@@ -1,11 +1,10 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny';
 import {
-  calibrateFromSampleWindow,
   downmixInterleavedToMono,
-  StreamingEnvelopeExtractor,
-} from '../dsp/clickerDetector';
+  StreamingWaveformExtractor,
+} from '../dsp/waveformPeaks';
 import { bytesToHex } from '../media/nalUtils';
-import { AudioTrackInfo, CalibrationResult, ClickerEnvelope, StreamInfo } from '../types/project';
+import { AudioTrackInfo, StreamInfo } from '../types/project';
 
 export type ScannerRequest =
   | {
@@ -14,19 +13,10 @@ export type ScannerRequest =
       takeId: string;
       file: File;
       audioTrackIndex: number;
-      hpfCutoffHz: number;
     }
   | {
       type: 'CANCEL_TAKE';
       takeId: string;
-    }
-  | {
-      type: 'CALIBRATE_SLICE';
-      requestId: string;
-      file: File;
-      audioTrackIndex: number;
-      startSec: number;
-      endSec: number;
     };
 
 export type ScannerResponse =
@@ -43,22 +33,11 @@ export type ScannerResponse =
       duration: number;
       streamInfo: StreamInfo;
       waveformPeaks: Float32Array;
-      envelope: ClickerEnvelope;
     }
   | {
       type: 'SCAN_ERROR';
       requestId: string;
       takeId: string;
-      error: string;
-    }
-  | {
-      type: 'CALIBRATE_RESULT';
-      requestId: string;
-      result: CalibrationResult;
-    }
-  | {
-      type: 'CALIBRATE_ERROR';
-      requestId: string;
       error: string;
     };
 
@@ -150,7 +129,7 @@ async function handleScanTake(req: Extract<ScannerRequest, { type: 'SCAN_TAKE' }
     };
 
     const targetSampleRate = streamInfo.sampleRate || 48000;
-    const extractor = new StreamingEnvelopeExtractor(targetSampleRate, req.hpfCutoffHz);
+    const extractor = new StreamingWaveformExtractor(targetSampleRate);
 
     if (selectedAudio && (await selectedAudio.canDecode())) {
       const sink = new AudioSampleSink(selectedAudio);
@@ -206,7 +185,7 @@ async function handleScanTake(req: Extract<ScannerRequest, { type: 'SCAN_TAKE' }
 
     if (controller.signal.aborted) return;
 
-    const { waveformPeaks, envelope } = extractor.finalize();
+    const { waveformPeaks } = extractor.finalize();
     const response: ScannerResponse = {
       type: 'SCAN_COMPLETE',
       requestId: req.requestId,
@@ -214,15 +193,10 @@ async function handleScanTake(req: Extract<ScannerRequest, { type: 'SCAN_TAKE' }
       duration,
       streamInfo,
       waveformPeaks,
-      envelope,
     };
 
     self.postMessage(response, {
-      transfer: [
-        waveformPeaks.buffer,
-        envelope.hpPeak.buffer,
-        envelope.hpEnergy.buffer,
-      ],
+      transfer: [waveformPeaks.buffer],
     });
   } catch (err) {
     if (controller.signal.aborted) return;
@@ -240,88 +214,6 @@ async function handleScanTake(req: Extract<ScannerRequest, { type: 'SCAN_TAKE' }
   }
 }
 
-async function handleCalibrateSlice(req: Extract<ScannerRequest, { type: 'CALIBRATE_SLICE' }>) {
-  const input = new Input({
-    formats: ALL_FORMATS,
-    source: new BlobSource(req.file),
-  });
-
-  try {
-    const audioTracks = await input.getAudioTracks();
-    const audioTrack = audioTracks[req.audioTrackIndex] ?? audioTracks[0] ?? null;
-    if (!audioTrack || !(await audioTrack.canDecode())) {
-      throw new Error('No decodable audio track found for clicker calibration.');
-    }
-
-    const start = Math.max(0, req.startSec);
-    const end = Math.max(start + 0.08, req.endSec);
-    const sampleRate = await audioTrack.getSampleRate();
-    const sink = new AudioSampleSink(audioTrack);
-    const chunks: Float32Array[] = [];
-    let totalSamples = 0;
-
-    const preRoll = Math.max(0.05, (await audioTrack.getPreRollDuration()) ?? 0.04);
-    const iter = sink.samples(Math.max(0, start - preRoll), end + 0.02);
-
-    try {
-      for await (const sample of iter) {
-        try {
-          const sRate = sample.sampleRate;
-          const sStart = sample.timestamp;
-          const sEnd = sStart + sample.numberOfFrames / sRate;
-          if (sEnd <= start) continue;
-          if (sStart >= end) break;
-
-          const frameOffset = Math.max(0, Math.floor((start - sStart) * sRate));
-          const frameEnd = Math.min(
-            sample.numberOfFrames,
-            Math.ceil((end - sStart) * sRate),
-          );
-          const count = frameEnd - frameOffset;
-          if (count <= 0) continue;
-
-          const interleaved = new Float32Array(count * sample.numberOfChannels);
-          sample.copyTo(interleaved, {
-            planeIndex: 0,
-            format: 'f32',
-            frameOffset,
-            frameCount: count,
-          });
-          const mono = new Float32Array(downmixInterleavedToMono(interleaved, sample.numberOfChannels));
-          chunks.push(mono);
-          totalSamples += mono.length;
-        } finally {
-          sample.close();
-        }
-      }
-    } finally {
-      await iter.return?.(undefined);
-    }
-
-    const merged = new Float32Array(totalSamples);
-    let offset = 0;
-    for (const c of chunks) {
-      merged.set(c, offset);
-      offset += c.length;
-    }
-
-    const result = calibrateFromSampleWindow(merged, sampleRate, start, end);
-    self.postMessage({
-      type: 'CALIBRATE_RESULT',
-      requestId: req.requestId,
-      result,
-    } satisfies ScannerResponse);
-  } catch (err) {
-    self.postMessage({
-      type: 'CALIBRATE_ERROR',
-      requestId: req.requestId,
-      error: err instanceof Error ? err.message : String(err),
-    } satisfies ScannerResponse);
-  } finally {
-    input.dispose();
-  }
-}
-
 self.addEventListener('message', (event: MessageEvent<ScannerRequest>) => {
   const msg = event.data;
   if (msg.type === 'CANCEL_TAKE') {
@@ -331,9 +223,5 @@ self.addEventListener('message', (event: MessageEvent<ScannerRequest>) => {
   }
   if (msg.type === 'SCAN_TAKE') {
     void handleScanTake(msg);
-    return;
-  }
-  if (msg.type === 'CALIBRATE_SLICE') {
-    void handleCalibrateSlice(msg);
   }
 });

@@ -53,6 +53,27 @@ export async function moveFileToDeleted(
   deleted: ProjectStore,
   fileName: string,
 ): Promise<string> {
+  if (typeof source.getFile === 'function' && typeof deleted.writeBlob === 'function') {
+    const file = await source.getFile(fileName);
+    if (!file) {
+      throw new Error(`"${fileName}" could not be read, so it was not moved.`);
+    }
+    const targetName = nonCollidingName(fileName, await deleted.listFiles());
+    await deleted.writeBlob(targetName, file);
+    const verifiedSize =
+      (await deleted.getFileSize?.(targetName)) ??
+      (await deleted.getFile?.(targetName))?.size ??
+      (await deleted.readFile(targetName))?.byteLength;
+    if (verifiedSize !== file.size) {
+      await deleted.deleteFile(targetName).catch(() => {});
+      throw new Error(
+        `"${fileName}" could not be copied into the ${DELETED_FOLDER_NAME} folder intact, so it was not moved.`,
+      );
+    }
+    await source.deleteFile(fileName);
+    return targetName;
+  }
+
   const bytes = await source.readFile(fileName);
   if (!bytes) {
     throw new Error(`"${fileName}" could not be read, so it was not moved.`);
@@ -61,6 +82,7 @@ export async function moveFileToDeleted(
   await deleted.writeFile(targetName, bytes);
   const written = await deleted.readFile(targetName);
   if (!written || written.byteLength !== bytes.byteLength) {
+    await deleted.deleteFile(targetName).catch(() => {});
     throw new Error(
       `"${fileName}" could not be copied into the ${DELETED_FOLDER_NAME} folder intact, so it was not moved.`,
     );

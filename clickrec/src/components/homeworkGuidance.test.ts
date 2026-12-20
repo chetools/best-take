@@ -38,12 +38,12 @@ describe('HomeworkGuidance — rendered guidance text', () => {
     expect(text).toContain('Only the finished video you export goes to your teacher');
   });
 
-  it('states the transfer principle, the return visit, and the marker cut length (Part B scope, 2026-12-06)', () => {
+  it('states the transfer principle, the return visit, and how markers work (Part B scope, 2026-12-06)', () => {
     expect(text).toContain('open this app in Chrome there and choose the copied folder');
     expect(text).toContain('in whatever way you normally move files (a USB stick, OneDrive, Google Drive)');
     expect(text).toContain('choose the same folder again and everything opens as you left it');
     expect(text).toContain('the new finished video gets the next number');
-    expect(text).toContain('1 second before the click and 1 second after it, 2 seconds in total');
+    expect(text).toContain('nothing is cut out automatically');
     expect(text).toContain('you never need to open them');
   });
 

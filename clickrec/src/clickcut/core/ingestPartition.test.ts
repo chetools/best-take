@@ -68,9 +68,12 @@ describe('partitionIngestFiles', () => {
   it('does not treat a plain .json file as a project file or a video', () => {
     const partition = partitionIngestFiles([
       fakeFile('clip.json', 'application/json'),
+      fakeFile('diagram.png', 'image/png'),
+      fakeFile('PHOTO.JPEG'),
     ]);
     expect(partition.projectJsons).toHaveLength(0);
     expect(partition.videos).toHaveLength(0);
+    expect(partition.images.map((f) => f.name)).toEqual(['diagram.png', 'PHOTO.JPEG']);
     expect(partition.others).toHaveLength(1);
   });
 });

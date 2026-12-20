@@ -3,7 +3,8 @@ import type { NegotiatedMime, RecordingExtension } from '../types/clickrec';
 /**
  * Ordered list of preferred MediaRecorder MIME types.
  * Prefers H.264 MP4 for native QuickTime/ClickCut compatibility, then falls
- * back through H.264 WebM, VP9/VP8 WebM, and generic WebM.
+ * back through VP9/VP8 WebM (the most reliable Chromium MediaRecorder WebM
+ * codecs), H.264 WebM, and generic WebM.
  */
 export const MIME_CANDIDATES: readonly NegotiatedMime[] = [
   {
@@ -27,16 +28,6 @@ export const MIME_CANDIDATES: readonly NegotiatedMime[] = [
     codecLabel: 'MP4',
   },
   {
-    mimeType: 'video/webm;codecs=h264,opus',
-    extension: 'webm',
-    codecLabel: 'H.264 / Opus (WebM)',
-  },
-  {
-    mimeType: 'video/webm;codecs=h264',
-    extension: 'webm',
-    codecLabel: 'H.264 (WebM)',
-  },
-  {
     mimeType: 'video/webm;codecs=vp9,opus',
     extension: 'webm',
     codecLabel: 'VP9 / Opus (WebM)',
@@ -45,6 +36,16 @@ export const MIME_CANDIDATES: readonly NegotiatedMime[] = [
     mimeType: 'video/webm;codecs=vp8,opus',
     extension: 'webm',
     codecLabel: 'VP8 / Opus (WebM)',
+  },
+  {
+    mimeType: 'video/webm;codecs=h264,opus',
+    extension: 'webm',
+    codecLabel: 'H.264 / Opus (WebM)',
+  },
+  {
+    mimeType: 'video/webm;codecs=h264',
+    extension: 'webm',
+    codecLabel: 'H.264 (WebM)',
   },
   {
     mimeType: 'video/webm',
@@ -94,6 +95,57 @@ export function negotiateWebmRecorderMime(
       if (probe(candidate.mimeType)) return { ...candidate };
     } catch {
       // Continue probing, as in negotiateRecorderMime.
+    }
+  }
+  return { ...FALLBACK_MIME };
+}
+
+/**
+ * Lightweight video-only WebM candidates for the parallel clean-main stream
+ * (prefers VP8 to minimize live dual-encoder CPU load; audio comes from the
+ * primary PiP take during export).
+ */
+export const CLEAN_MAIN_MIME_CANDIDATES: readonly NegotiatedMime[] = [
+  {
+    mimeType: 'video/webm;codecs=vp8',
+    extension: 'webm',
+    codecLabel: 'VP8 (WebM)',
+  },
+  {
+    mimeType: 'video/webm;codecs=vp9',
+    extension: 'webm',
+    codecLabel: 'VP9 (WebM)',
+  },
+  {
+    mimeType: 'video/webm;codecs=h264',
+    extension: 'webm',
+    codecLabel: 'H.264 (WebM)',
+  },
+  {
+    mimeType: 'video/webm',
+    extension: 'webm',
+    codecLabel: 'WebM',
+  },
+] as const;
+
+export function negotiateCleanMainWebmMime(
+  isTypeSupported?: (mimeType: string) => boolean,
+): NegotiatedMime {
+  let probe: ((mimeType: string) => boolean) | null = null;
+  if (typeof isTypeSupported === 'function') {
+    probe = isTypeSupported;
+  } else if (
+    typeof MediaRecorder !== 'undefined' &&
+    typeof MediaRecorder.isTypeSupported === 'function'
+  ) {
+    probe = MediaRecorder.isTypeSupported.bind(MediaRecorder);
+  }
+  if (!probe) return { ...FALLBACK_MIME };
+  for (const candidate of CLEAN_MAIN_MIME_CANDIDATES) {
+    try {
+      if (probe(candidate.mimeType)) return { ...candidate };
+    } catch {
+      // Continue probing.
     }
   }
   return { ...FALLBACK_MIME };

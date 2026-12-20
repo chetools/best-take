@@ -13,6 +13,7 @@
 
 export interface IngestPartition {
   videos: File[];
+  images: File[];
   projectJsons: File[];
   bestTakeJsons: File[];
   others: File[];
@@ -31,6 +32,20 @@ export function isVideoFile(file: File): boolean {
   );
 }
 
+export function isImageFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return (
+    lower.endsWith('.png') ||
+    lower.endsWith('.jpg') ||
+    lower.endsWith('.jpeg') ||
+    lower.endsWith('.webp') ||
+    lower.endsWith('.gif') ||
+    lower.endsWith('.bmp') ||
+    lower.endsWith('.svg') ||
+    file.type.startsWith('image/')
+  );
+}
+
 export function isProjectJsonFile(file: File): boolean {
   return file.name.toLowerCase().endsWith('.clickcut.json');
 }
@@ -44,12 +59,14 @@ export function partitionIngestFiles(
 ): IngestPartition {
   const partition: IngestPartition = {
     videos: [],
+    images: [],
     projectJsons: [],
     bestTakeJsons: [],
     others: [],
   };
   for (const file of files) {
     if (isVideoFile(file)) partition.videos.push(file);
+    else if (isImageFile(file)) partition.images.push(file);
     else if (isProjectJsonFile(file)) partition.projectJsons.push(file);
     else if (isBestTakeManifestFile(file)) partition.bestTakeJsons.push(file);
     else partition.others.push(file);

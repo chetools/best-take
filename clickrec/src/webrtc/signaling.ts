@@ -16,6 +16,7 @@ export type PeerServerConfig = CustomPeerServerConfig;
 export const CONTROL_CHANNEL_LABEL = 'clickrec-ctrl';
 export const DEFAULT_ICE_GATHER_TIMEOUT_MS = 2500;
 export const PEER_OPEN_TIMEOUT_MS = 15000;
+export const PEER_RECONNECT_TIMEOUT_MS = 5000;
 
 export const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -102,7 +103,7 @@ export function parsePhoneStatusPacket(raw: unknown): PhoneStatusPacket | null {
   if (typeof obj.recording !== 'boolean' || typeof obj.armed !== 'boolean') {
     return null;
   }
-  if (obj.mode !== 'monitoring') {
+  if (obj.mode !== 'manual') {
     return null;
   }
   if (
@@ -598,7 +599,9 @@ export class PhoneHostSession {
           reject(new Error(message));
           return;
         }
-        this.setState('error', message);
+        if (this.state !== 'connected' || !this.mediaConn) {
+          this.setState('error', message);
+        }
       });
     });
   }
@@ -855,6 +858,133 @@ export class PhoneHostSession {
         // Ignore transient RTCDataChannel send errors.
       }
     }
+  }
+
+  /**
+   * Ensures a PeerJS signaling ID is open so a QR code can pair (or switch)
+   * phones without dropping an active WebRTC media call.
+   */
+  async ensurePeerJsForPairing(
+    customServer?: CustomPeerServerConfig,
+  ): Promise<{ peerId: string; reused: boolean }> {
+    if (this.disposed) {
+      throw new Error('PhoneHostSession has been disposed.');
+    }
+
+    if (this.peer && !this.peer.destroyed && !this.peer.disconnected && this.peerId) {
+      if (this.state !== 'connected') {
+        this.setState('waiting');
+      }
+      return { peerId: this.peerId, reused: true };
+    }
+
+    if (
+      this.peer &&
+      !this.peer.destroyed &&
+      this.peer.disconnected &&
+      this.peerId &&
+      this.state === 'connected' &&
+      this.mediaConn
+    ) {
+      const peer = this.peer;
+      const peerId = this.peerId;
+      const nonce = this.sessionNonce;
+      return new Promise<{ peerId: string; reused: boolean }>((resolve, reject) => {
+        let settled = false;
+        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const cleanup = () => {
+          if (reconnectTimer !== null) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
+          this.activeCancels.delete(onCancel);
+          if (typeof peer.off === 'function') {
+            peer.off('open', onOpen);
+            peer.off('error', onError);
+            peer.off('close', onClose);
+          }
+        };
+
+        const failWithoutReset = (err: Error) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          cleanup();
+          reject(err);
+        };
+
+        const onCancel = () => {
+          failWithoutReset(new Error('PeerJS signaling reconnect canceled.'));
+        };
+
+        const onOpen = () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          cleanup();
+          if (this.disposed || this.sessionNonce !== nonce) {
+            reject(
+              new Error(
+                this.disposed
+                  ? 'PhoneHostSession has been disposed.'
+                  : 'PhoneHostSession was reset while reconnecting PeerJS.',
+              ),
+            );
+            return;
+          }
+          resolve({ peerId, reused: true });
+        };
+
+        const onError = (err: unknown) => {
+          if (settled) {
+            return;
+          }
+          failWithoutReset(new Error(formatPeerError(err)));
+        };
+
+        const onClose = () => {
+          if (settled) {
+            return;
+          }
+          failWithoutReset(new Error('PeerJS signaling connection closed.'));
+        };
+
+        this.activeCancels.add(onCancel);
+        reconnectTimer = setTimeout(() => {
+          failWithoutReset(new Error('Timed out reconnecting PeerJS signaling server.'));
+        }, PEER_RECONNECT_TIMEOUT_MS);
+
+        peer.on('open', onOpen);
+        peer.on('error', onError);
+        peer.on('close', onClose);
+
+        try {
+          peer.reconnect();
+        } catch (err) {
+          failWithoutReset(
+            err instanceof Error ? err : new Error(formatPeerError(err)),
+          );
+        }
+      });
+    }
+
+    const peerId = await this.startPeerJs(customServer);
+    return { peerId, reused: false };
+  }
+
+  /**
+   * Disconnects the active phone session and clears the remote stream while
+   * keeping listeners attached so a new session can be started later.
+   */
+  disconnect(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.resetTransports();
+    this.setState('idle');
   }
 
   /**

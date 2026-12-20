@@ -1,26 +1,57 @@
-import { useRef, type PointerEvent as ReactPointerEvent, type RefCallback } from 'react';
-import type { NormalizedRect, PipLayoutState, PipPreset } from '../types/clickrec';
-import { applyPipDragResize, hitTestPipBox } from '../layout/pipLayout';
-import type { PipHitTarget } from '../types/clickrec';
+import {
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
+import { ArrowLeftRight, RotateCcw } from 'lucide-react';
+import type { PipHitTarget, PipLayoutState, PipPreset, RecordingPhase } from '../types/clickrec';
+import type { NormalizedRect } from '../types/clickrec';
+import {
+  applyPipDragResize,
+  DEFAULT_PIP_RECT,
+  hitTestPipBox,
+} from '../layout/pipLayout';
+import { formatElapsedMmSs } from './ClassroomFeedbackHud';
 
 export interface PreviewStageProps {
   canvasRef: RefCallback<HTMLCanvasElement>;
   layout: PipLayoutState;
+  recordingPhase: RecordingPhase;
+  elapsedMs: number;
   onPresetChange: (preset: PipPreset) => void;
-  onFreeformToggle: (enabled: boolean) => void;
+  onSwapToggle: () => void;
+  onRectReset: () => void;
   onRectChange: (rect: NormalizedRect) => void;
   onRectCommit: (rect: NormalizedRect) => void;
+  /** Combined recording transport rendered on the right side of the unified bottom dock. */
+  transportSlot?: ReactNode;
 }
 
-const PRESETS: Array<{ preset: PipPreset; label: string; testId: string }> = [
-  { preset: 'bottom-right', label: '1/3 Bottom-Right', testId: 'preset-bottom-right' },
-  { preset: 'swap', label: 'Swap', testId: 'preset-swap' },
-  { preset: 'main-only', label: 'Main Only', testId: 'preset-main-only' },
-  { preset: 'side-by-side', label: 'Side-by-Side', testId: 'preset-side-by-side' },
+const PRESETS: Array<{ preset: PipPreset; label: string; testId: string; title: string }> = [
+  {
+    preset: 'bottom-right',
+    label: 'PiP',
+    testId: 'preset-bottom-right',
+    title: 'Picture-in-Picture overlay (drag or resize box on video)',
+  },
+  {
+    preset: 'side-by-side',
+    label: 'Split',
+    testId: 'preset-side-by-side',
+    title: 'Side-by-side split view',
+  },
+  {
+    preset: 'main-only',
+    label: 'Main Only',
+    testId: 'preset-main-only',
+    title: 'Full-screen primary camera only',
+  },
 ];
 
-interface DragState {
-  target: PipHitTarget;
+interface DragSession {
+  target: Exclude<PipHitTarget, 'none'>;
   startNx: number;
   startNy: number;
   startRect: NormalizedRect;
@@ -30,16 +61,29 @@ interface DragState {
 export function PreviewStage({
   canvasRef,
   layout,
+  recordingPhase,
+  elapsedMs,
   onPresetChange,
-  onFreeformToggle,
+  onSwapToggle,
+  onRectReset,
   onRectChange,
   onRectCommit,
+  transportSlot,
 }: PreviewStageProps) {
-  const dragRef = useRef<DragState | null>(null);
+  const dragRef = useRef<DragSession | null>(null);
+  const [dragging, setDragging] = useState(false);
 
-  const normalizedFromEvent = (
-    event: ReactPointerEvent<HTMLCanvasElement>,
-  ): { nx: number; ny: number } => {
+  const canDragPip = layout.preset === 'bottom-right';
+  const activePreset = layout.preset === 'swap' ? 'bottom-right' : layout.preset;
+  const swapped = layout.preset === 'swap' ? !Boolean(layout.swapped) : Boolean(layout.swapped);
+
+  const pipMoved =
+    Math.abs(layout.freeformRect.x - DEFAULT_PIP_RECT.x) > 0.015 ||
+    Math.abs(layout.freeformRect.y - DEFAULT_PIP_RECT.y) > 0.015 ||
+    Math.abs(layout.freeformRect.w - DEFAULT_PIP_RECT.w) > 0.015 ||
+    Math.abs(layout.freeformRect.h - DEFAULT_PIP_RECT.h) > 0.015;
+
+  const normalizedFromEvent = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     const nx = bounds.width > 0 ? (event.clientX - bounds.left) / bounds.width : 0;
     const ny = bounds.height > 0 ? (event.clientY - bounds.top) / bounds.height : 0;
@@ -47,10 +91,11 @@ export function PreviewStage({
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!layout.freeformEnabled) return;
+    if (!canDragPip) return;
     const { nx, ny } = normalizedFromEvent(event);
     const target = hitTestPipBox(nx, ny, layout.freeformRect);
     if (target === 'none') return;
+    setDragging(true);
     dragRef.current = {
       target,
       startNx: nx,
@@ -79,77 +124,134 @@ export function PreviewStage({
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    setDragging(false);
     onRectCommit(drag.lastRect);
   };
 
   const rect = layout.freeformRect;
+  const recording = recordingPhase === 'recording';
+  const paused = recordingPhase === 'paused';
 
   return (
-    <section aria-label="Preview" className="flex flex-col gap-3">
-      <div className="relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-black">
-        <canvas
-          ref={canvasRef}
-          data-testid="compositor-canvas"
-          role="img"
-          aria-label="PiP preview canvas"
-          className="pip-draggable block h-auto w-full"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-        />
-        {layout.freeformEnabled && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute border-2 border-dashed border-[var(--accent-amber)]"
-            style={{
-              left: `${rect.x * 100}%`,
-              top: `${rect.y * 100}%`,
-              width: `${rect.w * 100}%`,
-              height: `${rect.h * 100}%`,
-            }}
+    <section
+      aria-label="Preview"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+    >
+      {/* Container-query viewport keeps exact 16:9 canvas + PiP drag bounds fitted inside laptop screen */}
+      <div
+        style={{ containerType: 'size' }}
+        className="relative flex min-h-[160px] flex-1 items-center justify-center overflow-hidden bg-black p-1"
+      >
+        <div
+          className="group relative aspect-video overflow-hidden rounded"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 16 / 9))',
+            height: 'min(100cqh, calc(100cqw * 9 / 16))',
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            data-testid="compositor-canvas"
+            role="img"
+            aria-label="PiP preview canvas"
+            className={`block h-full w-full ${canDragPip ? 'pip-draggable' : ''}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
           />
-        )}
+          {canDragPip && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute border-2 border-dashed border-[var(--accent-amber)] transition-opacity ${
+                dragging ? 'opacity-100' : 'opacity-45 group-hover:opacity-90'
+              }`}
+              style={{
+                left: `${rect.x * 100}%`,
+                top: `${rect.y * 100}%`,
+                width: `${rect.w * 100}%`,
+                height: `${rect.h * 100}%`,
+              }}
+            />
+          )}
+        </div>
+
+        <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5">
+          {recording ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-950/90 px-2.5 py-0.5 text-[11px] font-bold tracking-wider text-rose-200 ring-1 ring-rose-500/60">
+              <span className="h-2 w-2 rounded-full bg-rose-400" />
+              REC {formatElapsedMmSs(elapsedMs)}
+            </span>
+          ) : paused ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-950/90 px-2.5 py-0.5 text-[11px] font-bold tracking-wider text-amber-200 ring-1 ring-amber-500/60">
+              PAUSED {formatElapsedMmSs(elapsedMs)}
+            </span>
+          ) : (
+            <span className="rounded-full border border-white/10 bg-black/75 px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+              Preview
+            </span>
+          )}
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {PRESETS.map(({ preset, label, testId }) => (
+      {/* Unified bottom layout + recording transport dock */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Camera layout"
+            className="flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5"
+          >
+            {PRESETS.map(({ preset, label, testId, title }) => (
+              <button
+                key={preset}
+                type="button"
+                data-testid={testId}
+                aria-pressed={activePreset === preset}
+                title={title}
+                onClick={() => onPresetChange(preset)}
+                className={`min-h-7 rounded-md px-2.5 text-xs font-medium transition ${
+                  activePreset === preset
+                    ? 'bg-[var(--accent)] font-semibold text-[#090b10]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <button
-            key={preset}
             type="button"
-            data-testid={testId}
-            aria-pressed={layout.preset === preset}
-            onClick={() => onPresetChange(preset)}
-            className={`rounded-lg px-3 py-2 text-sm font-medium ${
-              layout.preset === preset
-                ? 'bg-[var(--accent-amber)] text-black'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+            data-testid="preset-swap"
+            aria-pressed={swapped}
+            onClick={onSwapToggle}
+            title="Swap primary and secondary cameras"
+            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition ${
+              swapped
+                ? 'border-[var(--accent-teal)]/70 bg-[var(--accent-teal)] text-[#090b10]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {label}
+            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Swap Cams</span>
           </button>
-        ))}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={layout.freeformEnabled}
-          data-testid="freeform-toggle"
-          onClick={() => onFreeformToggle(!layout.freeformEnabled)}
-          className={`ml-auto rounded-lg px-3 py-2 text-sm font-medium ${
-            layout.freeformEnabled
-              ? 'bg-[var(--accent-teal)] text-black'
-              : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-          }`}
-        >
-          Freeform
-        </button>
+
+          {canDragPip && pipMoved && (
+            <button
+              type="button"
+              onClick={onRectReset}
+              title="Reset PiP box size & position"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
+
+        {transportSlot}
       </div>
-      {layout.freeformEnabled && (
-        <p className="text-xs text-[var(--text-muted)]">
-          Drag the PiP box on the preview to move it, or drag a corner to resize it. The
-          position is saved automatically.
-        </p>
-      )}
     </section>
   );
 }

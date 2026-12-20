@@ -50,9 +50,9 @@ export interface FolderGateResult {
   message: string;
 }
 
-/** The one line shown beside Start Recording whenever no folder has been selected. */
+/** Short prompt shown beside Start Recording until a homework folder is active. */
 export const CHOOSE_FOLDER_BEFORE_RECORDING =
-  'Choose the folder for this homework before recording — recordings are saved only into the folder you choose.';
+  'Choose a homework folder before recording. Videos save directly into that folder.';
 
 export function assessFolderGate(input: FolderGateInput): FolderGateResult {
   if (!input.fsAccessSupported) {
@@ -60,7 +60,7 @@ export function assessFolderGate(input: FolderGateInput): FolderGateResult {
       canRecord: false,
       code: 'unsupported-browser',
       message:
-        'This app works only in Google Chrome, because only Chrome gives a web page continuing access to a folder on your computer. Open this page in Chrome on a laptop or desktop computer to record.',
+        'BestTake Record runs only in Google Chrome because Chrome writes directly to folders on your computer. Open this page in desktop Google Chrome to record.',
     };
   }
   if (input.regrantPending && !input.folderGranted) {
@@ -68,7 +68,7 @@ export function assessFolderGate(input: FolderGateInput): FolderGateResult {
       canRecord: false,
       code: 'regrant-required',
       message:
-        'Your recordings folder from a previous visit needs your permission again before recording can start. Use the Reconnect Folder button, which must come from a click, and approve access to the same folder.',
+        'Click Reconnect Folder to restore Chrome write access to your saved homework folder.',
     };
   }
   if (!input.folderGranted) {
@@ -76,7 +76,7 @@ export function assessFolderGate(input: FolderGateInput): FolderGateResult {
       canRecord: false,
       code: 'no-folder',
       message:
-        'Choose the folder for this homework before recording. First make one folder for this homework — for example a folder named “CHE 234 — Homework 2” (any name you will recognise works) inside Documents — then choose that folder here. The Documents folder itself cannot be chosen, but a folder inside it can. Everything for this homework — recordings and edits — is saved in that folder, not inside the browser, so the folder can be copied to another computer.',
+        'Set up a workspace folder first or open one folder for this homework. Chrome blocks Documents, Desktop, and Downloads directly, so create a subfolder such as BestTake inside Documents.',
     };
   }
   if (!input.directToDisk) {
@@ -84,7 +84,7 @@ export function assessFolderGate(input: FolderGateInput): FolderGateResult {
       canRecord: false,
       code: 'not-direct-to-disk',
       message:
-        'Recordings are saved only into the folder you choose, never inside the browser. Choose the folder for this homework before recording.',
+        'Recordings save directly into your chosen homework folder. Select a local folder before recording.',
     };
   }
   if (!input.folderSelectedThisSession || !input.projectOpen) {
@@ -97,13 +97,7 @@ export function assessFolderGate(input: FolderGateInput): FolderGateResult {
   return { canRecord: true, code: 'ok', message: '' };
 }
 
-/**
- * The short reason shown beside the disabled Start Recording button —
- * the same convention as the Edit-and-export footer's "Nothing
- * recorded yet": the button stays in place, disabled, with the reason
- * beside it, visible without clicking anything. Returns null when
- * recording may start.
- */
+/** Short reason shown beside the disabled Start Recording button. */
 export function startRecordingBlockReason(result: FolderGateResult): string | null {
   switch (result.code) {
     case 'ok':

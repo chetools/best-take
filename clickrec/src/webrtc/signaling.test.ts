@@ -4,6 +4,7 @@ import { encodeSdpPayload } from './qrCodec';
 import {
   CONTROL_CHANNEL_LABEL,
   PEER_OPEN_TIMEOUT_MS,
+  PEER_RECONNECT_TIMEOUT_MS,
   PhoneClientSession,
   PhoneHostSession,
 } from './signaling';
@@ -21,6 +22,14 @@ const peerMock = vi.hoisted(() => {
         this.listeners.set(event, set);
       }
       set.add(cb);
+      return this;
+    }
+
+    off(event: string, cb: EventCallback): this {
+      const set = this.listeners.get(event);
+      if (set) {
+        set.delete(cb);
+      }
       return this;
     }
 
@@ -96,7 +105,9 @@ const peerMock = vi.hoisted(() => {
   class FakePeer extends FakeEmitter {
     readonly options: unknown;
     destroyed = false;
+    disconnected = false;
     destroyCount = 0;
+    reconnectCount = 0;
     callInvocations: Array<{ peerId: string; stream: MediaStream }> = [];
     connectInvocations: Array<{ peerId: string; options: unknown }> = [];
     createdMediaConns: FakeMediaConnection[] = [];
@@ -138,6 +149,10 @@ const peerMock = vi.hoisted(() => {
       const conn = new FakeDataConnection(options?.label ?? 'clickrec-ctrl', false);
       this.createdDataConns.push(conn);
       return conn;
+    }
+
+    reconnect(): void {
+      this.reconnectCount += 1;
     }
 
     destroy(): void {
@@ -404,7 +419,7 @@ function makeStatusPacket(overrides: Partial<PhoneStatusPacket> = {}): PhoneStat
     type: 'status',
     recording: true,
     armed: true,
-    mode: 'monitoring',
+    mode: 'manual',
     elapsedMs: 4200,
     clipNumber: 2,
     markerCount: 0,
@@ -1421,6 +1436,148 @@ describe('signaling.ts — PhoneHostSession & PhoneClientSession', () => {
       expect(pc.closed).toBe(true);
       expect(dc.closed).toBe(true);
       expect(host.getState()).toBe('idle');
+    });
+  });
+
+  describe('PhoneHostSession pairing reuse and disconnect', () => {
+    it('reuses open peer while connected without dropping active call', async () => {
+      const host = new PhoneHostSession();
+      const startPromise = host.startPeerJs();
+      const peer = peerMock.state.instances[0];
+      peer.emit('open', 'host-peer-1');
+      await expect(startPromise).resolves.toBe('host-peer-1');
+
+      const incomingCall = new peerMock.FakeMediaConnection();
+      incomingCall.open = true;
+      peer.emit('call', incomingCall);
+      const stream = new FakeMediaStream([new FakeMediaStreamTrack('video')]);
+      incomingCall.emit('stream', stream);
+      expect(host.getState()).toBe('connected');
+
+      await expect(host.ensurePeerJsForPairing()).resolves.toEqual({
+        peerId: 'host-peer-1',
+        reused: true,
+      });
+      expect(peerMock.state.instances).toHaveLength(1);
+      expect(incomingCall.closed).toBe(false);
+      expect(host.getState()).toBe('connected');
+    });
+
+    it('reuses open peer after call closed and transitions state back to waiting', async () => {
+      const host = new PhoneHostSession();
+      const startPromise = host.startPeerJs();
+      const peer = peerMock.state.instances[0];
+      peer.emit('open', 'host-peer-2');
+      await expect(startPromise).resolves.toBe('host-peer-2');
+
+      const incomingCall = new peerMock.FakeMediaConnection();
+      incomingCall.open = true;
+      peer.emit('call', incomingCall);
+      incomingCall.emit('stream', new FakeMediaStream([new FakeMediaStreamTrack('video')]));
+      incomingCall.close();
+      expect(host.getState()).toBe('disconnected');
+
+      await expect(host.ensurePeerJsForPairing()).resolves.toEqual({
+        peerId: 'host-peer-2',
+        reused: true,
+      });
+      expect(peerMock.state.instances).toHaveLength(1);
+      expect(host.getState()).toBe('waiting');
+    });
+
+    it('reconnects signaling when peer is disconnected during live call and preserves mediaConn on success, error, and timeout', async () => {
+      vi.useFakeTimers();
+      const host = new PhoneHostSession();
+      const startPromise = host.startPeerJs();
+      const peer = peerMock.state.instances[0];
+      peer.emit('open', 'host-peer-3');
+      await expect(startPromise).resolves.toBe('host-peer-3');
+
+      const incomingCall = new peerMock.FakeMediaConnection();
+      incomingCall.open = true;
+      peer.emit('call', incomingCall);
+      incomingCall.emit('stream', new FakeMediaStream([new FakeMediaStreamTrack('video')]));
+      expect(host.getState()).toBe('connected');
+
+      peer.disconnected = true;
+      peer.emit('disconnected');
+      expect(host.getState()).toBe('connected');
+
+      // 1. Success on reconnect
+      const okPromise = host.ensurePeerJsForPairing();
+      expect(peer.reconnectCount).toBe(1);
+      peer.disconnected = false;
+      peer.emit('open', 'host-peer-3');
+      await expect(okPromise).resolves.toEqual({ peerId: 'host-peer-3', reused: true });
+      expect(incomingCall.closed).toBe(false);
+      expect(host.getState()).toBe('connected');
+
+      // 2. Failure on signaling error leaves active call alive
+      peer.disconnected = true;
+      const errPromise = host.ensurePeerJsForPairing();
+      expect(peer.reconnectCount).toBe(2);
+      peer.emit('error', new Error('signaling down'));
+      await expect(errPromise).rejects.toThrow(/signaling down/);
+      expect(incomingCall.closed).toBe(false);
+      expect(host.getState()).toBe('connected');
+
+      // 3. Timeout on signaling reconnect leaves active call alive
+      const timeoutPromise = host.ensurePeerJsForPairing();
+      expect(peer.reconnectCount).toBe(3);
+      const caught = timeoutPromise.catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(PEER_RECONNECT_TIMEOUT_MS);
+      const err = await caught;
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toMatch(/timed out/i);
+      expect(incomingCall.closed).toBe(false);
+      expect(host.getState()).toBe('connected');
+    });
+
+    it('starts a fresh PeerJS session when no peer exists or previous peer was destroyed', async () => {
+      const host = new PhoneHostSession();
+      const firstPromise = host.ensurePeerJsForPairing();
+      const p1 = peerMock.state.instances[0];
+      p1.emit('open', 'fresh-1');
+      await expect(firstPromise).resolves.toEqual({ peerId: 'fresh-1', reused: false });
+
+      p1.destroyed = true;
+      const secondPromise = host.ensurePeerJsForPairing();
+      expect(peerMock.state.instances).toHaveLength(2);
+      const p2 = peerMock.state.instances[1];
+      p2.emit('open', 'fresh-2');
+      await expect(secondPromise).resolves.toEqual({ peerId: 'fresh-2', reused: false });
+    });
+
+    it('disconnect closes active call, destroys peer, emits null stream, sets idle, and allows restarting', async () => {
+      const host = new PhoneHostSession();
+      const streams: Array<MediaStream | null> = [];
+      const states: PeerConnectionStatus[] = [];
+      host.onRemoteStream((s) => streams.push(s));
+      host.onConnectionState((s) => states.push(s));
+
+      const startPromise = host.startPeerJs();
+      const p1 = peerMock.state.instances[0];
+      p1.emit('open', 'dc-peer-1');
+      await expect(startPromise).resolves.toBe('dc-peer-1');
+
+      const incomingCall = new peerMock.FakeMediaConnection();
+      incomingCall.open = true;
+      p1.emit('call', incomingCall);
+      const stream = new FakeMediaStream([new FakeMediaStreamTrack('video')]);
+      incomingCall.emit('stream', stream);
+
+      host.disconnect();
+      expect(incomingCall.closed).toBe(true);
+      expect(p1.destroyed).toBe(true);
+      expect(streams[streams.length - 1]).toBeNull();
+      expect(host.getState()).toBe('idle');
+      expect(states[states.length - 1]).toBe('idle');
+
+      const restartPromise = host.ensurePeerJsForPairing();
+      const p2 = peerMock.state.instances[1];
+      p2.emit('open', 'dc-peer-2');
+      await expect(restartPromise).resolves.toEqual({ peerId: 'dc-peer-2', reused: false });
+      expect(host.getState()).toBe('waiting');
     });
   });
 });

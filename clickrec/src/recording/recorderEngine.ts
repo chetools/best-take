@@ -11,6 +11,8 @@ export interface RecorderStartOptions {
   resolution?: ResolutionPreset;
   mime?: NegotiatedMime;
   timesliceMs?: number;
+  /** Skip expensive container duration patching (e.g. for intermediate .partial.webm files). */
+  skipDurationPatch?: boolean;
   /**
    * Called once, the moment a chunk write to the storage sink fails.
    * The combined Best Take app uses it to stop recording immediately
@@ -20,6 +22,14 @@ export interface RecorderStartOptions {
    * surfaces at stop).
    */
   onWriteError?: (error: Error) => void;
+  /** Called once if MediaRecorder emits an error event during recording. */
+  onRecorderError?: (error: Error) => void;
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
 }
 
 const BITRATE_1080P_BPS = 6_000_000;
@@ -79,7 +89,7 @@ function extractRecorderError(ev: Event): Error {
 export class RecorderEngine {
   private recorder: MediaRecorder | null = null;
   private handle: WritableRecordingHandle | null = null;
-  private pendingWrites: Promise<void>[] = [];
+  private writeChain: Promise<void> = Promise.resolve();
   private writeError: Error | null = null;
   private recorderError: Error | null = null;
   private startedAt = 0;
@@ -111,7 +121,7 @@ export class RecorderEngine {
     this.detachRecorderHandlers(this.recorder);
     this.recorder = null;
     this.handle = null;
-    this.pendingWrites = [];
+    this.writeChain = Promise.resolve();
     this.writeError = null;
     this.recorderError = null;
     this.startedAt = 0;
@@ -176,7 +186,7 @@ export class RecorderEngine {
       return false;
     }
     this.paused = true;
-    this.pauseStartedAt = Date.now();
+    this.pauseStartedAt = nowMs();
     return true;
   }
 
@@ -193,19 +203,19 @@ export class RecorderEngine {
     } catch {
       return false;
     }
-    this.totalPausedMs += Math.max(0, Date.now() - this.pauseStartedAt);
+    this.totalPausedMs += Math.max(0, nowMs() - this.pauseStartedAt);
     this.paused = false;
     this.pauseStartedAt = 0;
     return true;
   }
 
   /**
-   * The single active-time clock for a recording: wall time since start
+   * The single active-time clock for a recording: monotonic time since start
    * minus all paused intervals (frozen while paused). The REC timer, HUD,
    * marker timestamps, phone status, and the stop result's durationMs all
    * read from here so they can never disagree.
    */
-  getActiveElapsedMs(now: number = Date.now()): number {
+  getActiveElapsedMs(now: number = nowMs()): number {
     if (!this.recording || this.startedAt <= 0) {
       return 0;
     }
@@ -232,10 +242,16 @@ export class RecorderEngine {
     try {
       const mime = options.mime ?? negotiateRecorderMime();
       const videoBitsPerSecond = resolveVideoBitrate(stream, options.resolution);
-      const recorderOptions: MediaRecorderOptions = {
-        videoBitsPerSecond,
-        audioBitsPerSecond: AUDIO_BITRATE_BPS,
-      };
+      const isVideoOnlyStream =
+        typeof stream.getAudioTracks === 'function' && stream.getAudioTracks().length === 0;
+      const recorderOptions: MediaRecorderOptions = isVideoOnlyStream
+        ? {
+            videoBitsPerSecond,
+          }
+        : {
+            videoBitsPerSecond,
+            audioBitsPerSecond: AUDIO_BITRATE_BPS,
+          };
 
       if (mime.mimeType) {
         recorderOptions.mimeType = mime.mimeType;
@@ -243,13 +259,15 @@ export class RecorderEngine {
 
       const fallbackMimeType =
         mime.mimeType || (mime.extension === 'mp4' ? 'video/mp4' : 'video/webm');
-      handle = await sink.openRecordingFile(filename, fallbackMimeType);
+      handle = await sink.openRecordingFile(filename, fallbackMimeType, {
+        skipDurationPatch: options.skipDurationPatch,
+      });
 
       const recorder = new MediaRecorder(stream, recorderOptions);
 
       this.recorder = recorder;
       this.handle = handle;
-      this.pendingWrites = [];
+      this.writeChain = Promise.resolve();
       this.writeError = null;
       this.recorderError = null;
       this.activeMimeType = recorder.mimeType || fallbackMimeType;
@@ -276,24 +294,37 @@ export class RecorderEngine {
         if (!ev.data || ev.data.size === 0 || !this.handle || this.writeError) {
           return;
         }
-        const writePromise = this.handle.write(ev.data).catch((err: unknown) => {
-          const error = err instanceof Error ? err : new Error(String(err));
-          if (!this.writeError) {
-            this.writeError = error;
-            try {
-              options.onWriteError?.(error);
-            } catch {
-              // A failing error callback must not mask the write error.
+        const chunk = ev.data;
+        const activeHandle = this.handle;
+        this.writeChain = this.writeChain.then(async () => {
+          if (this.writeError) {
+            return;
+          }
+          try {
+            await activeHandle.write(chunk);
+          } catch (err: unknown) {
+            const error = err instanceof Error ? err : new Error(String(err));
+            if (!this.writeError) {
+              this.writeError = error;
+              try {
+                options.onWriteError?.(error);
+              } catch {
+                // A failing error callback must not mask the write error.
+              }
             }
           }
         });
-        this.pendingWrites.push(writePromise);
       };
 
       recorder.onerror = (ev: Event) => {
         const error = extractRecorderError(ev);
         if (!this.recorderError) {
           this.recorderError = error;
+          try {
+            options.onRecorderError?.(error);
+          } catch {
+            // A failing callback must not mask the recorder error.
+          }
         }
         handleStopSignal();
       };
@@ -306,7 +337,7 @@ export class RecorderEngine {
           : DEFAULT_TIMESLICE_MS;
 
       recorder.start(timesliceMs);
-      this.startedAt = Date.now();
+      this.startedAt = nowMs();
       this.paused = false;
       this.pauseStartedAt = 0;
       this.totalPausedMs = 0;
@@ -330,55 +361,57 @@ export class RecorderEngine {
     }
 
     this.stopping = true;
+    // Freeze active duration at stop request time before recorder/disk flush adds latency.
+    const durationMs = this.getActiveElapsedMs();
     const recorder = this.recorder;
     const handle = this.handle;
 
-    if (recorder.state !== 'inactive') {
-      if (this.recorderError || this.stopFired) {
-        try {
-          recorder.stop();
-        } catch {
-          // Ignore stop errors if recorder already failed or transitioned.
-        }
-      } else {
-        await new Promise<void>((resolve) => {
-          this.stopResolver = resolve;
+    try {
+      if (recorder.state !== 'inactive') {
+        if (this.recorderError || this.stopFired) {
           try {
             recorder.stop();
           } catch {
-            this.stopResolver = null;
-            this.stopFired = true;
-            resolve();
+            // Ignore stop errors if recorder already failed or transitioned.
           }
-        });
+        } else {
+          await new Promise<void>((resolve) => {
+            this.stopResolver = resolve;
+            try {
+              recorder.stop();
+            } catch {
+              this.stopResolver = null;
+              this.stopFired = true;
+              resolve();
+            }
+          });
+        }
       }
+
+      await this.writeChain;
+
+      const fatalError = this.writeError ?? this.recorderError;
+      const effectiveMimeType = recorder.mimeType || this.activeMimeType;
+
+      if (fatalError) {
+        await handle.abort().catch(() => {});
+        throw fatalError;
+      }
+
+      // Let the sink repair the container's duration metadata with this true
+      // active duration when it finalises the file.
+      handle.setDurationHint?.(effectiveMimeType, durationMs);
+      const closed = await handle.close();
+
+      return {
+        sizeBytes: closed.sizeBytes,
+        durationMs,
+        downloadUrl: closed.downloadUrl,
+        opfsPath: closed.opfsPath,
+        mimeType: effectiveMimeType,
+      };
+    } finally {
+      this.resetState();
     }
-
-    await Promise.allSettled(this.pendingWrites);
-
-    const fatalError = this.writeError ?? this.recorderError;
-    const effectiveMimeType = recorder.mimeType || this.activeMimeType;
-    // Active duration excludes paused intervals, matching the media that
-    // actually reached the file (MediaRecorder writes nothing while paused).
-    const durationMs = this.getActiveElapsedMs();
-    this.resetState();
-
-    if (fatalError) {
-      await handle.abort().catch(() => {});
-      throw fatalError;
-    }
-
-    // Let the sink repair the container's duration metadata with this true
-    // active duration when it finalises the file.
-    handle.setDurationHint?.(effectiveMimeType, durationMs);
-    const closed = await handle.close();
-
-    return {
-      sizeBytes: closed.sizeBytes,
-      durationMs,
-      downloadUrl: closed.downloadUrl,
-      opfsPath: closed.opfsPath,
-      mimeType: effectiveMimeType,
-    };
   }
 }

@@ -21,14 +21,8 @@ describe('clickrec core types and constants', () => {
     });
   });
 
-  it('configures DEFAULT_CLICKCUT_SETTINGS for ClickCut alternating interop', () => {
+  it('configures DEFAULT_CLICKCUT_SETTINGS for ClickCut interop', () => {
     expect(DEFAULT_CLICKCUT_SETTINGS).toEqual({
-      segmentRule: 'alternating',
-      paddingMode: 'symmetric-all',
-      globalClickPaddingSec: 0.25,
-      preClickPaddingSec: 0.25,
-      postClickPaddingSec: 0.25,
-      defaultHpfCutoffHz: 5000,
       defaultAudioTrackIndex: 0,
     });
   });
@@ -45,17 +39,14 @@ describe('clickrec core types and constants', () => {
           filename: 'lecture-001.mp4',
           fileSize: 42_000_000,
           selectedAudioTrackIndex: 0,
-          sensitivity: 6,
-          hpfCutoffHz: 5000,
-          clickPaddingSec: 0.25,
           markers: [
-            { id: 'm-1', time: 2.5, source: 'auto', crestFactor: 11.4, peak: 0.42 },
-            { id: 'm-2', time: 18.0, source: 'auto', crestFactor: 10.8, peak: 0.39 },
+            { id: 'm-1', time: 2.5, source: 'manual' },
+            { id: 'm-2', time: 18.0, source: 'manual' },
           ],
           segments: [
-            { id: 'seg-0', start: 0, end: 2.5, role: 'bookend-start', excluded: true },
+            { id: 'seg-0', start: 0, end: 2.5, role: 'middle', excluded: true },
             { id: 'seg-1', start: 2.5, end: 18.0, role: 'middle', excluded: false },
-            { id: 'seg-2', start: 18.0, end: 20.0, role: 'bookend-end', excluded: true },
+            { id: 'seg-2', start: 18.0, end: 20.0, role: 'middle', excluded: false },
           ],
         },
       ],

@@ -3,23 +3,28 @@
 :root {
   color-scheme: dark;
 
-  --bg-root: #0b0d10;
-  --bg-panel: #12151a;
-  --bg-surface: #181c23;
-  --bg-elevated: #222732;
-  --border-subtle: #262c36;
-  --border-strong: #343d4b;
+  --bg-canvas: #090b10;
+  --bg-root: #090b10;
+  --bg-panel: #11151d;
+  --bg-surface: #11151d;
+  --bg-elevated: #171c26;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.28);
 
-  --text-primary: #eef2f6;
-  --text-secondary: #9aa7b8;
-  --text-muted: #6e7b8e;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
 
+  --accent: #f59e0b;
   --accent-amber: #f59e0b;
   --accent-amber-dim: #78350f;
   --accent-teal: #14b8a6;
   --accent-teal-dim: #115e59;
-  --accent-cut: #e11d48;
+  --accent-cut: #f43f5e;
   --accent-cut-dim: #4c0519;
+  --danger: #f43f5e;
+  --success: #10b981;
+  --warning: #f59e0b;
 
   --rec-red: #ef4444;
   --rec-red-strong: #dc2626;
@@ -27,9 +32,9 @@
   --rec-red-dim: #450a0a;
 
   --scrollbar-thumb: #394252;
-  --scrollbar-track: #12151a;
+  --scrollbar-track: #11151d;
 
-  accent-color: var(--accent-amber);
+  accent-color: var(--accent);
 }
 
 *,
@@ -347,4 +352,97 @@ progress.studio-progress::-moz-progress-bar {
 .pip-draggable {
   touch-action: none;
   user-select: none;
+}
+
+/* Native <meter> styling for live clicker & mic telemetry */
+meter.studio-meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: #1f2532;
+  overflow: hidden;
+}
+
+meter.studio-meter::-webkit-meter-inner-element {
+  background: #1f2532;
+}
+
+meter.studio-meter::-webkit-meter-bar {
+  background: #1f2532;
+  border: 0;
+  border-radius: 999px;
+}
+
+meter.studio-meter::-webkit-meter-optimum-value {
+  background: linear-gradient(90deg, #14b8a6, #10b981);
+  border-radius: 999px;
+  transition: width 45ms linear;
+}
+
+meter.studio-meter::-webkit-meter-suboptimum-value {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  border-radius: 999px;
+}
+
+meter.studio-meter::-webkit-meter-even-less-good-value {
+  background: linear-gradient(90deg, #ef4444, #f43f5e);
+  border-radius: 999px;
+}
+
+meter.studio-meter::-moz-meter-bar {
+  background: linear-gradient(90deg, #14b8a6, #f59e0b);
+  border-radius: 999px;
+}
+
+/* Segmented Mode Switcher Tabs */
+.mode-tab {
+  color: var(--text-secondary);
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.mode-tab:hover:not([aria-selected="true"]) {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.mode-tab[aria-selected="true"] {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* Native [popover] surfaces with CSS Anchor Positioning + graceful fallback */
+.studio-popover {
+  margin: 0;
+  inset: auto;
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  max-width: min(440px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 5rem);
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.72);
+}
+
+@supports (position-area: block-end) {
+  .studio-popover[data-anchor-name] {
+    position-anchor: attr(data-anchor-name type(<custom-ident>));
+  }
+  .studio-popover.studio-popover-anchored {
+    top: auto;
+    right: auto;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline;
+    margin-block-start: 8px;
+  }
+}
+
+.studio-popover::backdrop {
+  background: transparent;
 }

@@ -185,7 +185,6 @@ input[type=range]{accent-color:var(--accent-hi);cursor:pointer}
 #privbtn[aria-pressed="true"]{background:#f7ecd2;color:#7a2020;border-color:#d4a72c;font-weight:600}
 #privbanner{display:none;background:#3a2d12;border-bottom:1px solid #8a6a1f;color:#fae5b0;padding:7px 18px;font-size:12.5px;font-weight:500}
 #privbanner .pb-inner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-#privbanner button{margin:0;padding:3px 10px;min-height:26px;font-size:12px;background:#22252b;color:#fae5b0;border:1px solid #8a6a1f}
 html.privacy-on #privbanner{display:block}
 html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
 html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
@@ -222,7 +221,7 @@ html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!import
 </style></head><body>
 <header><div class="wh-left"><a class="back-dash" href="/">← Back to audit</a><h1>Video Wall</h1><span class="appver">Teacher Audit · @@APP_VERSION@@</span></div>
 <button id="privbtn" aria-pressed="false">Privacy mode</button></header>
-<div id="privbanner" role="status"><div class="pb-inner"><span><strong>Privacy mode active</strong> — student names, IDs, and grades shown below are fictional placeholders (read-only). Critiques and transcripts remain genuine.</span><button type="button" id="privoffbtn">Turn off privacy mode</button></div></div>
+<div id="privbanner" role="status"><div class="pb-inner"><span><strong>Privacy mode active</strong> — student names, IDs, and grades shown below are fictional placeholders (read-only). Critiques and transcripts remain genuine.</span></div></div>
 <main>
 <p id="werr" class="err"></p>
 <div id="zoom">
@@ -2742,9 +2741,6 @@ async function load(){
 bindViewW();
 $("privbtn").onclick=()=>{ PRIV=!PRIV;
   try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
-  applyPrivacy(); };
-if($("privoffbtn")) $("privoffbtn").onclick=()=>{ PRIV=false;
-  try{ localStorage.setItem(PRIVKEY,"0"); }catch(e){}
   applyPrivacy(); };
 applyPrivacy();
 load(); loop();

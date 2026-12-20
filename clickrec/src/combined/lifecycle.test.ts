@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   closedFileFor,
   findOrphanIntermediates,
+  formatHomeworkExportName,
+  formatMainOnlyExportName,
   intermediateFileFor,
+  nextExportNumber,
   planRecovery,
   recoveredTakeRecord,
+  sanitizeExportBaseName,
   verifyClosedFile,
 } from './lifecycle';
 import { createProjectManifest, type ProjectFormat } from './project';
@@ -53,5 +57,41 @@ describe('orphan intermediate recovery', () => {
     const bad = verifyClosedFile({ sizeBytes: 100, durationSec: 40 }, 100);
     expect(bad.ok).toBe(false);
     expect(bad.problems.join(' ')).toContain('does not match');
+  });
+});
+
+describe('dual export naming', () => {
+  it('sanitizes base names, strips accidental suffixes/extensions, and formats unmistakable PiP vs Main-Only names', () => {
+    expect(sanitizeExportBaseName('CHE 234 HW 2.mp4')).toBe('CHE 234 HW 2');
+    expect(
+      sanitizeExportBaseName('CHE 234 HW 2 — SUBMIT FOR HOMEWORK (with PiP) 3.mp4'),
+    ).toBe('CHE 234 HW 2');
+    expect(
+      sanitizeExportBaseName('CHE 234 HW 2 — Main Screen Only (NO PiP - do not submit) 2'),
+    ).toBe('CHE 234 HW 2');
+    expect(sanitizeExportBaseName('///:*?   ', 'FallbackName')).toBe('FallbackName');
+
+    expect(formatHomeworkExportName('CHE 234 HW 2', 1)).toBe(
+      'CHE 234 HW 2 — SUBMIT FOR HOMEWORK (with PiP) 1.mp4',
+    );
+    expect(formatMainOnlyExportName('CHE 234 HW 2', 1)).toBe(
+      'CHE 234 HW 2 — Main Screen Only (NO PiP - do not submit) 1.mp4',
+    );
+  });
+
+  it('picks the next free shared counter across both PiP and Main-Only filenames', () => {
+    expect(nextExportNumber([], 'HW2')).toBe(1);
+    expect(
+      nextExportNumber(['HW2 — SUBMIT FOR HOMEWORK (with PiP) 1.mp4'], 'HW2'),
+    ).toBe(2);
+    expect(
+      nextExportNumber(
+        [
+          'hw2 — submit for homework (with pip) 1.mp4',
+          'HW2 — Main Screen Only (NO PiP - do not submit) 2.mp4',
+        ],
+        'HW2',
+      ),
+    ).toBe(3);
   });
 });

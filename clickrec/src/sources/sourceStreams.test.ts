@@ -42,4 +42,21 @@ describe('SourceStreamCache', () => {
     expect(cache.get('phone')).toBeNull();
     expect(cache.get('local')).toBe(local);
   });
+
+  it('evicts streams whose video tracks have ended', () => {
+    const cache = new SourceStreamCache();
+    let readyState: MediaStreamTrackState = 'live';
+    const liveStream = {
+      id: 'cam',
+      getVideoTracks: () => [{ readyState }],
+    } as unknown as MediaStream;
+
+    cache.set('local', liveStream);
+    expect(cache.has('local')).toBe(true);
+    expect(cache.get('local')).toBe(liveStream);
+
+    readyState = 'ended';
+    expect(cache.has('local')).toBe(false);
+    expect(cache.get('local')).toBeNull();
+  });
 });

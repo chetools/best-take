@@ -1,10 +1,11 @@
-import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import type {
   CustomPeerServerConfig,
   SdpPayload,
   SdpPayloadType,
 } from '../types/clickrec';
+
+const MAX_DECOMPRESSED_BYTES = 64 * 1024;
 
 export type PeerServerConfig = CustomPeerServerConfig;
 
@@ -75,6 +76,7 @@ function base64UrlToBytes(encoded: string): Uint8Array<ArrayBuffer> {
 
 async function readAllBytes(
   readable: ReadableStream<Uint8Array<ArrayBuffer>>,
+  maxBytes = MAX_DECOMPRESSED_BYTES,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const reader = readable.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -85,8 +87,12 @@ async function readAllBytes(
       const { done, value } = await reader.read();
       if (done) break;
       if (value) {
-        chunks.push(value);
         totalLength += value.byteLength;
+        if (totalLength > maxBytes) {
+          await reader.cancel('SDP payload exceeds maximum size').catch(() => {});
+          throw new Error('Decompressed SDP payload exceeds maximum allowed size.');
+        }
+        chunks.push(value);
       }
     }
   } finally {
@@ -107,7 +113,14 @@ async function compressDeflateRaw(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const cs = new CompressionStream('deflate-raw');
   const writer = cs.writable.getWriter();
-  const writePromise = writer.write(bytes).then(() => writer.close());
+  const writePromise = (async () => {
+    try {
+      await writer.write(bytes);
+      await writer.close();
+    } finally {
+      writer.releaseLock();
+    }
+  })();
   const readPromise = readAllBytes(cs.readable);
   const [, compressed] = await Promise.all([writePromise, readPromise]);
   return compressed;
@@ -118,8 +131,15 @@ async function decompressDeflateRaw(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
-  const writePromise = writer.write(bytes).then(() => writer.close());
-  const readPromise = readAllBytes(ds.readable);
+  const writePromise = (async () => {
+    try {
+      await writer.write(bytes);
+      await writer.close();
+    } finally {
+      writer.releaseLock();
+    }
+  })();
+  const readPromise = readAllBytes(ds.readable, MAX_DECOMPRESSED_BYTES);
   const [, decompressed] = await Promise.all([writePromise, readPromise]);
   return decompressed;
 }
@@ -241,6 +261,8 @@ export function buildPhoneConnectUrl(
   }
 
   const url = new URL(baseUrl);
+  url.search = '';
+  url.hash = '';
   url.searchParams.set('mode', 'phone');
   url.searchParams.set('peer', cleanPeerId);
 
@@ -248,24 +270,13 @@ export function buildPhoneConnectUrl(
     url.searchParams.set('ph', customServer.host.trim());
     if (customServer.port !== undefined && Number.isFinite(customServer.port)) {
       url.searchParams.set('pp', String(customServer.port));
-    } else {
-      url.searchParams.delete('pp');
     }
     if (customServer.path && customServer.path.trim().length > 0) {
       url.searchParams.set('ppath', customServer.path.trim());
-    } else {
-      url.searchParams.delete('ppath');
     }
     if (customServer.secure !== undefined) {
       url.searchParams.set('ps', customServer.secure ? '1' : '0');
-    } else {
-      url.searchParams.delete('ps');
     }
-  } else {
-    url.searchParams.delete('ph');
-    url.searchParams.delete('pp');
-    url.searchParams.delete('ppath');
-    url.searchParams.delete('ps');
   }
 
   return url.toString();
@@ -354,7 +365,7 @@ export async function generateQrDataUrl(
 
 /**
  * Scans a QR code from canvas ImageData using native BarcodeDetector when
- * available, falling back cleanly to jsQR.
+ * available, falling back cleanly to dynamically loaded jsQR.
  */
 export async function scanQrFromImageData(imageData: ImageData): Promise<string | null> {
   const DetectorCtor = (
@@ -375,6 +386,7 @@ export async function scanQrFromImageData(imageData: ImageData): Promise<string 
     }
   }
 
+  const { default: jsQR } = await import('jsqr');
   const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
     inversionAttempts: 'attemptBoth',
   });

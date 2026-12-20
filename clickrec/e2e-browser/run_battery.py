@@ -1518,13 +1518,14 @@ PARITY = [
     ("Sample a Click (calibration from a waveform slice)", [r"sample a click", r"calibrat"], None),
     ("Segment keep/cut toggle strip", [r"keep/cut|toggle.*segment|segment.*toggle"], None),
     ("Waveform pan slider when zoomed", [r"waveform-pan", r"\bpan\b.{0,20}slider"], None),
-    ("Export modal: mode choice (Smart Cut / Compatibility / Native Scripts)",
-     [r"smart cut", r"compatibility", r"native scripts"], None),
-    ("Export modal: quality choice (High source-matched / Medium)", [r"quality", r"medium"], None),
-    ("Export modal: delivery choice (Direct to Disk / Browser Download)",
-     [r"direct to disk", r"browser download"], None),
-    ("Export modal: Download Bundle (.zip)", [r"bundle", r"\.zip"], None),
-    ("Export modal: pre-flight compatibility / GOP check", [r"pre-flight", r"preflight", r"gop"], None),
+    ("Export modal: mode choice (Smart Cut / Compatibility)",
+     [r"smart cut", r"compatibility"], None),
+    ("Export modal: quality choice (High / Compact)", [r"quality", r"compact"], None),
+    ("Export modal: save location choice",
+     [r"save to", r"browser download|homework folder"], None),
+    ("Export modal: locked homework submission filename and optional main-only checkbox",
+     [r"submit for homework", r"also export main screen only"], None),
+    ("Export modal: compatibility check", [r"export compatibility check"], None),
 ]
 
 
@@ -1580,19 +1581,14 @@ def m05_edit_export_parity(c: Ctx, out_dir: Path):
     c.page.keyboard.press("Escape")
     c.page.wait_for_timeout(400)
 
-    # Export through the modal: Smart Cut (Mode A) into Exports/.
+    # Export through the modal: Smart Cut into Exports/.
     panel.get_by_role("button", name=re.compile(r"Export MP4")).click()
     c.page.wait_for_timeout(1200)
-    # Visit Mode C so its Download Bundle control is in the haystack,
-    # then return to Mode A (Smart Cut) for the export itself.
-    c.page.get_by_text("Mode C: Native Scripts").click()
-    c.page.wait_for_timeout(400)
-    haystack += "\n" + _panel_haystack(panel)
-    c.page.get_by_text("Mode A: Smart Cut").click()
+    c.page.get_by_text("Smart Cut (Fast)").click()
     c.page.wait_for_timeout(400)
     haystack += "\n" + _panel_haystack(panel)
     export_btn = c.page.get_by_role(
-        "button", name=re.compile(r"^Export (Smart Cut|Compatibility) MP4$"))
+        "button", name=re.compile(r"^Export (Homework|Both) MP4"))
     exports = []
     frame_info = {}
     if export_btn.count() == 0 or export_btn.first.is_disabled():

@@ -72,6 +72,42 @@ describe('moveFileToDeleted', () => {
     expect(await source.readFile('Recordings-1.mp4')).toEqual(enc('video-bytes'));
   });
 
+  it('streams via getFile and writeBlob without full readFile when available', async () => {
+    const payload = enc('streamed-mp4-data');
+    let deletedFiles = new Map<string, Blob>();
+    let sourceReadCalled = false;
+    const source: ProjectStore = {
+      writeFile: async () => {},
+      readFile: async () => {
+        sourceReadCalled = true;
+        return null;
+      },
+      getFile: async (name) => (name === 'clip.mp4' ? new File([payload], name) : null),
+      listFiles: async () => ['clip.mp4'],
+      deleteFile: async () => {},
+      renameFile: async () => {},
+    };
+    const deleted: ProjectStore = {
+      writeFile: async () => {
+        throw new Error('should use writeBlob');
+      },
+      writeBlob: async (name, blob) => {
+        deletedFiles.set(name, blob);
+      },
+      readFile: async () => null,
+      getFileSize: async (name) => deletedFiles.get(name)?.size ?? null,
+      listFiles: async () => [...deletedFiles.keys()],
+      deleteFile: async (name) => {
+        deletedFiles.delete(name);
+      },
+      renameFile: async () => {},
+    };
+    const movedName = await moveFileToDeleted(source, deleted, 'clip.mp4');
+    expect(movedName).toBe('clip.mp4');
+    expect(sourceReadCalled).toBe(false);
+    expect(deletedFiles.get('clip.mp4')?.size).toBe(payload.byteLength);
+  });
+
   it('names the folder Deleted', () => {
     expect(DELETED_FOLDER_NAME).toBe('Deleted');
   });

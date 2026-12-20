@@ -13,14 +13,22 @@ import {
   Output,
   Quality,
   StreamTarget,
+  VideoSample,
   VideoSampleSink,
   VideoSampleSource,
 } from 'mediabunny';
+import type { TakePipSnapshot } from '../../combined/project';
 import {
   stitchAudioIntervalsToSource,
   StitchAudioJobItem,
   TARGET_AUDIO_SAMPLE_RATE,
 } from '../export/audioStitcher';
+import { findOverlayAtTime, splitIntervalByOverlays } from '../core/imageOverlays';
+import {
+  drawStandaloneSlideFrame,
+  drawVideoWithImageOverlay,
+  resolvePipSnapshotAtTime,
+} from '../core/imageRender';
 import { checkStreamCompatibility } from '../core/timeline';
 import {
   CapturedMoovBox,
@@ -32,6 +40,11 @@ import {
   injectInBandParameterSets,
   toInBandCodecString,
 } from '../media/nalUtils';
+import {
+  DEFAULT_IMAGE_TRANSFORM,
+  type ImageTransform,
+  type TakeImageOverlay,
+} from '../types/images';
 import {
   ExportMode,
   ExportProgress,
@@ -46,9 +59,19 @@ export interface ExportTakeJob {
   takeId: string;
   filename: string;
   file: File;
+  audioFile?: File;
+  kind?: 'video' | 'image';
   selectedAudioTrackIndex: number;
   streamInfo: StreamInfo;
   intervals: KeptInterval[];
+  overlays?: TakeImageOverlay[];
+  pipHistory?: TakePipSnapshot[];
+  preservePipOnTop?: boolean;
+  imageFile?: File;
+  durationSec?: number;
+  imageTransform?: ImageTransform;
+  naturalWidth?: number;
+  naturalHeight?: number;
 }
 
 export type ExportWorkerRequest =
@@ -59,6 +82,7 @@ export type ExportWorkerRequest =
         id: string;
         filename: string;
         file: File;
+        kind?: 'video' | 'image';
         selectedAudioTrackIndex: number;
         streamInfo: StreamInfo;
       }>;
@@ -347,6 +371,20 @@ async function probeBestVideoEncoderConfig(
   };
 }
 
+const DEFAULT_SLIDE_STREAM_INFO: StreamInfo = {
+  videoCodec: 'avc',
+  videoCodecString: 'avc1.640028',
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  rotation: 0,
+  descriptionHex: '',
+  audioCodec: 'aac',
+  sampleRate: 48000,
+  channels: 2,
+  audioTracks: [],
+};
+
 async function handlePreflight(
   req: Extract<ExportWorkerRequest, { type: 'PREFLIGHT' }>,
 ): Promise<PreflightResult> {
@@ -361,26 +399,26 @@ async function handlePreflight(
     lastModified: t.file.lastModified,
     streamInfo: t.streamInfo,
     selectedAudioTrackIndex: t.selectedAudioTrackIndex,
-    sensitivity: 0.55,
-    hpfCutoffHz: 5000,
-    clickPaddingSec: 0.25,
     markers: [],
     segments: [],
     waveformPeaks: new Float32Array(0),
-    envelope: null,
     scanStatus: 'ready',
     scanProgress: 1,
+    kind: t.kind,
   }));
 
   const compat = checkStreamCompatibility(pseudoTakes);
   const usedWasmAac = await ensureAacEncoderReady();
-  const refInfo = req.takes[0]?.streamInfo;
+  const videoTakes = req.takes.filter((t) => t.kind !== 'image');
+  const refInfo =
+    videoTakes[0]?.streamInfo ??
+    (req.takes.length > 0 ? DEFAULT_SLIDE_STREAM_INFO : undefined);
 
   if (!refInfo || refInfo.width <= 0) {
     return {
       compatible: false,
-      recommendedMode: 'native_script',
-      reasons: ['No scanned video stream metadata available.'],
+      recommendedMode: 'compatibility',
+      reasons: ['No scanned video or slide items available.'],
       warnings: [],
       encoderSupported: false,
       encoderMatchedConfig: false,
@@ -410,9 +448,7 @@ async function handlePreflight(
   }
 
   let recommendedMode: ExportMode = 'smart_cut';
-  if (!probe.supported) {
-    recommendedMode = 'native_script';
-  } else if (!compat.smartCutCompatible || !probe.matchedSourceConfig) {
+  if (!probe.supported || !compat.smartCutCompatible || !probe.matchedSourceConfig) {
     recommendedMode = 'compatibility';
   }
 
@@ -538,6 +574,169 @@ interface EncodedEmissionState {
   reencodedFrames: number;
 }
 
+async function encodeImageSlideToPackets(options: {
+  bitmap: ImageBitmap;
+  transform: ImageTransform;
+  naturalW: number;
+  naturalH: number;
+  durationSec: number;
+  outOffset: number;
+  fps: number;
+  codec: 'avc' | 'hevc' | 'vp8' | 'vp9' | 'av1';
+  outputCodecString: string;
+  useInBandParamSets: boolean;
+  colorSpace?: VideoColorSpaceInit;
+  encoderConfig: VideoEncoderConfig;
+  videoPacketSource: import('mediabunny').EncodedVideoPacketSource;
+  emissionState: EncodedEmissionState;
+  signal: AbortSignal;
+}): Promise<number> {
+  const {
+    bitmap,
+    transform,
+    naturalW,
+    naturalH,
+    durationSec,
+    outOffset,
+    fps,
+    codec,
+    outputCodecString,
+    useInBandParamSets,
+    colorSpace,
+    encoderConfig,
+    videoPacketSource,
+    emissionState,
+    signal,
+  } = options;
+
+  const w = Math.max(2, encoderConfig.width & ~1);
+  const h = Math.max(2, encoderConfig.height & ~1);
+  const canvas = new OffscreenCanvas(w, h);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Could not initialize 2D OffscreenCanvas for image slide.');
+  }
+  drawStandaloneSlideFrame(ctx, bitmap, transform, naturalW, naturalH, w, h);
+
+  const safeFps = fps > 0 ? fps : 30;
+  const totalFrames = Math.max(1, Math.round(durationSec * safeFps));
+  const frameDurUs = Math.round(1_000_000 / safeFps);
+  const keyEvery = Math.max(1, Math.round(safeFps * 2));
+  const entryFloorUs =
+    emissionState.maxPtsSeen >= 0 ? Math.ceil(emissionState.maxPtsSeen * 1_000_000) + 500 : 0;
+
+  const pendingOut: Array<{ packet: EncodedPacket; meta?: EncodedVideoChunkMetadata }> = [];
+  let encoderError: Error | null = null;
+  let lastMeta: EncodedVideoChunkMetadata | undefined;
+
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      if (meta?.decoderConfig) {
+        lastMeta = meta;
+      }
+      let data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      const desc = lastMeta?.decoderConfig?.description;
+      if (
+        useInBandParamSets &&
+        chunk.type === 'key' &&
+        (codec === 'avc' || codec === 'hevc') &&
+        desc
+      ) {
+        data = injectInBandParameterSets(data, codec, toUint8(desc)) as Uint8Array<ArrayBuffer>;
+      }
+      const tsSec = chunk.timestamp / 1_000_000;
+      const durSec = (chunk.duration ?? frameDurUs) / 1_000_000;
+      const pkt = new EncodedPacket(data, chunk.type, tsSec, durSec);
+
+      let outMeta: EncodedVideoChunkMetadata | undefined;
+      if (!emissionState.videoMetaSent && lastMeta?.decoderConfig) {
+        outMeta = {
+          decoderConfig: {
+            ...lastMeta.decoderConfig,
+            codec: outputCodecString,
+            codedWidth: w,
+            codedHeight: h,
+            ...(colorSpace ? { colorSpace } : {}),
+          },
+        };
+        emissionState.videoMetaSent = true;
+      }
+      pendingOut.push({ packet: pkt, meta: outMeta });
+    },
+    error: (err) => {
+      encoderError = err;
+    },
+  });
+
+  encoder.configure(encoderConfig);
+
+  let encodedCount = 0;
+  let lastUs = -1;
+  try {
+    for (let i = 0; i < totalFrames; i++) {
+      if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+      if (encoderError) throw encoderError;
+
+      const rawUs = Math.round(outOffset * 1_000_000 + i * frameDurUs);
+      const tsUs = Math.max(rawUs, lastUs + 1, entryFloorUs);
+      lastUs = tsUs;
+
+      const frame = new VideoFrame(canvas, { timestamp: tsUs, duration: frameDurUs });
+      try {
+        encoder.encode(frame, { keyFrame: i % keyEvery === 0 });
+      } finally {
+        frame.close();
+      }
+
+      while (encoder.encodeQueueSize > 12) {
+        if (encoderError) throw encoderError;
+        await new Promise((r) => setTimeout(r, 4));
+        if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+      }
+      if (encoderError) throw encoderError;
+
+      while (pendingOut.length > 0) {
+        const item = pendingOut.shift()!;
+        await videoPacketSource.add(item.packet, item.meta);
+        emissionState.reencodedFrames++;
+        if (item.packet.type === 'key') {
+          emissionState.lastKeyMaxPts = Math.max(
+            emissionState.lastKeyMaxPts,
+            emissionState.maxPtsSeen,
+          );
+        }
+        emissionState.maxPtsSeen = Math.max(emissionState.maxPtsSeen, item.packet.timestamp);
+        encodedCount++;
+      }
+    }
+
+    await encoder.flush();
+    if (encoderError) throw encoderError;
+
+    for (const item of pendingOut) {
+      await videoPacketSource.add(item.packet, item.meta);
+      emissionState.reencodedFrames++;
+      if (item.packet.type === 'key') {
+        emissionState.lastKeyMaxPts = Math.max(
+          emissionState.lastKeyMaxPts,
+          emissionState.maxPtsSeen,
+        );
+      }
+      emissionState.maxPtsSeen = Math.max(emissionState.maxPtsSeen, item.packet.timestamp);
+      encodedCount++;
+    }
+    emissionState.lastKeyMaxPts = Math.max(
+      emissionState.lastKeyMaxPts,
+      emissionState.maxPtsSeen,
+    );
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
+
+  return encodedCount;
+}
+
 async function reencodeVideoRange(options: {
   videoTrack: InputVideoTrack;
   sink: EncodedPacketSink;
@@ -555,6 +754,11 @@ async function reencodeVideoRange(options: {
   videoPacketSource: import('mediabunny').EncodedVideoPacketSource;
   emissionState: EncodedEmissionState;
   signal: AbortSignal;
+  overlay?: TakeImageOverlay;
+  overlayBitmap?: ImageBitmap;
+  pipHistory?: TakePipSnapshot[];
+  preservePipOnTop?: boolean;
+  onFrameProgress?: (curTakeTimeSec: number) => void;
 }): Promise<number> {
   const {
     sink,
@@ -572,6 +776,11 @@ async function reencodeVideoRange(options: {
     videoPacketSource,
     emissionState,
     signal,
+    overlay,
+    overlayBitmap,
+    pipHistory,
+    preservePipOnTop = true,
+    onFrameProgress,
   } = options;
 
   let startPacket = decodeStartPacket;
@@ -594,6 +803,12 @@ async function reencodeVideoRange(options: {
   let lastRebasedUs = -1;
   const entryFloorUs =
     emissionState.maxPtsSeen >= 0 ? Math.ceil(emissionState.maxPtsSeen * 1_000_000) + 500 : 0;
+
+  const outW = Math.max(2, encoderConfig.width & ~1);
+  const outH = Math.max(2, encoderConfig.height & ~1);
+  const overlayCanvas =
+    overlay && overlayBitmap ? new OffscreenCanvas(outW, outH) : null;
+  const overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
 
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
@@ -651,10 +866,34 @@ async function reencodeVideoRange(options: {
       const outUs = Math.max(rawOutUs, lastRebasedUs + 1, entryFloorUs);
       lastRebasedUs = outUs;
 
-      const rebuilt = new VideoFrame(frame, {
-        timestamp: outUs,
-        duration: frame.duration ?? defaultFrameDurUs,
-      });
+      let rebuilt: VideoFrame;
+      if (overlay && overlayBitmap && overlayCtx && overlayCanvas) {
+        const srcW = frame.displayWidth || frame.codedWidth || outW;
+        const srcH = frame.displayHeight || frame.codedHeight || outH;
+        const videoSource = { source: frame, width: srcW, height: srcH };
+        drawVideoWithImageOverlay(
+          overlayCtx,
+          videoSource,
+          preservePipOnTop ? videoSource : null,
+          overlayBitmap,
+          overlay.transform,
+          overlay.naturalWidth || overlayBitmap.width,
+          overlay.naturalHeight || overlayBitmap.height,
+          resolvePipSnapshotAtTime(pipHistory, fTsSec),
+          preservePipOnTop,
+          outW,
+          outH,
+        );
+        rebuilt = new VideoFrame(overlayCanvas, {
+          timestamp: outUs,
+          duration: frame.duration ?? defaultFrameDurUs,
+        });
+      } else {
+        rebuilt = new VideoFrame(frame, {
+          timestamp: outUs,
+          duration: frame.duration ?? defaultFrameDurUs,
+        });
+      }
       frame.close();
 
       try {
@@ -681,6 +920,7 @@ async function reencodeVideoRange(options: {
   };
 
   let encodedCount = 0;
+  let lastProgressMs = 0;
   try {
     let cur: EncodedPacket | null = startPacket;
     while (cur) {
@@ -696,14 +936,26 @@ async function reencodeVideoRange(options: {
       decoder.decode(cur.toEncodedVideoChunk());
 
       while (decoder.decodeQueueSize > 12 || encoder.encodeQueueSize > 12) {
+        if (decoderError) throw decoderError;
+        if (encoderError) throw encoderError;
         await new Promise((r) => setTimeout(r, 4));
         if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
       }
+      if (decoderError) throw decoderError;
+      if (encoderError) throw encoderError;
 
       // Periodically flush queued output packets to Mediabunny to keep memory flat
       while (pendingOut.length > 0) {
         await flushPacketItem(pendingOut.shift()!);
         encodedCount++;
+      }
+
+      if (onFrameProgress) {
+        const now = performance.now();
+        if (now - lastProgressMs >= 150) {
+          lastProgressMs = now;
+          onFrameProgress(cur.timestamp);
+        }
       }
 
       cur = await sink.getNextPacket(cur);
@@ -744,7 +996,9 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
   };
 
   const inputs: Input[] = [];
+  const bitmaps: ImageBitmap[] = [];
   let output: Output | null = null;
+  let opfsFilename: string | undefined;
 
   try {
     postProgress({
@@ -771,7 +1025,8 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
       throw new Error('Kept timeline duration is empty.');
     }
 
-    const refInfo = validJobs[0].streamInfo;
+    const refInfo =
+      validJobs.find((j) => j.kind !== 'image')?.streamInfo ?? DEFAULT_SLIDE_STREAM_INFO;
     const fps = refInfo.fps > 0 ? refInfo.fps : 30;
     const preferSource = req.mode === 'smart_cut';
     const encoderProbe = await probeBestVideoEncoderConfig(refInfo, preferSource, req.qualityPreset);
@@ -779,12 +1034,34 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
       throw new Error(encoderProbe.error ?? 'WebCodecs VideoEncoder is not available in this browser.');
     }
 
-    // Open all input files lazily
+    // Pre-decode slide and overlay image bitmaps cleanly on worker thread
+    const bitmapMap = new Map<string, ImageBitmap>();
+    const loadBitmap = async (key: string, file: File | undefined) => {
+      if (!file || bitmapMap.has(key)) return;
+      const bmp = await createImageBitmap(file);
+      bitmaps.push(bmp);
+      bitmapMap.set(key, bmp);
+    };
+    for (const job of validJobs) {
+      if (job.kind === 'image') {
+        await loadBitmap(`slide:${job.takeId}`, job.imageFile ?? job.file);
+      } else if (job.overlays && job.overlays.length > 0) {
+        for (const ov of job.overlays) {
+          await loadBitmap(`ov:${ov.id}`, ov.imageFile);
+        }
+      }
+    }
+
+    // Open all video/audio input files lazily (audioFile may differ for Main-Only exports)
     const trackMap = new Map<
       string,
-      { videoTrack: InputVideoTrack; audioTrack: InputAudioTrack | null }
+      { videoTrack: InputVideoTrack | null; audioTrack: InputAudioTrack | null }
     >();
     for (const job of validJobs) {
+      if (job.kind === 'image') {
+        trackMap.set(job.takeId, { videoTrack: null, audioTrack: null });
+        continue;
+      }
       const input = new Input({
         formats: ALL_FORMATS,
         source: new BlobSource(job.file),
@@ -794,8 +1071,19 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
       if (!videoTrack) {
         throw new Error(`No video track found in "${job.filename}".`);
       }
-      const audioTracks = await input.getAudioTracks();
-      const audioTrack = audioTracks[job.selectedAudioTrackIndex] ?? audioTracks[0] ?? null;
+      let audioTrack: InputAudioTrack | null = null;
+      if (job.audioFile && job.audioFile !== job.file) {
+        const audioInput = new Input({
+          formats: ALL_FORMATS,
+          source: new BlobSource(job.audioFile),
+        });
+        inputs.push(audioInput);
+        const audioTracks = await audioInput.getAudioTracks();
+        audioTrack = audioTracks[job.selectedAudioTrackIndex] ?? audioTracks[0] ?? null;
+      } else {
+        const audioTracks = await input.getAudioTracks();
+        audioTrack = audioTracks[job.selectedAudioTrackIndex] ?? audioTracks[0] ?? null;
+      }
       trackMap.set(job.takeId, { videoTrack, audioTrack });
     }
 
@@ -816,7 +1104,6 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
     const capturedMoov: CapturedMoovBox = { data: null, position: 0 };
     let target: StreamTarget | BufferTarget;
     let destination: ExportResult['destination'] = 'memory_download';
-    let opfsFilename: string | undefined;
 
     if (req.fileHandle) {
       const writable = await req.fileHandle.createWritable();
@@ -942,151 +1229,247 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
           let processedDur = 0;
 
           for (const job of validJobs) {
+            if (job.kind === 'image') {
+              const bmp = bitmapMap.get(`slide:${job.takeId}`);
+              if (!bmp) {
+                throw new Error(`Missing image file for slide "${job.filename}".`);
+              }
+              const natW = job.naturalWidth || bmp.width || 1920;
+              const natH = job.naturalHeight || bmp.height || 1080;
+              const transform = job.imageTransform ?? DEFAULT_IMAGE_TRANSFORM(natW, natH);
+              for (const iv of job.intervals) {
+                if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+                const ivDur = Math.max(0.1, iv.end - iv.start);
+                await encodeImageSlideToPackets({
+                  bitmap: bmp,
+                  transform,
+                  naturalW: natW,
+                  naturalH: natH,
+                  durationSec: ivDur,
+                  outOffset,
+                  fps,
+                  codec: vCodec,
+                  outputCodecString,
+                  useInBandParamSets,
+                  colorSpace: refInfo.colorSpace,
+                  encoderConfig: encoderProbe.config!,
+                  videoPacketSource,
+                  emissionState,
+                  signal,
+                });
+                outOffset += ivDur;
+                processedDur += ivDur;
+                videoFraction = Math.min(1, processedDur / totalKeptDuration);
+                reportExportProgress('video', `Encoding image slide: ${job.filename}`);
+              }
+              continue;
+            }
+
             const tracks = trackMap.get(job.takeId)!;
-            const vDecoderConfig = await tracks.videoTrack.getDecoderConfig();
+            const videoTrack = tracks.videoTrack!;
+            const vDecoderConfig = await videoTrack.getDecoderConfig();
             if (!vDecoderConfig) {
               throw new Error(`Missing decoder configuration for "${job.filename}".`);
             }
             const sourceDesc = vDecoderConfig.description ? toUint8(vDecoderConfig.description) : null;
-            const sink = new EncodedPacketSink(tracks.videoTrack);
+            const sink = new EncodedPacketSink(videoTrack);
 
             for (const iv of job.intervals) {
               if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
               const ivDur = Math.max(0, iv.end - iv.start);
-              const kPrev =
-                (await sink.getKeyPacket(iv.start, { verifyKeyPackets: true })) ??
-                (await sink.getFirstKeyPacket({ verifyKeyPackets: true }));
+              const subIntervals = splitIntervalByOverlays(iv, job.overlays ?? []);
+              let subOutOffset = outOffset;
 
-              const plan = await planIntervalGops(sink, kPrev, iv.start, iv.end);
+              for (const sub of subIntervals) {
+                if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+                const subDur = Math.max(0, sub.end - sub.start);
+                const subBaseProcessed = processedDur + (subOutOffset - outOffset);
+                const reportSubProgress = (takeTs: number) => {
+                  const subFrac =
+                    subDur > 0
+                      ? Math.max(0, Math.min(1, (takeTs - sub.start) / subDur))
+                      : 0;
+                  videoFraction = Math.min(
+                    1,
+                    (subBaseProcessed + subFrac * subDur) / totalKeptDuration,
+                  );
+                  reportExportProgress(
+                    'video',
+                    `Smart Cut video: ${job.filename} (${emissionState.copiedFrames} copied, ${emissionState.reencodedFrames} re-encoded)`,
+                  );
+                };
+                const overlayBmp = sub.overlay ? bitmapMap.get(`ov:${sub.overlay.id}`) : undefined;
+                const kPrev =
+                  (await sink.getKeyPacket(sub.start, { verifyKeyPackets: true })) ??
+                  (await sink.getFirstKeyPacket({ verifyKeyPackets: true }));
 
-              if (!plan.copyStartKey || !kPrev) {
-                // Interval lies within a single GOP or lacks keyframe split: re-encode [iv.start, iv.end)
-                if (kPrev) {
-                  await reencodeVideoRange({
-                    videoTrack: tracks.videoTrack,
-                    sink,
-                    decodeStartPacket: kPrev,
-                    keepStart: iv.start,
-                    keepEnd: iv.end,
-                    outOffset,
-                    intervalStart: iv.start,
-                    fps,
-                    codec: vCodec,
-                    outputCodecString,
-                    useInBandParamSets,
-                    decoderConfig: vDecoderConfig,
-                    encoderConfig: encoderProbe.config!,
-                    videoPacketSource,
-                    emissionState,
-                    signal,
-                  });
-                }
-              } else {
-                // 1. Leading boundary GOP [iv.start, copyStartKey.timestamp)
-                if (plan.copyStartKey.timestamp > iv.start + 0.002) {
-                  await reencodeVideoRange({
-                    videoTrack: tracks.videoTrack,
-                    sink,
-                    decodeStartPacket: kPrev,
-                    keepStart: iv.start,
-                    keepEnd: plan.copyStartKey.timestamp,
-                    outOffset,
-                    intervalStart: iv.start,
-                    fps,
-                    codec: vCodec,
-                    outputCodecString,
-                    useInBandParamSets,
-                    decoderConfig: vDecoderConfig,
-                    encoderConfig: encoderProbe.config!,
-                    videoPacketSource,
-                    emissionState,
-                    signal,
-                  });
-                }
-
-                // 2. Interior stream copy [copyStartKey, copyEndKey) — resolve metadataOnly packets first
-                const fullCopyStartKey = plan.copyStartKey.isMetadataOnly
-                  ? ((await sink.getKeyPacket(plan.copyStartKey.timestamp, { verifyKeyPackets: true })) ??
-                    (await sink.getPacket(plan.copyStartKey.timestamp)))
-                  : plan.copyStartKey;
-                if (!fullCopyStartKey || fullCopyStartKey.isMetadataOnly) {
-                  throw new Error(`Failed to load interior keyframe packet at ${plan.copyStartKey.timestamp.toFixed(3)}s.`);
-                }
-
-                const fullCopyEndKey = plan.copyEndKey
-                  ? plan.copyEndKey.isMetadataOnly
-                    ? ((await sink.getKeyPacket(plan.copyEndKey.timestamp, { verifyKeyPackets: true })) ??
-                      (await sink.getPacket(plan.copyEndKey.timestamp)))
-                    : plan.copyEndKey
-                  : undefined;
-
-                const minInteriorStart = emissionState.maxPtsSeen >= 0 ? emissionState.maxPtsSeen + 0.0005 : 0;
-                const rawFirstPts = outOffset + (fullCopyStartKey.timestamp - iv.start);
-                const ptsNudge = Math.max(0, minInteriorStart - rawFirstPts);
-
-                for await (const pkt of sink.packets(fullCopyStartKey, fullCopyEndKey ?? undefined)) {
-                  if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
-                  const rebasedTs = Math.max(0, outOffset + (pkt.timestamp - iv.start) + ptsNudge);
-                  let pktData = pkt.data;
-                  if (
-                    useInBandParamSets &&
-                    pkt.type === 'key' &&
-                    (vCodec === 'avc' || vCodec === 'hevc') &&
-                    sourceDesc
-                  ) {
-                    pktData = injectInBandParameterSets(pktData, vCodec, sourceDesc);
+                if (sub.overlay && overlayBmp) {
+                  if (kPrev) {
+                    await reencodeVideoRange({
+                      videoTrack,
+                      sink,
+                      decodeStartPacket: kPrev,
+                      keepStart: sub.start,
+                      keepEnd: sub.end,
+                      outOffset: subOutOffset,
+                      intervalStart: sub.start,
+                      fps,
+                      codec: vCodec,
+                      outputCodecString,
+                      useInBandParamSets,
+                      decoderConfig: vDecoderConfig,
+                      encoderConfig: encoderProbe.config!,
+                      videoPacketSource,
+                      emissionState,
+                      signal,
+                      overlay: sub.overlay,
+                      overlayBitmap: overlayBmp,
+                      pipHistory: job.pipHistory,
+                      preservePipOnTop: job.preservePipOnTop !== false,
+                      onFrameProgress: reportSubProgress,
+                    });
                   }
-                  const cloned = pkt.clone({
-                    data: pktData,
-                    timestamp: rebasedTs,
-                  });
-                  let firstMeta: EncodedVideoChunkMetadata | undefined;
-                  if (!emissionState.videoMetaSent) {
-                    firstMeta = {
-                      decoderConfig: {
-                        ...vDecoderConfig,
-                        codec: outputCodecString,
-                        ...(refInfo.colorSpace ? { colorSpace: refInfo.colorSpace } : {}),
-                      },
-                    };
-                    emissionState.videoMetaSent = true;
-                  }
-                  await videoPacketSource.add(cloned, firstMeta);
-                  emissionState.copiedFrames++;
-                  if (pkt.type === 'key') {
+                } else {
+                  const plan = await planIntervalGops(sink, kPrev, sub.start, sub.end);
+
+                  if (!plan.copyStartKey || !kPrev) {
+                    if (kPrev) {
+                      await reencodeVideoRange({
+                        videoTrack,
+                        sink,
+                        decodeStartPacket: kPrev,
+                        keepStart: sub.start,
+                        keepEnd: sub.end,
+                        outOffset: subOutOffset,
+                        intervalStart: sub.start,
+                        fps,
+                        codec: vCodec,
+                        outputCodecString,
+                        useInBandParamSets,
+                        decoderConfig: vDecoderConfig,
+                        encoderConfig: encoderProbe.config!,
+                        videoPacketSource,
+                        emissionState,
+                        signal,
+                        onFrameProgress: reportSubProgress,
+                      });
+                    }
+                  } else {
+                    if (plan.copyStartKey.timestamp > sub.start + 0.002) {
+                      await reencodeVideoRange({
+                        videoTrack,
+                        sink,
+                        decodeStartPacket: kPrev,
+                        keepStart: sub.start,
+                        keepEnd: plan.copyStartKey.timestamp,
+                        outOffset: subOutOffset,
+                        intervalStart: sub.start,
+                        fps,
+                        codec: vCodec,
+                        outputCodecString,
+                        useInBandParamSets,
+                        decoderConfig: vDecoderConfig,
+                        encoderConfig: encoderProbe.config!,
+                        videoPacketSource,
+                        emissionState,
+                        signal,
+                        onFrameProgress: reportSubProgress,
+                      });
+                    }
+
+                    const fullCopyStartKey = plan.copyStartKey.isMetadataOnly
+                      ? ((await sink.getKeyPacket(plan.copyStartKey.timestamp, { verifyKeyPackets: true })) ??
+                        (await sink.getPacket(plan.copyStartKey.timestamp)))
+                      : plan.copyStartKey;
+                    if (!fullCopyStartKey || fullCopyStartKey.isMetadataOnly) {
+                      throw new Error(`Failed to load interior keyframe packet at ${plan.copyStartKey.timestamp.toFixed(3)}s.`);
+                    }
+
+                    const fullCopyEndKey = plan.copyEndKey
+                      ? plan.copyEndKey.isMetadataOnly
+                        ? ((await sink.getKeyPacket(plan.copyEndKey.timestamp, { verifyKeyPackets: true })) ??
+                          (await sink.getPacket(plan.copyEndKey.timestamp)))
+                        : plan.copyEndKey
+                      : undefined;
+
+                    const minInteriorStart = emissionState.maxPtsSeen >= 0 ? emissionState.maxPtsSeen + 0.0005 : 0;
+                    const rawFirstPts = subOutOffset + (fullCopyStartKey.timestamp - sub.start);
+                    const ptsNudge = Math.max(0, minInteriorStart - rawFirstPts);
+
+                    let lastCopyProgressMs = 0;
+                    for await (const pkt of sink.packets(fullCopyStartKey, fullCopyEndKey ?? undefined)) {
+                      if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+                      const rebasedTs = Math.max(0, subOutOffset + (pkt.timestamp - sub.start) + ptsNudge);
+                      let pktData = pkt.data;
+                      if (
+                        useInBandParamSets &&
+                        pkt.type === 'key' &&
+                        (vCodec === 'avc' || vCodec === 'hevc') &&
+                        sourceDesc
+                      ) {
+                        pktData = injectInBandParameterSets(pktData, vCodec, sourceDesc);
+                      }
+                      const cloned = pkt.clone({
+                        data: pktData,
+                        timestamp: rebasedTs,
+                      });
+                      let firstMeta: EncodedVideoChunkMetadata | undefined;
+                      if (!emissionState.videoMetaSent) {
+                        firstMeta = {
+                          decoderConfig: {
+                            ...vDecoderConfig,
+                            codec: outputCodecString,
+                            ...(refInfo.colorSpace ? { colorSpace: refInfo.colorSpace } : {}),
+                          },
+                        };
+                        emissionState.videoMetaSent = true;
+                      }
+                      await videoPacketSource.add(cloned, firstMeta);
+                      emissionState.copiedFrames++;
+                      if (pkt.type === 'key') {
+                        emissionState.lastKeyMaxPts = Math.max(
+                          emissionState.lastKeyMaxPts,
+                          emissionState.maxPtsSeen,
+                        );
+                      }
+                      emissionState.maxPtsSeen = Math.max(emissionState.maxPtsSeen, rebasedTs);
+
+                      const now = performance.now();
+                      if (now - lastCopyProgressMs >= 150) {
+                        lastCopyProgressMs = now;
+                        reportSubProgress(pkt.timestamp);
+                      }
+                    }
                     emissionState.lastKeyMaxPts = Math.max(
                       emissionState.lastKeyMaxPts,
                       emissionState.maxPtsSeen,
                     );
-                  }
-                  emissionState.maxPtsSeen = Math.max(emissionState.maxPtsSeen, rebasedTs);
-                }
-                emissionState.lastKeyMaxPts = Math.max(
-                  emissionState.lastKeyMaxPts,
-                  emissionState.maxPtsSeen,
-                );
 
-                // 3. Trailing partial GOP [copyEndKey.timestamp, iv.end)
-                if (plan.copyEndKey && plan.copyEndKey.timestamp < iv.end - 0.002) {
-                  await reencodeVideoRange({
-                    videoTrack: tracks.videoTrack,
-                    sink,
-                    decodeStartPacket: fullCopyEndKey ?? plan.copyEndKey,
-                    keepStart: plan.copyEndKey.timestamp,
-                    keepEnd: iv.end,
-                    outOffset,
-                    intervalStart: iv.start,
-                    fps,
-                    codec: vCodec,
-                    outputCodecString,
-                    useInBandParamSets,
-                    decoderConfig: vDecoderConfig,
-                    encoderConfig: encoderProbe.config!,
-                    videoPacketSource,
-                    emissionState,
-                    signal,
-                  });
+                    if (plan.copyEndKey && plan.copyEndKey.timestamp < sub.end - 0.002) {
+                      await reencodeVideoRange({
+                        videoTrack,
+                        sink,
+                        decodeStartPacket: fullCopyEndKey ?? plan.copyEndKey,
+                        keepStart: plan.copyEndKey.timestamp,
+                        keepEnd: sub.end,
+                        outOffset: subOutOffset,
+                        intervalStart: sub.start,
+                        fps,
+                        codec: vCodec,
+                        outputCodecString,
+                        useInBandParamSets,
+                        decoderConfig: vDecoderConfig,
+                        encoderConfig: encoderProbe.config!,
+                        videoPacketSource,
+                        emissionState,
+                        signal,
+                        onFrameProgress: reportSubProgress,
+                      });
+                    }
+                  }
                 }
+
+                subOutOffset += subDur;
               }
 
               outOffset += ivDur;
@@ -1134,38 +1517,139 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
 
       await output.start();
 
+      const outW = Math.max(2, encoderProbe.config.width & ~1);
+      const outH = Math.max(2, encoderProbe.config.height & ~1);
+
       const runVideoTrack = async () => {
         try {
           let outOffset = 0;
           let processedDur = 0;
           let lastSampleTs = -1;
+          const compatCanvas = new OffscreenCanvas(outW, outH);
+          const compatCtx = compatCanvas.getContext('2d');
 
           for (const job of validJobs) {
+            if (job.kind === 'image') {
+              const bmp = bitmapMap.get(`slide:${job.takeId}`);
+              if (!bmp) {
+                throw new Error(`Missing image file for slide "${job.filename}".`);
+              }
+              if (!compatCtx) {
+                throw new Error('Could not initialize 2D OffscreenCanvas for image slide.');
+              }
+              const natW = job.naturalWidth || bmp.width || 1920;
+              const natH = job.naturalHeight || bmp.height || 1080;
+              const transform = job.imageTransform ?? DEFAULT_IMAGE_TRANSFORM(natW, natH);
+              drawStandaloneSlideFrame(compatCtx, bmp, transform, natW, natH, outW, outH);
+
+              const safeFps = fps > 0 ? fps : 30;
+              const frameDurSec = 1 / safeFps;
+              for (const iv of job.intervals) {
+                if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+                const ivDur = Math.max(0.1, iv.end - iv.start);
+                const frames = Math.max(1, Math.round(ivDur * safeFps));
+                for (let i = 0; i < frames; i++) {
+                  if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+                  let ts = outOffset + i * frameDurSec;
+                  if (ts <= lastSampleTs) ts = lastSampleTs + 0.0001;
+                  lastSampleTs = ts;
+                  const sample = new VideoSample(compatCanvas, {
+                    timestamp: ts,
+                    duration: frameDurSec,
+                  });
+                  try {
+                    await videoSampleSource.add(sample, i === 0 ? { keyFrame: true } : undefined);
+                    emissionState.reencodedFrames++;
+                  } finally {
+                    sample.close();
+                  }
+                }
+                outOffset += ivDur;
+                processedDur += ivDur;
+                videoFraction = Math.min(1, processedDur / totalKeptDuration);
+                reportExportProgress('video', `Encoding image slide: ${job.filename}`);
+              }
+              continue;
+            }
+
             const tracks = trackMap.get(job.takeId)!;
-            const sink = new VideoSampleSink(tracks.videoTrack);
+            const sink = new VideoSampleSink(tracks.videoTrack!);
 
             for (const iv of job.intervals) {
               if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
               const ivDur = Math.max(0, iv.end - iv.start);
               let isIntervalStart = true;
+              let lastCompatProgressMs = 0;
 
               const iter = sink.samples(iv.start, iv.end + 0.05);
               try {
                 for await (const sample of iter) {
                   try {
                     if (signal.aborted) throw new DOMException('Export canceled', 'AbortError');
-                    if (sample.timestamp < iv.start - 0.0005) continue;
-                    if (sample.timestamp >= iv.end - 0.0005) break;
+                    const srcTs = sample.timestamp;
+                    if (srcTs < iv.start - 0.0005) continue;
+                    if (srcTs >= iv.end - 0.0005) break;
 
-                    let ts = Math.max(0, outOffset + (sample.timestamp - iv.start));
+                    let ts = Math.max(0, outOffset + (srcTs - iv.start));
                     if (ts <= lastSampleTs) {
                       ts = lastSampleTs + 0.0001;
                     }
                     lastSampleTs = ts;
-                    sample.setTimestamp(ts);
-                    await videoSampleSource.add(sample, isIntervalStart ? { keyFrame: true } : undefined);
+
+                    const ov = findOverlayAtTime(job.overlays, srcTs);
+                    const ovBmp = ov ? bitmapMap.get(`ov:${ov.id}`) : undefined;
+                    if (ov && ovBmp && compatCtx) {
+                      const vf = sample.toVideoFrame();
+                      try {
+                        const srcW = vf.displayWidth || vf.codedWidth || outW;
+                        const srcH = vf.displayHeight || vf.codedHeight || outH;
+                        const videoSource = { source: vf, width: srcW, height: srcH };
+                        drawVideoWithImageOverlay(
+                          compatCtx,
+                          videoSource,
+                          job.preservePipOnTop !== false ? videoSource : null,
+                          ovBmp,
+                          ov.transform,
+                          ov.naturalWidth || ovBmp.width,
+                          ov.naturalHeight || ovBmp.height,
+                          resolvePipSnapshotAtTime(job.pipHistory, srcTs),
+                          job.preservePipOnTop !== false,
+                          outW,
+                          outH,
+                        );
+                        const compSample = new VideoSample(compatCanvas, {
+                          timestamp: ts,
+                          duration: sample.duration > 0 ? sample.duration : 1 / fps,
+                        });
+                        try {
+                          await videoSampleSource.add(
+                            compSample,
+                            isIntervalStart ? { keyFrame: true } : undefined,
+                          );
+                        } finally {
+                          compSample.close();
+                        }
+                      } finally {
+                        vf.close();
+                      }
+                    } else {
+                      sample.setTimestamp(ts);
+                      await videoSampleSource.add(
+                        sample,
+                        isIntervalStart ? { keyFrame: true } : undefined,
+                      );
+                    }
+
                     isIntervalStart = false;
                     emissionState.reencodedFrames++;
+
+                    const now = performance.now();
+                    if (now - lastCompatProgressMs >= 150) {
+                      lastCompatProgressMs = now;
+                      const curDur = Math.max(0, srcTs - iv.start);
+                      videoFraction = Math.min(1, (processedDur + curDur) / totalKeptDuration);
+                      reportExportProgress('video', `Re-encoding Compatibility MP4: ${job.filename}`);
+                    }
                   } finally {
                     sample.close();
                   }
@@ -1246,6 +1730,14 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
         // ignore cancel error
       }
     }
+    if (opfsFilename && typeof navigator.storage?.getDirectory === 'function') {
+      try {
+        const root = await navigator.storage.getDirectory();
+        await root.removeEntry(opfsFilename);
+      } catch {
+        // ignore OPFS cleanup failure
+      }
+    }
     throw err;
   } finally {
     if (activeAbortController === controller) {
@@ -1253,6 +1745,13 @@ async function runExportPipeline(req: Extract<ExportWorkerRequest, { type: 'RUN_
     }
     for (const input of inputs) {
       input.dispose();
+    }
+    for (const bmp of bitmaps) {
+      try {
+        bmp.close();
+      } catch {
+        // ignore close error
+      }
     }
   }
 }

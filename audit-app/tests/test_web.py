@@ -4229,13 +4229,14 @@ def main():
     # v83: the version is v83.
     # v84: the version is v84.
     # v87: the version is v87.
-    check(web.APP_VERSION == "v87", "v87: APP_VERSION is v87")
+    # v88: the version is v88.
+    check(web.APP_VERSION == "v88", "v88: APP_VERSION is v88")
     status, st63 = call("GET", "/api/status")
-    check(status == 200 and st63.get("app_version") == "v87",
-          "v87: /api/status reports app_version v87")
+    check(status == 200 and st63.get("app_version") == "v88",
+          "v88: /api/status reports app_version v88")
     for _path63 in ("/", "/wall", "/cleanup", "/packages"):
         status, _pg63 = call("GET", _path63, raw=True)
-        check(status == 200 and b"v87" in _pg63
+        check(status == 200 and b"v88" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
     status, dash63 = call("GET", "/", raw=True)
@@ -4432,7 +4433,7 @@ def main():
           "tracks play intent for stall resume, and keeps "
           "ended tiles out of the master average")
     status, st66 = call("GET", "/api/status")
-    check(st66.get("app_version") == "v87",
+    check(st66.get("app_version") == "v88",
           "v66: /api/status reports the app version")
     check(b"hwgrid" in dash63
           and b"<strong>Warnings</strong>" in dash63
@@ -4440,6 +4441,31 @@ def main():
           "v75: the Section 2 How-this-works text sits in the "
           "wide grid layout and explains the Warnings column "
           "(injection flag, check error, package mismatch)")
+    # v88: renderActivity stamps the fictional aliases itself,
+    # so entries arriving by poll (or a roster refresh) show
+    # fictional names instead of grey redaction blocks, and
+    # applyPrivacy no longer duplicates that stamping loop;
+    # the privacy banner is a read-only status strip — the
+    # header toggle is the only privacy on/off button.
+    _ra88 = _re66.search(r"function renderActivity\(\).*?\n\}",
+                         _d66, _re66.S).group(0)
+    check("buildFictRegistry()" in _ra88
+          and 'setProperty("--priv-fs","12px")' in _ra88
+          and "el.dataset.alias=aliasForPrivEl(el, reg)" in _ra88,
+          "v88: renderActivity stamps data-alias via "
+          "aliasForPrivEl under PRIV, so polled Activity log "
+          "entries show fictional names")
+    _ap88 = _re66.search(r"function applyPrivacy\(\).*?\n\}",
+                         _d66, _re66.S).group(0)
+    check("#activitylog .priv" not in _ap88,
+          "v88: applyPrivacy does not duplicate the Activity "
+          "log alias-stamping loop")
+    check(b"privoffbtn" not in dash66
+          and b"privoffbtn" not in wall66
+          and b'id="privbtn"' in dash66
+          and b'id="privbtn"' in wall66,
+          "v88: neither the dashboard nor the wall carries a "
+          "privoffbtn; the header privbtn toggle remains")
 
     # ---------------------------------------------------------
     # 31. v67: a package record names the package's own media

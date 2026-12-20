@@ -58,6 +58,17 @@ function mdhdV1(timescale: number, duration: bigint): Uint8Array {
   return mp4Box('mdhd', content);
 }
 
+function mdhdV0(timescale: number, duration: number): Uint8Array {
+  const content = new Uint8Array(24);
+  const view = new DataView(content.buffer);
+  content[0] = 0; // version 0
+  view.setUint32(4, 0, false); // creation_time (4 bytes)
+  view.setUint32(8, 0, false); // modification_time (4 bytes)
+  view.setUint32(12, timescale, false);
+  view.setUint32(16, duration, false);
+  return mp4Box('mdhd', content);
+}
+
 /** Mirrors the header Chrome's MediaRecorder MP4 muxer actually writes:
  * mvhd duration 0, tkhd/mdhd durations in milliseconds (3545) even though
  * the mdhd media timescale is 30000. True duration: 3612 ms. */
@@ -99,6 +110,31 @@ describe('computeMp4DurationPatches', () => {
     expect(view.getUint32(mdhdContent + 20, false)).toBe(30000);
     // 3612 ms at timescale 30000 = 108360 units (was 3545, i.e. raw ms).
     expect(Number(view.getBigUint64(mdhdContent + 24, false))).toBe(108360);
+  });
+
+  it('reads timescale at offset +12 and patches duration at +16 for version-0 mdhd', () => {
+    const mdia = mp4Box('mdia', concatBytes([mdhdV0(48000, 1000), mp4Box('hdlr', new Uint8Array(12))]));
+    const trak = mp4Box('trak', concatBytes([tkhdV1(1000n), mdia]));
+    const moov = mp4Box('moov', concatBytes([mvhdV1(1000, 0n), trak]));
+    const ftyp = mp4Box('ftyp', new Uint8Array(16));
+    const header = concatBytes([ftyp, moov, mp4Box('mdat', new Uint8Array(64))]);
+
+    const patches = computeMp4DurationPatches(header, 2500);
+    expect(patches).toHaveLength(3);
+    const patched = applyDurationPatchPlan(header, { overwrites: patches, insertion: null });
+    const view = new DataView(patched.buffer, patched.byteOffset, patched.byteLength);
+
+    let mdhdContent = -1;
+    for (let i = 0; i + 4 <= patched.length; i += 1) {
+      if (String.fromCharCode(patched[i], patched[i + 1], patched[i + 2], patched[i + 3]) === 'mdhd') {
+        mdhdContent = i + 4;
+        break;
+      }
+    }
+    expect(mdhdContent).toBeGreaterThan(0);
+    expect(view.getUint32(mdhdContent + 8, false)).toBe(0); // modification_time untouched
+    expect(view.getUint32(mdhdContent + 12, false)).toBe(48000);
+    expect(view.getUint32(mdhdContent + 16, false)).toBe(120000); // 2.5s * 48000
   });
 
   it('returns no patches for a non-MP4 buffer', () => {
@@ -196,6 +232,51 @@ describe('computeWebmDurationPatch', () => {
     const plan = computeWebmDurationPatch(new Uint8Array(64), 3000);
     expect(plan.overwrites).toEqual([]);
     expect(plan.insertion).toBeNull();
+  });
+
+  it('continues past 0-byte Info elements to find and overwrite Duration in place', () => {
+    const ebmlHeader = concatBytes([ebmlId([0x1a, 0x45, 0xdf, 0xa3]), ebmlSize1(4), new Uint8Array(4)]);
+    const timecodeScale = concatBytes([ebmlId([0x2a, 0xd7, 0xb1]), ebmlSize1(3), new Uint8Array([0x0f, 0x42, 0x40])]);
+    const emptyTitle = concatBytes([ebmlId([0x7b, 0xa9]), ebmlSize1(0)]);
+    const durationEl = concatBytes([ebmlId([0x44, 0x89]), ebmlSize1(8), new Uint8Array(8)]);
+    const infoContent = concatBytes([timecodeScale, emptyTitle, durationEl]);
+    const info = concatBytes([ebmlId([0x15, 0x49, 0xa9, 0x66]), ebmlSize1(infoContent.length), infoContent]);
+    const segment = concatBytes([
+      ebmlId([0x18, 0x53, 0x80, 0x67]),
+      new Uint8Array([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
+      info,
+    ]);
+    const bytes = concatBytes([ebmlHeader, segment]);
+
+    const plan = computeWebmDurationPatch(bytes, 4200);
+    expect(plan.insertion).toBeNull();
+    expect(plan.overwrites).toHaveLength(1);
+    const patched = applyDurationPatchPlan(bytes, plan);
+    expect(readInfoDurationTicks(patched)).toBe(4200);
+  });
+
+  it('skips Duration insertion when Segment is finite or preceded by SeekHead', () => {
+    const ebmlHeader = concatBytes([ebmlId([0x1a, 0x45, 0xdf, 0xa3]), ebmlSize1(4), new Uint8Array(4)]);
+    const timecodeScale = concatBytes([ebmlId([0x2a, 0xd7, 0xb1]), ebmlSize1(3), new Uint8Array([0x0f, 0x42, 0x40])]);
+    const info = concatBytes([ebmlId([0x15, 0x49, 0xa9, 0x66]), ebmlSize1(timecodeScale.length), timecodeScale]);
+
+    const finiteSegment = concatBytes([ebmlId([0x18, 0x53, 0x80, 0x67]), ebmlSize1(info.length), info]);
+    expect(computeWebmDurationPatch(concatBytes([ebmlHeader, finiteSegment]), 3000)).toEqual({
+      overwrites: [],
+      insertion: null,
+    });
+
+    const seekHead = concatBytes([ebmlId([0x11, 0x4d, 0x9b, 0x74]), ebmlSize1(4), new Uint8Array(4)]);
+    const indexedSegment = concatBytes([
+      ebmlId([0x18, 0x53, 0x80, 0x67]),
+      new Uint8Array([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
+      seekHead,
+      info,
+    ]);
+    expect(computeWebmDurationPatch(concatBytes([ebmlHeader, indexedSegment]), 3000)).toEqual({
+      overwrites: [],
+      insertion: null,
+    });
   });
 });
 

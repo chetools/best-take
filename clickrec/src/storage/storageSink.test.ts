@@ -170,6 +170,31 @@ describe('StorageSinkManager', () => {
       );
     });
 
+    it('supports browseDirectory with pickerId and setActiveDirectory for subfolders', async () => {
+      const noFile = () => {
+        throw new Error('no file access');
+      };
+      const workspace = createMockDirectoryHandle('BestTake', noFile);
+      const subfolder = createMockDirectoryHandle('CHE234-HW2', noFile);
+      const showDirectoryPicker = vi.fn().mockResolvedValue(workspace);
+
+      const sink = new StorageSinkManager({ showDirectoryPicker });
+      const browsed = await sink.browseDirectory(null, 'besttake-homework');
+      expect(browsed).toBe(workspace);
+      expect(showDirectoryPicker).toHaveBeenCalledWith({
+        id: 'besttake-homework',
+        mode: 'readwrite',
+        startIn: 'documents',
+      });
+      // browseDirectory alone does not adopt the root handle
+      expect(sink.getDirectoryHandle()).toBeNull();
+
+      sink.setActiveDirectory(subfolder);
+      expect(sink.getDirectoryHandle()).toBe(subfolder);
+      expect(sink.getDirectoryName()).toBe('CHE234-HW2');
+      expect(sink.getActiveTier()).toBe('fs-access');
+    });
+
     it('serializes concurrent writes strictly in order and drains queue before writable.close()', async () => {
       const timeline: string[] = [];
       const delays = [30, 10, 5];
@@ -870,6 +895,101 @@ describe('StorageSinkManager directory restore (IndexedDB-persisted handle)', ()
       const durationOffset = 24 + 8 + 8 + 24;
       const view = new DataView(store.buffer, store.byteOffset, store.byteLength);
       expect(Number(view.getBigUint64(durationOffset, false))).toBe(3612);
+    });
+
+    it('skips container duration repair when skipDurationPatch is set', async () => {
+      const header = mp4HeaderWithZeroDuration();
+      let store = new Uint8Array(0);
+      const openWritable = vi.fn(async (keepExistingData?: boolean) => {
+        if (!keepExistingData) store = new Uint8Array(0);
+        let position = 0;
+        return {
+          write: vi.fn(async (data: Blob | Uint8Array) => {
+            const bytes =
+              data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+            const grown = new Uint8Array(Math.max(store.length, position + bytes.length));
+            grown.set(store, 0);
+            grown.set(bytes, position);
+            store = grown;
+            position += bytes.length;
+          }),
+          seek: vi.fn(),
+          close: vi.fn(async () => {}),
+          abort: vi.fn(async () => {}),
+        } as unknown as FileSystemWritableFileStream;
+      });
+      const fileHandle = {
+        kind: 'file',
+        name: 'partial.webm',
+        createWritable: vi.fn(async (opts?: { keepExistingData?: boolean }) =>
+          openWritable(opts?.keepExistingData),
+        ),
+        getFile: vi.fn(async () => new File([store.slice().buffer as ArrayBuffer], 'partial.webm')),
+      } as unknown as FileSystemFileHandle;
+      const dirHandle = createMockDirectoryHandle('Lectures', () => fileHandle);
+      const sink = new StorageSinkManager({
+        showDirectoryPicker: vi.fn(async () => dirHandle),
+      });
+      await sink.pickDirectory();
+      const handle = await sink.openRecordingFile('partial.webm', 'video/webm', {
+        skipDurationPatch: true,
+      });
+      await handle.write(new Blob([header.slice().buffer as ArrayBuffer]));
+      handle.setDurationHint?.('video/mp4;codecs=avc1', 3612);
+      await handle.close();
+      expect(openWritable).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears prior directoryHandle on non-granted adoption, removes 0-byte aborted files, and keeps OPFS across transient quota errors', async () => {
+      const granted = handleWithPermission('OldDir', 'granted', 'granted');
+      const denied = handleWithPermission('OldDir', 'prompt', 'denied');
+      const removeEntry = vi.fn(async () => {});
+      const emptyFileHandle = {
+        kind: 'file',
+        name: 'empty.mp4',
+        createWritable: vi.fn(async () => ({
+          write: vi.fn(async () => {}),
+          close: vi.fn(async () => {}),
+          abort: vi.fn(async () => {}),
+        })),
+        getFile: vi.fn(async () => new File([], 'empty.mp4')),
+      } as unknown as FileSystemFileHandle;
+      const dirWithRemove = {
+        ...createMockDirectoryHandle('Dir', () => emptyFileHandle),
+        removeEntry,
+      } as unknown as FileSystemDirectoryHandle;
+
+      const sink = new StorageSinkManager({
+        showDirectoryPicker: vi.fn(async () => dirWithRemove),
+      });
+      await sink.pickDirectory();
+      const rec = await sink.openRecordingFile('empty.mp4', 'video/mp4');
+      await rec.abort();
+      expect(removeEntry).toHaveBeenCalledWith('empty.mp4');
+
+      await sink.adoptStoredDirectory(granted);
+      expect(sink.getDirectoryHandle()).toBe(granted);
+      await sink.adoptStoredDirectory(denied, true);
+      expect(sink.getDirectoryHandle()).toBeNull();
+
+      const quotaErr = Object.assign(new Error('Disk full'), { name: 'QuotaExceededError' });
+      const opfsRoot = createMockDirectoryHandle('opfs', () => ({
+        kind: 'file',
+        name: 'take.mp4',
+        createWritable: vi.fn(async () => {
+          throw quotaErr;
+        }),
+        getFile: vi.fn(async () => new File([], 'take.mp4')),
+      }) as unknown as FileSystemFileHandle);
+      (opfsRoot as unknown as { removeEntry: ReturnType<typeof vi.fn> }).removeEntry = vi.fn(
+        async () => {},
+      );
+      const opfsSink = new StorageSinkManager({
+        getOpfsDirectory: async () => opfsRoot,
+      });
+      const fallback = await opfsSink.openRecordingFile('take.mp4', 'video/mp4');
+      expect(fallback.tier).toBe('blob');
+      expect(opfsSink.getActiveTier()).toBe('opfs');
     });
   });
 });

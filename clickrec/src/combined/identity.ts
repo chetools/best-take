@@ -85,6 +85,26 @@ export function fingerprint(bytes: Uint8Array, durationSec: number, sizeBytes: n
   return `fnv1a-${hash.toString(16).padStart(8, '0')}`;
 }
 
+/**
+ * Computes the same fingerprint as {@link fingerprint} directly from a
+ * `Blob` / `File`, reading only the first and last 64 KiB instead of
+ * buffering the whole file in RAM.
+ */
+export async function fingerprintBlob(blob: Blob, durationSec: number): Promise<string> {
+  if (blob.size <= SAMPLE_BYTES * 2) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return fingerprint(bytes, durationSec, blob.size);
+  }
+  const [headBuf, tailBuf] = await Promise.all([
+    blob.slice(0, SAMPLE_BYTES).arrayBuffer(),
+    blob.slice(blob.size - SAMPLE_BYTES).arrayBuffer(),
+  ]);
+  const sample = new Uint8Array(SAMPLE_BYTES * 2);
+  sample.set(new Uint8Array(headBuf), 0);
+  sample.set(new Uint8Array(tailBuf), SAMPLE_BYTES);
+  return fingerprint(sample, durationSec, blob.size);
+}
+
 /** A file found in a project folder, with whatever identity could be read from it. */
 export interface ScannedTakeFile {
   name: string;

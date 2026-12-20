@@ -445,7 +445,7 @@ describe('parsePhoneStatusPacket', () => {
       type: 'status',
       recording: true,
       armed: true,
-      mode: 'monitoring',
+      mode: 'manual',
       elapsedMs: 12345,
       clipNumber: 3,
       markerCount: 0,

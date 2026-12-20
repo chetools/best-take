@@ -123,7 +123,7 @@ describe('convertBestTakeManifest', () => {
     expect(result.session.takes[1].fileSize).toBe(1000);
   });
 
-  it('maps per-take markers, preserving auto and manual sources', () => {
+  it('maps per-take markers, converting legacy auto markers to manual', () => {
     const manifest = JSON.parse(manifestJson()) as BestTakeManifest;
     manifest.takes[0].markers = [
       { id: 'm-1', timeSec: 3.5, source: 'auto', crestFactor: 4.2 },
@@ -136,9 +136,9 @@ describe('convertBestTakeManifest', () => {
       files(['take-b.mp4', 2000], ['take-a.mp4', 1000]),
     );
     expect(result.session.takes[0].markers).toEqual([
-      { id: 'm-1', time: 3.5, source: 'auto', crestFactor: 4.2 },
+      { id: 'm-1', time: 3.5, source: 'manual' },
       { id: 'bt-take-b-1', time: 7.25, source: 'manual' },
-      { id: 'bt-take-b-2', time: 12, source: 'auto' },
+      { id: 'bt-take-b-2', time: 12, source: 'manual' },
     ]);
     expect(result.session.takes[1].markers).toEqual([]);
   });

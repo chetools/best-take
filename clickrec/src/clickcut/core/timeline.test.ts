@@ -12,7 +12,7 @@ import {
   sortTakes,
   takeTimeToMasterTime,
 } from './timeline';
-import { Marker, ProjectSettings, StreamInfo, Take } from '../types/project';
+import { Marker, StreamInfo, Take } from '../types/project';
 
 function makeTake(overrides: Partial<Take> = {}): Take {
   const defaultStream: StreamInfo = {
@@ -42,13 +42,9 @@ function makeTake(overrides: Partial<Take> = {}): Take {
     lastModified: 1000,
     streamInfo: defaultStream,
     selectedAudioTrackIndex: 0,
-    sensitivity: 0.55,
-    hpfCutoffHz: 5000,
-    clickPaddingSec: 0.25,
     markers: [],
     segments: [],
     waveformPeaks: new Float32Array(0),
-    envelope: null,
     scanStatus: 'ready',
     scanProgress: 1,
     ...overrides,
@@ -77,153 +73,84 @@ describe('parseObsTimestamp & sortTakes', () => {
 });
 
 describe('normalizeMarkers & buildSegmentsFromMarkers', () => {
-  it('sorts and deduplicates nearby markers while preferring manual markers', () => {
+  it('sorts and deduplicates nearby markers', () => {
     const markers: Marker[] = [
-      { id: 'a1', time: 5.0, source: 'auto' },
-      { id: 'm1', time: 5.01, source: 'manual' },
-      { id: 'edge', time: 0.0, source: 'auto' },
+      { id: 'm2', time: 5.01, source: 'manual' },
+      { id: 'm1', time: 5.0, source: 'manual' },
+      { id: 'edge', time: 0.0, source: 'manual' },
     ];
     const norm = normalizeMarkers(markers, 10);
     expect(norm).toHaveLength(2);
     expect(norm[0].time).toBe(0.02);
-    expect(norm[1].id).toBe('m1');
+    expect(norm[1].time).toBe(5.0);
   });
 
-  it('applies bookends rule correctly across 0, 1, and 2+ markers', () => {
-    const seg0 = buildSegmentsFromMarkers(12, [], 'bookends');
+  it('converts legacy auto markers to manual on load', () => {
+    const legacy = [
+      { id: 'a1', time: 3, source: 'auto' },
+    ] as unknown as Marker[];
+    const norm = normalizeMarkers(legacy, 10);
+    expect(norm).toEqual([{ id: 'a1', time: 3, source: 'manual' }]);
+  });
+
+  it('manual markers split segments neutrally and exclude nothing', () => {
+    const seg0 = buildSegmentsFromMarkers(12, []);
     expect(seg0).toHaveLength(1);
     expect(seg0[0].excluded).toBe(false);
 
-    const seg1 = buildSegmentsFromMarkers(12, [{ id: 'm1', time: 2, source: 'auto' }], 'bookends');
-    expect(seg1.map((s) => [s.start, s.end, s.excluded])).toEqual([
-      [0, 2, true],
-      [2, 12, false],
+    const segs = buildSegmentsFromMarkers(12, [
+      { id: 'm1', time: 2, source: 'manual' },
+      { id: 'm2', time: 6, source: 'manual' },
     ]);
-
-    const seg3 = buildSegmentsFromMarkers(
-      12,
-      [
-        { id: 'm1', time: 2, source: 'auto' },
-        { id: 'm2', time: 6, source: 'auto' },
-        { id: 'm3', time: 10, source: 'auto' },
-      ],
-      'bookends',
-    );
-    expect(seg3.map((s) => s.excluded)).toEqual([true, false, false, true]);
-    expect(seg3.map((s) => s.role)).toEqual(['bookend-start', 'middle', 'middle', 'bookend-end']);
-  });
-
-  it('manual markers split segments neutrally: exclusions come from detected (auto) markers only', () => {
-    // PANEL DEVIATION from the standalone (where manual markers are
-    // ignored by segment building): a manual pin excludes nothing,
-    // but it splits the segment it falls in, NLE-style.
-    const onlyManual = buildSegmentsFromMarkers(
-      12,
-      [
-        { id: 'm1', time: 2, source: 'manual' },
-        { id: 'm2', time: 6, source: 'manual' },
-      ],
-      'bookends',
-    );
-    expect(onlyManual.map((s) => [s.start, s.end, s.excluded])).toEqual([
-      [0, 2, false],
-      [2, 6, false],
-      [6, 12, false],
-    ]);
-
-    // Manual pins between detected clicks split the kept and
-    // bookend segments they fall in; exclusion pattern is the
-    // auto-only pattern with extra boundaries.
-    const mixed = buildSegmentsFromMarkers(
-      12,
-      [
-        { id: 'a1', time: 2, source: 'auto' },
-        { id: 'm1', time: 5, source: 'manual' },
-        { id: 'a2', time: 8, source: 'auto' },
-        { id: 'm2', time: 11, source: 'manual' },
-      ],
-      'bookends',
-    );
-    expect(mixed.map((s) => [s.start, s.end, s.excluded])).toEqual([
-      [0, 2, true],
-      [2, 5, false],
-      [5, 8, false],
-      [8, 11, true],
-      [11, 12, true],
+    expect(segs.map((s) => [s.start, s.end, s.excluded, s.role])).toEqual([
+      [0, 2, false, 'middle'],
+      [2, 6, false, 'middle'],
+      [6, 12, false, 'middle'],
     ]);
   });
 
-  it('supports alternating and manual_only segment rules and preserves user overrides', () => {
+  it('preserves user overrides across a rebuild', () => {
     const markers: Marker[] = [
-      { id: 'm1', time: 2, source: 'auto' },
-      { id: 'm2', time: 5, source: 'auto' },
-      { id: 'm3', time: 8, source: 'auto' },
+      { id: 'm1', time: 2, source: 'manual' },
+      { id: 'm2', time: 5, source: 'manual' },
+      { id: 'm3', time: 8, source: 'manual' },
     ];
-    const alt = buildSegmentsFromMarkers(12, markers, 'alternating');
-    expect(alt.map((s) => s.excluded)).toEqual([true, false, true, true]);
-
-    const manual = buildSegmentsFromMarkers(12, markers, 'manual_only');
-    expect(manual.map((s) => s.excluded)).toEqual([false, false, false, false]);
-
-    const prev = buildSegmentsFromMarkers(12, markers, 'bookends');
+    const prev = buildSegmentsFromMarkers(12, markers);
     prev[1] = { ...prev[1], excluded: true, userOverride: true };
-    const rebuilt = buildSegmentsFromMarkers(12, markers, 'bookends', prev, true);
+    const rebuilt = buildSegmentsFromMarkers(12, markers, prev, true);
     expect(rebuilt[1].excluded).toBe(true);
     expect(rebuilt[1].userOverride).toBe(true);
+    expect(rebuilt.map((s) => s.excluded)).toEqual([false, true, false, false]);
   });
 });
 
-describe('computeKeptIntervals padding rules', () => {
-  const markers: Marker[] = [
-    { id: 'm1', time: 2, source: 'auto' },
-    { id: 'm2', time: 6, source: 'auto' },
-    { id: 'm3', time: 10, source: 'auto' },
-  ];
-  const segments = buildSegmentsFromMarkers(12, markers, 'bookends');
-
-  it('symmetric-all trims +-padding around cut boundaries and interior clicks', () => {
-    const take = makeTake({ duration: 12, clickPaddingSec: 0.25, markers, segments });
-    const intervals = computeKeptIntervals(take, { ...DEFAULT_SETTINGS, paddingMode: 'symmetric-all' });
-    expect(intervals.map((i) => [i.start, i.end])).toEqual([
-      [2.25, 5.75],
-      [6.25, 9.75],
-    ]);
-  });
-
-  it('edge-only only trims bookend edges and merges adjacent kept segments across interior clicks', () => {
-    const take = makeTake({ duration: 12, clickPaddingSec: 0.25, markers, segments });
-    const intervals = computeKeptIntervals(take, { ...DEFAULT_SETTINGS, paddingMode: 'edge-only' });
-    expect(intervals.map((i) => [i.start, i.end])).toEqual([[2.25, 9.75]]);
-  });
-
-  it('a manual split inside a kept segment shaves nothing at the split point', () => {
-    const withManual: Marker[] = [
-      ...markers,
-      { id: 'm-manual', time: 4, source: 'manual' },
+describe('computeKeptIntervals', () => {
+  it('keeps every non-excluded segment with no padding shaved anywhere', () => {
+    const markers: Marker[] = [
+      { id: 'm1', time: 2, source: 'manual' },
+      { id: 'm2', time: 6, source: 'manual' },
+      { id: 'm3', time: 10, source: 'manual' },
     ];
-    const segs = buildSegmentsFromMarkers(12, withManual, 'bookends');
-    const take = makeTake({ duration: 12, clickPaddingSec: 0.25, markers: withManual, segments: segs });
-    const intervals = computeKeptIntervals(take, { ...DEFAULT_SETTINGS, paddingMode: 'symmetric-all' });
-    // Identical to the no-manual-marker case: the split at 4 s
-    // neither removes media nor breaks the kept interval.
-    expect(intervals.map((i) => [i.start, i.end])).toEqual([
-      [2.25, 5.75],
-      [6.25, 9.75],
-    ]);
+    const segments = buildSegmentsFromMarkers(12, markers);
+    const take = makeTake({ duration: 12, markers, segments });
+    const intervals = computeKeptIntervals(take, DEFAULT_SETTINGS);
+    // Adjacent kept segments merge back across the manual splits.
+    expect(intervals.map((i) => [i.start, i.end])).toEqual([[0, 12]]);
   });
 
-  it('asymmetric uses distinct preClickPaddingSec and postClickPaddingSec', () => {
-    const settings: ProjectSettings = {
-      ...DEFAULT_SETTINGS,
-      paddingMode: 'asymmetric',
-      preClickPaddingSec: 0.15,
-      postClickPaddingSec: 0.4,
-    };
+  it('omits only the segments the user excluded', () => {
+    const markers: Marker[] = [
+      { id: 'm1', time: 2, source: 'manual' },
+      { id: 'm2', time: 6, source: 'manual' },
+    ];
+    const segments = buildSegmentsFromMarkers(12, markers).map((s, i) =>
+      i === 1 ? { ...s, excluded: true, userOverride: true } : s,
+    );
     const take = makeTake({ duration: 12, markers, segments });
-    const intervals = computeKeptIntervals(take, settings);
+    const intervals = computeKeptIntervals(take, DEFAULT_SETTINGS);
     expect(intervals.map((i) => [i.start, i.end])).toEqual([
-      [2.4, 5.85],
-      [6.4, 9.85],
+      [0, 2],
+      [6, 12],
     ]);
   });
 });
@@ -231,42 +158,38 @@ describe('computeKeptIntervals padding rules', () => {
 describe('buildMasterTimeline & bidirectional coordinate mapping', () => {
   it('maps between master timeline and source take coordinates in trimmed preview mode', () => {
     const markers1: Marker[] = [
-      { id: 'a', time: 2, source: 'auto' },
-      { id: 'b', time: 8, source: 'auto' },
+      { id: 'a', time: 2, source: 'manual' },
+      { id: 'b', time: 8, source: 'manual' },
     ];
-    const t1 = makeTake({
-      id: 't1',
-      duration: 10,
-      markers: markers1,
-      segments: buildSegmentsFromMarkers(10, markers1, 'bookends'),
-    });
+    const segments1 = buildSegmentsFromMarkers(10, markers1).map((s, i) =>
+      i === 1 ? s : { ...s, excluded: true, userOverride: true },
+    );
+    const t1 = makeTake({ id: 't1', duration: 10, markers: markers1, segments: segments1 });
     const markers2: Marker[] = [
-      { id: 'c', time: 1, source: 'auto' },
-      { id: 'd', time: 5, source: 'auto' },
+      { id: 'c', time: 1, source: 'manual' },
+      { id: 'd', time: 5, source: 'manual' },
     ];
-    const t2 = makeTake({
-      id: 't2',
-      duration: 6,
-      markers: markers2,
-      segments: buildSegmentsFromMarkers(6, markers2, 'bookends'),
-    });
+    const segments2 = buildSegmentsFromMarkers(6, markers2).map((s, i) =>
+      i === 1 ? s : { ...s, excluded: true, userOverride: true },
+    );
+    const t2 = makeTake({ id: 't2', duration: 6, markers: markers2, segments: segments2 });
 
-    // t1 kept: [2.25, 7.75] (len 5.5); t2 kept: [1.25, 4.75] (len 3.5)
+    // t1 kept: [2, 8] (len 6); t2 kept: [1, 5] (len 4)
     const tl = buildMasterTimeline([t1, t2], true, DEFAULT_SETTINGS);
     expect(tl.rawDuration).toBe(16);
-    expect(tl.keptDuration).toBeCloseTo(9.0, 3);
-    expect(tl.totalDuration).toBeCloseTo(9.0, 3);
+    expect(tl.keptDuration).toBeCloseTo(10.0, 3);
+    expect(tl.totalDuration).toBeCloseTo(10.0, 3);
 
     const mapped1 = masterTimeToTakeTime(tl, 2.0);
     expect(mapped1?.takeId).toBe('t1');
-    expect(mapped1?.sourceTime).toBeCloseTo(4.25, 3);
+    expect(mapped1?.sourceTime).toBeCloseTo(4.0, 3);
 
-    const mapped2 = masterTimeToTakeTime(tl, 6.5);
+    const mapped2 = masterTimeToTakeTime(tl, 7.0);
     expect(mapped2?.takeId).toBe('t2');
-    expect(mapped2?.sourceTime).toBeCloseTo(2.25, 3);
+    expect(mapped2?.sourceTime).toBeCloseTo(2.0, 3);
 
-    const rev2 = takeTimeToMasterTime(tl, 't2', 2.25);
-    expect(rev2).toBeCloseTo(6.5, 3);
+    const rev2 = takeTimeToMasterTime(tl, 't2', 2.0);
+    expect(rev2).toBeCloseTo(7.0, 3);
   });
 
   it('formats timecodes cleanly with and without hours', () => {
@@ -299,5 +222,15 @@ describe('checkStreamCompatibility', () => {
     expect(report.smartCutCompatible).toBe(false);
     expect(report.mismatchedTakeIds).toContain('bad');
     expect(report.reasons.length).toBeGreaterThanOrEqual(2);
+
+    const slide = makeTake({
+      id: 'slide-1',
+      filename: 'slide.png',
+      kind: 'image',
+      duration: 5,
+      streamInfo: { ...t1.streamInfo, videoCodec: '', width: 0, height: 0 },
+    });
+    expect(checkStreamCompatibility([t1, slide]).smartCutCompatible).toBe(true);
+    expect(checkStreamCompatibility([slide]).smartCutCompatible).toBe(true);
   });
 });

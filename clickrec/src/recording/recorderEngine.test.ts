@@ -80,7 +80,7 @@ describe('RecorderEngine pause/resume', () => {
 
   beforeEach(() => {
     now = 1_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
   });
 
   afterEach(() => {
@@ -155,5 +155,97 @@ describe('RecorderEngine pause/resume', () => {
     expect(engine.pauseRecording()).toBe(false);
     expect(engine.resumeRecording()).toBe(false);
     expect(engine.isPaused()).toBe(false);
+  });
+
+  it('forwards skipDurationPatch to sink, invokes onRecorderError, and stays locked until close settles', async () => {
+    const { instances } = installFakeMediaRecorder();
+    let resolveClose!: () => void;
+    const handle: WritableRecordingHandle = {
+      tier: 'blob',
+      filename: 'clip.webm',
+      write: vi.fn(async () => {}),
+      close: vi.fn(
+        () =>
+          new Promise<{ sizeBytes: number }>((resolve) => {
+            resolveClose = () => resolve({ sizeBytes: 42 });
+          }),
+      ),
+      abort: vi.fn(async () => {}),
+    };
+    const sink = {
+      openRecordingFile: vi.fn(async () => handle),
+    } as unknown as StorageSinkManager;
+
+    const onRecorderError = vi.fn();
+    const engine = new RecorderEngine();
+    await engine.startRecording(makeStream(), 'clip.webm', sink, {
+      skipDurationPatch: true,
+      onRecorderError,
+    });
+    expect(sink.openRecordingFile).toHaveBeenCalledWith('clip.webm', 'video/mp4', {
+      skipDurationPatch: true,
+    });
+
+    now = 2_500;
+    const stopPromise = engine.stopRecording();
+    // Recorder is still finalizing handle.close(), so overlapping start must reject.
+    await expect(engine.startRecording(makeStream(), 'clip2.webm', sink)).rejects.toThrow(
+      /already recording/i,
+    );
+    resolveClose();
+    const stopRes = await stopPromise;
+    expect(stopRes.durationMs).toBe(1_500);
+    expect(stopRes.sizeBytes).toBe(42);
+    expect(engine.isRecording()).toBe(false);
+
+    await engine.startRecording(makeStream(), 'clip3.webm', sink, { onRecorderError });
+    instances[1].onerror?.({ message: 'Encoder failure' } as unknown as Event);
+    expect(onRecorderError).toHaveBeenCalledTimes(1);
+    await expect(engine.stopRecording()).rejects.toThrow('Encoder failure');
+  });
+
+  it('omits audioBitsPerSecond for video-only streams and includes it when audio tracks exist', async () => {
+    const capturedOptions: Array<MediaRecorderOptions | undefined> = [];
+    class OptionSpyMediaRecorder extends EventTarget {
+      static isTypeSupported = vi.fn(() => true);
+      state: RecordingState = 'inactive';
+      mimeType: string;
+      ondataavailable: ((ev: BlobEvent) => void) | null = null;
+      onerror: ((ev: Event) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+        super();
+        capturedOptions.push(options);
+        this.mimeType = options?.mimeType ?? 'video/webm';
+      }
+      start(): void {
+        this.state = 'recording';
+      }
+      stop(): void {
+        this.state = 'inactive';
+        this.onstop?.();
+        this.dispatchEvent(new Event('stop'));
+      }
+    }
+    vi.stubGlobal('MediaRecorder', OptionSpyMediaRecorder);
+    const { sink } = makeSink();
+    const engine = new RecorderEngine();
+
+    const videoOnlyStream = {
+      getVideoTracks: () => [{} as MediaStreamTrack],
+      getAudioTracks: () => [],
+    } as unknown as MediaStream;
+    await engine.startRecording(videoOnlyStream, 'clean.partial.webm', sink);
+    expect(capturedOptions[0]?.audioBitsPerSecond).toBeUndefined();
+    expect(capturedOptions[0]?.videoBitsPerSecond).toBe(6_000_000);
+    await engine.stopRecording();
+
+    const audioVideoStream = {
+      getVideoTracks: () => [{} as MediaStreamTrack],
+      getAudioTracks: () => [{} as MediaStreamTrack],
+    } as unknown as MediaStream;
+    await engine.startRecording(audioVideoStream, 'pip.partial.webm', sink);
+    expect(capturedOptions[1]?.audioBitsPerSecond).toBe(128_000);
+    await engine.stopRecording();
   });
 });

@@ -9,6 +9,41 @@ Sync policy: this fork diverges deliberately and is not pushed back
 upstream. Upstream fixes are ported by hand, tests re-run, and the
 port recorded here.
 
+- 2026-12-10, **Dual Picture-in-Picture / Clean Main-Screen Recording & Export,
+  Native Scripts removal, and Images in Cut & Export**:
+  (1) Always-on parallel clean-main recording (`src/video/compositor.ts`,
+  `src/recording/mimeNegotiator.ts`, `src/combined/closeTake.ts`): whenever
+  a secondary PiP camera is active, a second lightweight video-only WebM
+  stream capturing only the primary (large) camera — following Swap Cams
+  and capturing the left/primary camera full-screen in Split mode — is
+  recorded into `CleanMainSource/` and closed sequentially after the
+  primary PiP take so the homework submission take always finishes first.
+  Per-take `pipHistory` snapshots record PiP region/swap transitions with
+  active recording timestamps; clean-main write/close failures degrade to
+  PiP-only without interrupting recording.
+  (2) Dual export with locked submission names (`src/combined/lifecycle.ts`,
+  `src/clickcut/components/ExportModal.tsx`): **With Picture-in-Picture**
+  is always required and exports `<Base> — SUBMIT FOR HOMEWORK (with PiP) N.mp4`;
+  an additive **Also export main screen only (no PiP — do not submit)**
+  checkbox pairs a second export `<Base> — Main Screen Only (NO PiP - do not submit) N.mp4`
+  sharing the same export number `N` (combining `CleanMainSource/` video
+  with primary AAC audio, disabled with named missing takes when older/imported
+  takes lack a clean-main track). Removed **Native Scripts** export
+  (`src/clickcut/export/scriptGenerator.ts`) in favor of Smart Cut and
+  Compatibility MP4 exports directly in Chrome.
+  (3) Images in Cut & Export (`src/clickcut/types/images.ts`,
+  `src/clickcut/core/imageOverlays.ts`, `imageRender.ts`,
+  `src/clickcut/components/ImageTransformOverlay.tsx`, `PreviewStage.tsx`,
+  `WaveformEditor.tsx`, `export.worker.ts`): supports both reorderable
+  silent standalone slides (`kind: 'image'`, adjustable duration, White/Dark BG)
+  and single-lane non-overlapping in-take overlay cutaways (import via
+  buttons, drag-drop, or `Ctrl/Cmd+V`; saved in `<HomeworkFolder>/Images/`).
+  Non-destructive Full Frame / Box framing, corner/edge resize, rotation,
+  and crop handles work directly on the 16:9 stage. Homework PiP exports
+  preserve the student's PiP box over in-take overlays (`drawPipPunchThrough`),
+  while Main Screen Only exports show the unobstructed overlay while
+  keeping Smart Cut stream-copying for untouched video spans.
+
 - 2026-12-06, three fixes on the template-detection build: the
   click is guarded out of the kept recording, calibration becomes
   prompted one click at a time and measures the click's decay

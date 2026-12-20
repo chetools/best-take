@@ -4,6 +4,7 @@ import {
   decodeTakeIdTag,
   encodeTakeIdTag,
   fingerprint,
+  fingerprintBlob,
   matchFilesToTakes,
   type ScannedTakeFile,
 } from './identity';
@@ -63,6 +64,17 @@ describe('fingerprint', () => {
     expect(fingerprint(headChanged, 10, big.length)).not.toBe(base);
     expect(fingerprint(tailChanged, 10, big.length)).not.toBe(base);
     expect(fingerprint(middleChanged, 10, big.length)).toBe(base);
+  });
+
+  it('fingerprintBlob matches fingerprint for both small and >128 KiB blobs', async () => {
+    expect(await fingerprintBlob(new Blob([bytes]), 30)).toBe(
+      fingerprint(bytes, 30, bytes.byteLength),
+    );
+    const big = new Uint8Array(200 * 1024);
+    for (let i = 0; i < big.length; i += 1) big[i] = i & 0xff;
+    expect(await fingerprintBlob(new Blob([big]), 12.345)).toBe(
+      fingerprint(big, 12.345, big.byteLength),
+    );
   });
 });
 

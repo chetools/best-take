@@ -105,6 +105,26 @@ function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+export interface OpenRecordingOptions {
+  skipDurationPatch?: boolean;
+}
+
+const PERMANENT_OPFS_ERROR_NAMES = new Set([
+  'NotSupportedError',
+  'SecurityError',
+  'NotAllowedError',
+]);
+
+function isPermanentOpfsError(err: unknown): boolean {
+  if (err instanceof TypeError) return true;
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    PERMANENT_OPFS_ERROR_NAMES.has(String((err as { name: unknown }).name))
+  );
+}
+
 function createSerializedStreamHandle(
   tier: Exclude<StorageTier, 'blob'>,
   filename: string,
@@ -113,6 +133,10 @@ function createSerializedStreamHandle(
     bytesWritten: number,
   ) => Promise<{ sizeBytes: number; downloadUrl?: string; opfsPath?: string }>,
   patchTarget?: DurationPatchTarget,
+  options?: {
+    skipDurationPatch?: boolean;
+    onAbortCleanup?: () => Promise<void>;
+  },
 ): WritableRecordingHandle {
   let writeChain: Promise<void> = Promise.resolve();
   let writeError: Error | null = null;
@@ -190,21 +214,21 @@ function createSerializedStreamHandle(
         throw new Error('Recording handle was aborted.');
       }
 
-      closed = true;
-
       if (writeError) {
         await abortWritableOnce();
+        await options?.onAbortCleanup?.().catch(() => {});
         throw writeError;
       }
 
       await writable.close();
+      closed = true;
 
       // Repair the container's duration metadata in the finished file
       // (Chrome writes broken MP4 header durations / no WebM Duration).
       // A patch failure must never lose the recording, so it is swallowed:
       // the file stays playable, only its stated duration may be wrong.
       let finalBytes = bytesWritten;
-      if (durationHint && patchTarget) {
+      if (durationHint && patchTarget && !options?.skipDurationPatch) {
         try {
           const inserted = await applyFileDurationPatch(
             patchTarget,
@@ -232,6 +256,7 @@ function createSerializedStreamHandle(
       closing = true;
       await writeChain;
       await abortWritableOnce();
+      await options?.onAbortCleanup?.().catch(() => {});
     },
   };
 }
@@ -305,6 +330,7 @@ export class StorageSinkManager {
   private createBlobHandle(
     filename: string,
     mimeType: string,
+    options?: OpenRecordingOptions,
   ): WritableRecordingHandle {
     const chunks: Blob[] = [];
     let sizeBytes = 0;
@@ -341,7 +367,7 @@ export class StorageSinkManager {
         // Repair the container's duration metadata before the download URL
         // is created, so the downloaded file itself carries the true
         // duration (see createSerializedStreamHandle for the disk path).
-        if (durationHint) {
+        if (durationHint && !options?.skipDurationPatch) {
           try {
             const raw = new Uint8Array(await blob.arrayBuffer());
             const plan = computeDurationPatchPlan(
@@ -446,6 +472,7 @@ export class StorageSinkManager {
       this.directoryHandle = handle;
       this.pendingDirectoryHandle = null;
     } else {
+      this.directoryHandle = null;
       this.pendingDirectoryHandle = handle;
     }
     return state;
@@ -462,32 +489,28 @@ export class StorageSinkManager {
     return state === 'granted';
   }
 
-  /**
-   * Opens Chrome's folder picker and adopts the folder the user picks.
-   * Returns the picked folder's name, or null when the user cancelled
-   * (in which case any previously granted folder is kept, unchanged).
-   * When `startIn` is the currently granted folder, the picker opens
-   * at that folder; otherwise it opens in Documents, never in a
-   * location Chrome blocklists: startIn: 'downloads' makes the picker
-   * try to open Downloads itself, which Chrome refuses before the user
-   * can choose anything (see the folder hint in RecordingPanel).
-   */
-  async pickDirectory(
+  /** Sets a granted directory handle directly (such as a workspace homework subfolder). */
+  setActiveDirectory(handle: FileSystemDirectoryHandle): void {
+    this.directoryHandle = handle;
+    this.pendingDirectoryHandle = null;
+  }
+
+  /** Opens Chrome's folder picker and returns the raw handle without adopting it. */
+  async browseDirectory(
     startIn?: FileSystemDirectoryHandle | null,
-  ): Promise<string | null> {
+    pickerId?: string,
+  ): Promise<FileSystemDirectoryHandle | null> {
     const picker = this.getDirectoryPickerFn();
     if (!picker) {
       return null;
     }
 
     try {
-      const handle = await picker({
+      return await picker({
+        ...(pickerId ? { id: pickerId } : {}),
         mode: 'readwrite',
         startIn: startIn ?? 'documents',
       });
-      this.directoryHandle = handle;
-      this.pendingDirectoryHandle = null;
-      return handle.name;
     } catch (err) {
       if (isAbortError(err)) {
         return null;
@@ -496,16 +519,59 @@ export class StorageSinkManager {
     }
   }
 
+  /**
+   * Opens Chrome's folder picker and adopts the folder the user picks.
+   * Returns the picked folder's name, or null when the user cancelled
+   * (in which case any previously granted folder is kept, unchanged).
+   */
+  async pickDirectory(
+    startIn?: FileSystemDirectoryHandle | null,
+    pickerId?: string,
+  ): Promise<string | null> {
+    const handle = await this.browseDirectory(startIn, pickerId);
+    if (!handle) {
+      return null;
+    }
+    this.setActiveDirectory(handle);
+    return handle.name;
+  }
+
+  private async removeIfEmpty(
+    dir: FileSystemDirectoryHandle,
+    fileHandle: FileSystemFileHandle,
+    filename: string,
+  ): Promise<void> {
+    if (typeof dir.removeEntry !== 'function') {
+      return;
+    }
+    try {
+      const file = await fileHandle.getFile();
+      if (file.size === 0) {
+        await dir.removeEntry(filename).catch(() => {});
+      }
+    } catch {
+      // Ignore if file was not readable or already removed.
+    }
+  }
+
   async openRecordingFile(
     filename: string,
     mimeType: string,
+    options?: OpenRecordingOptions,
   ): Promise<WritableRecordingHandle> {
     // Tier 1: File System Access API
     if (this.directoryHandle) {
-      const fileHandle = await this.directoryHandle.getFileHandle(filename, {
+      const dir = this.directoryHandle;
+      const fileHandle = await dir.getFileHandle(filename, {
         create: true,
       });
-      const writable = await fileHandle.createWritable();
+      let writable: FileSystemWritableFileStream;
+      try {
+        writable = await fileHandle.createWritable();
+      } catch (err) {
+        await this.removeIfEmpty(dir, fileHandle, filename);
+        throw err;
+      }
       const patchTarget: DurationPatchTarget = {
         readFile: () => fileHandle.getFile(),
         openWritable: (keepExistingData: boolean) =>
@@ -517,6 +583,10 @@ export class StorageSinkManager {
         writable,
         undefined,
         patchTarget,
+        {
+          skipDurationPatch: options?.skipDurationPatch,
+          onAbortCleanup: () => this.removeIfEmpty(dir, fileHandle, filename),
+        },
       );
     }
 
@@ -524,9 +594,11 @@ export class StorageSinkManager {
     if (this.opfsWritableAvailable) {
       const getOpfsDirectory = this.getOpfsDirectoryFn();
       if (getOpfsDirectory) {
+        let opfsRoot: FileSystemDirectoryHandle | null = null;
+        let fileHandle: FileSystemFileHandle | null = null;
         try {
-          const opfsRoot = await getOpfsDirectory();
-          const fileHandle = await opfsRoot.getFileHandle(filename, {
+          opfsRoot = await getOpfsDirectory();
+          fileHandle = await opfsRoot.getFileHandle(filename, {
             create: true,
           });
           if (
@@ -537,21 +609,23 @@ export class StorageSinkManager {
             if (typeof opfsRoot.removeEntry === 'function') {
               await opfsRoot.removeEntry(filename).catch(() => {});
             }
-            return this.createBlobHandle(filename, mimeType);
+            return this.createBlobHandle(filename, mimeType, options);
           }
 
           const writable = await fileHandle.createWritable();
+          const root = opfsRoot;
+          const handle = fileHandle;
           const patchTarget: DurationPatchTarget = {
-            readFile: () => fileHandle.getFile(),
+            readFile: () => handle.getFile(),
             openWritable: (keepExistingData: boolean) =>
-              fileHandle.createWritable({ keepExistingData }),
+              handle.createWritable({ keepExistingData }),
           };
           return createSerializedStreamHandle(
             'opfs',
             filename,
             writable,
             async (bytesWritten) => {
-              const file = await fileHandle.getFile();
+              const file = await handle.getFile();
               const downloadUrl = this.createObjectUrl(file);
               return {
                 sizeBytes: bytesWritten || file.size,
@@ -560,16 +634,25 @@ export class StorageSinkManager {
               };
             },
             patchTarget,
+            {
+              skipDurationPatch: options?.skipDurationPatch,
+              onAbortCleanup: () => this.removeIfEmpty(root, handle, filename),
+            },
           );
-        } catch {
-          this.opfsWritableAvailable = false;
-          return this.createBlobHandle(filename, mimeType);
+        } catch (err) {
+          if (opfsRoot && fileHandle) {
+            await this.removeIfEmpty(opfsRoot, fileHandle, filename);
+          }
+          if (isPermanentOpfsError(err)) {
+            this.opfsWritableAvailable = false;
+          }
+          return this.createBlobHandle(filename, mimeType, options);
         }
       }
     }
 
     // Tier 3: In-memory Blob fallback
-    return this.createBlobHandle(filename, mimeType);
+    return this.createBlobHandle(filename, mimeType, options);
   }
 
   async writeSmallTextFile(
@@ -622,11 +705,13 @@ export class StorageSinkManager {
               await opfsRoot.removeEntry(filename).catch(() => {});
             }
           }
-        } catch {
+        } catch (err) {
           if (writable) {
             await writable.abort().catch(() => {});
           }
-          this.opfsWritableAvailable = false;
+          if (isPermanentOpfsError(err)) {
+            this.opfsWritableAvailable = false;
+          }
         }
       }
     }

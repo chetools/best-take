@@ -2,7 +2,7 @@
  * Audio-readiness flows for the studio (used by App.tsx).
  *
  * The audio engine starts lazily: historically it only initialised
- * when the clicker was armed, so choosing a microphone from a cold
+ * when recording was armed, so choosing a microphone from a cold
  * state merely stored the selection and the Recording audio waveform
  * stayed on its idle line, and Start Recording could build a stream
  * with no audio track at all. These helpers make both entry points

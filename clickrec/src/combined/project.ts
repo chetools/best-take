@@ -29,7 +29,7 @@ export interface ProjectFormat {
 
 export type TakeStatus = 'intermediate' | 'closed' | 'recovered';
 
-export type MarkerSource = 'auto' | 'manual';
+export type MarkerSource = 'manual';
 
 /** A point of interest inside one take, addressed by take id + time. */
 export interface TakeMarker {
@@ -55,6 +55,20 @@ export interface TimelineSegment {
   endSec: number;
   /** Excluded segments stay in the project but are left out of exports. */
   included: boolean;
+}
+
+export type CleanMainStatus =
+  | 'intermediate'
+  | 'closed'
+  | 'unavailable'
+  | 'same-as-primary';
+
+export interface TakePipSnapshot {
+  timeSec: number;
+  preset: 'bottom-right' | 'side-by-side' | 'main-only';
+  freeformRect: { x: number; y: number; w: number; h: number };
+  swapped: boolean;
+  hasSecondary: boolean;
 }
 
 export interface ManifestTake {
@@ -86,6 +100,14 @@ export interface ManifestTake {
    * matched after a rename. Absent until computed.
    */
   fingerprint?: string;
+  /** Clean primary-only MP4 filename inside `CleanMainSource/`. */
+  cleanMainFile?: string;
+  /** Crash-safe video-only WebM intermediate inside `CleanMainSource/`. */
+  cleanMainIntermediateFile?: string;
+  /** Lifecycle status of the companion clean primary-only video. */
+  cleanMainStatus?: CleanMainStatus;
+  /** Timestamped PiP layout transitions recorded during this take. */
+  pipHistory?: TakePipSnapshot[];
 }
 
 /** The identity embedded in a take's MP4: its recorded identity, else its id. */
@@ -135,6 +157,8 @@ export interface ProjectManifest {
 
 export const MANIFEST_FILENAME = 'project.json';
 export const BACKUP_FILENAME = 'project.backup.json';
+export const CLEAN_MAIN_FOLDER_NAME = 'CleanMainSource';
+export const IMAGES_FOLDER_NAME = 'Images';
 
 let fallbackCounter = 0;
 
@@ -199,14 +223,23 @@ export function initialNextTakeNumber(takes: readonly ManifestTake[]): number {
  * The caller saves the advanced manifest before recording starts, so
  * a crash cannot hand the same number to a later recording.
  */
-export function allocateTakeNumber(manifest: ProjectManifest): {
+export function allocateTakeNumber(
+  manifest: ProjectManifest,
+  existingFileNames: readonly string[] = [],
+): {
   manifest: ProjectManifest;
   number: number;
 } {
-  const number =
+  let number =
     typeof manifest.nextTakeNumber === 'number' && manifest.nextTakeNumber > 0
       ? Math.floor(manifest.nextTakeNumber)
       : initialNextTakeNumber(manifest.takes);
+  for (const name of existingFileNames) {
+    const counter = counterFromRecordingFileName(name);
+    if (counter !== null && counter >= number) {
+      number = counter + 1;
+    }
+  }
   return { manifest: { ...manifest, nextTakeNumber: number + 1 }, number };
 }
 
@@ -214,7 +247,12 @@ export function allocateTakeNumber(manifest: ProjectManifest): {
 function normalizeTake(take: ManifestTake): ManifestTake {
   return {
     ...take,
-    markers: Array.isArray(take.markers) ? take.markers : [],
+    // Legacy projects may carry markers recorded with source 'auto'
+    // by the removed detection feature; on load they are converted
+    // to manual markers (the simpler migration: no marker is lost).
+    markers: Array.isArray(take.markers)
+      ? take.markers.map((m) => ({ ...m, source: 'manual' as const }))
+      : [],
     identity: typeof take.identity === 'string' && take.identity ? take.identity : take.id,
   };
 }
@@ -343,7 +381,15 @@ export interface ProjectStore {
   listFiles(): Promise<string[]>;
   deleteFile(name: string): Promise<void>;
   renameFile(from: string, to: string): Promise<void>;
+  /** Optional disk-backed File accessor so callers avoid buffering multi-GB files in RAM. */
+  getFile?(name: string): Promise<File | null>;
+  /** Optional size lookup without reading file bytes. */
+  getFileSize?(name: string): Promise<number | null>;
+  /** Optional streaming Blob/File writer without full ArrayBuffer buffering. */
+  writeBlob?(name: string, blob: Blob): Promise<void>;
 }
+
+let tempWriteSeq = 0;
 
 /** Write-to-temporary-then-rename: the only way project files are saved. */
 export async function writeFileAtomic(
@@ -352,9 +398,37 @@ export async function writeFileAtomic(
   data: Uint8Array | string,
 ): Promise<void> {
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  const tmp = `${name}.tmp`;
-  await store.writeFile(tmp, bytes);
-  await store.renameFile(tmp, name);
+  tempWriteSeq += 1;
+  const tmp = `${name}.${Date.now().toString(36)}-${tempWriteSeq.toString(36)}.tmp`;
+  try {
+    await store.writeFile(tmp, bytes);
+    await store.renameFile(tmp, name);
+  } catch (err) {
+    await store.deleteFile(tmp).catch(() => {});
+    throw err;
+  }
+}
+
+/** Write-to-temporary-then-rename for Blobs/Files without buffering in JS heap. */
+export async function writeBlobAtomic(
+  store: ProjectStore,
+  name: string,
+  blob: Blob,
+): Promise<void> {
+  if (typeof store.writeBlob !== 'function') {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    await writeFileAtomic(store, name, bytes);
+    return;
+  }
+  tempWriteSeq += 1;
+  const tmp = `${name}.${Date.now().toString(36)}-${tempWriteSeq.toString(36)}.tmp`;
+  try {
+    await store.writeBlob(tmp, blob);
+    await store.renameFile(tmp, name);
+  } catch (err) {
+    await store.deleteFile(tmp).catch(() => {});
+    throw err;
+  }
 }
 
 export async function readTextFile(
@@ -365,18 +439,12 @@ export async function readTextFile(
   return bytes ? new TextDecoder().decode(bytes) : null;
 }
 
-/**
- * Saves a manifest as the project file, crash- and corruption-safe:
- * when the store already holds a valid main manifest, its existing
- * bytes are first written (atomically) to `BACKUP_FILENAME`; then the
- * new manifest — stamped by `touchRevision`, so the returned copy is
- * the one now on disk — is written atomically to `MANIFEST_FILENAME`.
- * A corrupt existing main is not copied over a good backup.
- */
-export async function saveProject(
+const saveLocks = new WeakMap<ProjectStore, Promise<void>>();
+
+async function saveProjectUnlocked(
   store: ProjectStore,
   manifest: ProjectManifest,
-  now: number = Date.now(),
+  now: number,
 ): Promise<ProjectManifest> {
   const existing = await readTextFile(store, MANIFEST_FILENAME);
   if (existing !== null) {
@@ -390,6 +458,35 @@ export async function saveProject(
   const saved = touchRevision(manifest, now);
   await writeFileAtomic(store, MANIFEST_FILENAME, serializeManifest(saved));
   return saved;
+}
+
+/**
+ * Saves a manifest as the project file, crash- and corruption-safe:
+ * when the store already holds a valid main manifest, its existing
+ * bytes are first written (atomically) to `BACKUP_FILENAME`; then the
+ * new manifest — stamped by `touchRevision`, so the returned copy is
+ * the one now on disk — is written atomically to `MANIFEST_FILENAME`.
+ * Concurrent saves against the same store are serialized FIFO so backup
+ * rotation cannot race. A corrupt existing main is not copied over a good backup.
+ */
+export function saveProject(
+  store: ProjectStore,
+  manifest: ProjectManifest,
+  now: number = Date.now(),
+): Promise<ProjectManifest> {
+  const prev = saveLocks.get(store) ?? Promise.resolve();
+  const run = prev.then(
+    () => saveProjectUnlocked(store, manifest, now),
+    () => saveProjectUnlocked(store, manifest, now),
+  );
+  saveLocks.set(
+    store,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
 }
 
 export interface LoadProjectResult {
@@ -452,6 +549,8 @@ export function rebuildProjectFromScan(
       const parts = lower.split(/[\\/]/);
       if (parts.slice(0, -1).includes('exports')) return false;
       if (parts.slice(0, -1).includes('deleted')) return false;
+      if (parts.slice(0, -1).includes('cleanmainsource')) return false;
+      if (parts.slice(0, -1).includes('images')) return false;
       return true;
     })
     .slice()

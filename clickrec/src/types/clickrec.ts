@@ -16,13 +16,13 @@ export interface PipLayoutState {
   preset: PipPreset;
   freeformEnabled: boolean;
   freeformRect: NormalizedRect;
+  swapped?: boolean;
 }
 
-export type TriggerMode = 'single' | 'double';
-
-export type RecordingMode = 'clip-per-click' | 'continuous';
-
 export type ResolutionPreset = '1080p30' | '720p30';
+
+/** Manual recording phases in the Record panel. */
+export type RecordingPhase = 'idle' | 'recording' | 'paused';
 
 export type SecondarySourceKind =
   | 'none'
@@ -33,116 +33,12 @@ export type SecondarySourceKind =
 
 export type StorageTier = 'fs-access' | 'opfs' | 'blob';
 
-export interface ClickerDetection {
-  timeSec: number;
-  peak: number;
-  crestFactor: number;
-  localRms: number;
-}
-
-export interface ClickerTelemetry {
-  peak: number;
-  crestFactor: number;
-  threshold: number;
-  noiseFloor: number;
-  muted: boolean;
-}
-
-export interface CalibrationResult {
-  recommendedCutoffHz: number;
-  recommendedSensitivity: number;
-  baselineRms: number;
-  peakDbfs: number;
-  bestCrest: number;
-  sampleCount: number;
-}
-
-/** Features extracted from one transient, shared by calibration
- *  analysis and the real-time template match (dsp/clickTemplate.ts). */
-export interface ClickFeatures {
-  /** Peak absolute amplitude (raw PCM, 0..1). */
-  peak: number;
-  /** RMS over the feature window. */
-  rms: number;
-  /** peak / rms over the feature window. */
-  crestFactor: number;
-  /** Audible body of the transient, in seconds (block envelope above 20% of peak). */
-  durationSec: number;
-  /** Fraction of spectral energy at/above 3 kHz. */
-  highBandFraction: number;
-  /** Spectral centroid, Hz. */
-  centroidHz: number;
-  /**
-   * Sustain ratio: RMS 40–90 ms after the peak divided by RMS
-   * around the peak. A click (even an echoing one) has largely
-   * decayed by then (≈ 0–0.5); a sustained sound — speech, rustle,
-   * noise — is still going (≈ 1). Computed over a longer look than
-   * the feature window; 0 when the buffer cannot show it.
-   */
-  sustainRatio: number;
-}
-
-/**
- * The recorded click template built by calibration: medians of the
- * student's own clicks, with the floors/ceilings the match rule
- * enforces. Detection with a template is a match on level + spectrum
- * + shape, not the old level/crest-only trigger.
- */
-export interface ClickTemplate {
-  version: 2;
-  clickCount: number;
-  peakMedian: number;
-  peakFloor: number;
-  peakCeiling: number;
-  highBandFractionMedian: number;
-  highBandFractionMin: number;
-  centroidMedianHz: number;
-  centroidMinHz: number;
-  crestMedian: number;
-  crestMin: number;
-  durationMedianSec: number;
-  durationMaxSec: number;
-  /**
-   * The click's measured ring time in the calibration room: how
-   * long after onset the loudest calibration click's energy took
-   * to fall back to the room's noise floor (milliseconds).
-   * Version-1 templates (built before decay was measured) have no
-   * such figure; they are not accepted for monitoring — the
-   * student recalibrates so the decay can be measured.
-   */
-  decayMeasuredMs: number;
-  /**
-   * The guard applied after every click onset in a monitored
-   * session: kept spans resume only once onset + decayMs has
-   * passed, so the click and its echo sit entirely in discarded
-   * media. decayMeasuredMs with a safety margin, capped.
-   */
-  decayMs: number;
-  /**
-   * The highest sustain ratio a candidate may have and still
-   * match: built from the calibration clicks' own sustain ratios
-   * (their max, widened, floored and capped). A sustained sound's
-   * onset — the only candidate a sustained sound can produce, as
-   * the detector re-arms only after quiet — fails this axis.
-   */
-  sustainMaxRatio: number;
-}
-
-/** What the two-step (clicks + speech) calibration produces. */
-export interface CalibrationOutcome {
-  result: CalibrationResult;
-  template: ClickTemplate | null;
-  separationOk: boolean;
-  separationMessage: string;
-  clickCount: number;
-}
-
 export interface PhoneStatusPacket {
   type: 'status';
   recording: boolean;
   armed: boolean;
-  /** The one recording workflow: monitoring (see combined/monitoring.ts). */
-  mode: 'monitoring';
+  /** The one recording workflow: manual recording from the Record panel. */
+  mode: 'manual';
   elapsedMs: number;
   clipNumber: number;
   markerCount: number;
@@ -152,9 +48,7 @@ export interface PhoneStatusPacket {
 export interface ContinuousMarker {
   id: string;
   timeSec: number;
-  source: 'auto' | 'manual';
-  crestFactor?: number;
-  peak?: number;
+  source: 'manual';
 }
 
 export interface SavedClipRecord {
@@ -178,34 +72,24 @@ export interface SavedClipRecord {
 
 export type ClickCutSortMode = 'obs_filename' | 'file_modified' | 'manual';
 
-export type ClickCutSegmentRule = 'bookends' | 'alternating' | 'manual_only';
 
-export type ClickCutPaddingMode = 'symmetric-all' | 'edge-only' | 'asymmetric';
 
 export interface ClickCutMarker {
   id: string;
   time: number; // seconds from take start
-  source: 'auto' | 'manual';
-  crestFactor?: number;
-  peak?: number;
+  source: 'manual';
 }
 
 export interface ClickCutSegment {
   id: string;
   start: number; // raw boundary time in seconds
   end: number;
-  role: 'bookend-start' | 'middle' | 'bookend-end';
+  role: 'middle';
   excluded: boolean;
   userOverride?: boolean;
 }
 
 export interface ClickCutSettings {
-  segmentRule: ClickCutSegmentRule;
-  paddingMode: ClickCutPaddingMode;
-  globalClickPaddingSec: number;
-  preClickPaddingSec: number;
-  postClickPaddingSec: number;
-  defaultHpfCutoffHz: number;
   defaultAudioTrackIndex: number;
 }
 
@@ -213,9 +97,6 @@ export interface ClickCutTake {
   filename: string;
   fileSize: number;
   selectedAudioTrackIndex: number;
-  sensitivity: number;
-  hpfCutoffHz: number;
-  clickPaddingSec: number;
   markers: ClickCutMarker[];
   segments: ClickCutSegment[];
 }
@@ -230,57 +111,13 @@ export interface ClickCutSerializedSession {
 }
 
 // ============================================================================
-// 2. M2 ↔ M5 Supporting Contract Types (DSP, Audio, Trigger FSM)
+// 2. Supporting Contract Types (Layout, Compositor, Sources, WebRTC)
 // ============================================================================
-
-export interface RealtimeClickerConfig {
-  sampleRate: number;
-  cutoffHz?: number;
-  sensitivity?: number;
-  baselineRms?: number;
-  /**
-   * Recorded click template. When set, a candidate transient is
-   * emitted only if it matches the template (level + spectrum +
-   * shape); when null, the legacy level/crest trigger applies (used
-   * before any calibration exists — monitoring itself is gated on a
-   * template calibration).
-   */
-  template?: ClickTemplate | null;
-}
-
-export interface TriggerFsmConfig {
-  mode: TriggerMode;
-  cooldownMs: number;
-  doubleClickWindowMs?: number;
-  armed: boolean;
-}
-
-export type TriggerReason =
-  | 'triggered'
-  | 'disarmed'
-  | 'cooldown'
-  | 'awaiting-second';
-
-export interface TriggerResult {
-  triggered: boolean;
-  reason: TriggerReason;
-}
-
-export interface TriggerFsmState {
-  armed: boolean;
-  awaitingSecond: boolean;
-  cooldownRemainingMs: number;
-}
 
 export type ChimeKind = 'start' | 'stop' | 'marker';
 
-export interface CalibrationPcmCapture {
-  pcm: Float32Array;
-  sampleRate: number;
-}
-
 // ============================================================================
-// 3. M3 ↔ M5 Supporting Contract Types (Layout, Compositor, Sources, WebRTC)
+// (continued)
 // ============================================================================
 
 export interface VideoDimensions {
@@ -375,8 +212,6 @@ export interface ClickCutExportOptions {
   fileSize: number;
   durationSec: number;
   markers: ContinuousMarker[];
-  hpfCutoffHz: number;
-  sensitivity: number;
 }
 
 // ============================================================================
@@ -396,11 +231,5 @@ export const RESOLUTION_PRESETS: Record<ResolutionPreset, ResolutionSpec> = {
 };
 
 export const DEFAULT_CLICKCUT_SETTINGS: ClickCutSettings = {
-  segmentRule: 'alternating',
-  paddingMode: 'symmetric-all',
-  globalClickPaddingSec: 0.25,
-  preClickPaddingSec: 0.25,
-  postClickPaddingSec: 0.25,
-  defaultHpfCutoffHz: 5000,
   defaultAudioTrackIndex: 0,
 };

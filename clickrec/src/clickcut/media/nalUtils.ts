@@ -201,18 +201,30 @@ export function injectInBandParameterSets(
     return packetData;
   }
 
-  const filteredPayloadNals = parsedNals.filter((nal) => {
-    if (nal.byteLength === 0) return false;
+  const leadingAudNals: Uint8Array[] = [];
+  const filteredPayloadNals: Uint8Array[] = [];
+  for (const nal of parsedNals) {
+    if (nal.byteLength === 0) continue;
     if (codec === 'avc') {
       const nalType = nal[0] & 0x1f;
-      return nalType !== 7 && nalType !== 8;
+      if (nalType === 7 || nalType === 8) continue;
+      if (nalType === 9 && filteredPayloadNals.length === 0) {
+        leadingAudNals.push(nal);
+        continue;
+      }
+    } else {
+      const nalType = (nal[0] >> 1) & 0x3f;
+      if (nalType === 32 || nalType === 33 || nalType === 34) continue;
+      if (nalType === 35 && filteredPayloadNals.length === 0) {
+        leadingAudNals.push(nal);
+        continue;
+      }
     }
-    const nalType = (nal[0] >> 1) & 0x3f;
-    return nalType !== 32 && nalType !== 33 && nalType !== 34;
-  });
+    filteredPayloadNals.push(nal);
+  }
 
   const outLengthSize = recordLengthSize;
-  const allNals = [...paramNals, ...filteredPayloadNals];
+  const allNals = [...leadingAudNals, ...paramNals, ...filteredPayloadNals];
   let totalBytes = 0;
   for (const nal of allNals) {
     totalBytes += outLengthSize + nal.byteLength;

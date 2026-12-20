@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CLEAN_MAIN_MIME_CANDIDATES,
   MIME_CANDIDATES,
   formatClipFilename,
+  negotiateCleanMainWebmMime,
   negotiateRecorderMime,
 } from './mimeNegotiator';
 import { RecorderEngine } from './recorderEngine';
@@ -123,10 +125,10 @@ describe('mimeNegotiator', () => {
       'video/mp4;codecs=avc1.4D401F,mp4a.40.2',
       'video/mp4;codecs=avc1',
       'video/mp4',
-      'video/webm;codecs=h264,opus',
-      'video/webm;codecs=h264',
       'video/webm;codecs=vp9,opus',
       'video/webm;codecs=vp8,opus',
+      'video/webm;codecs=h264,opus',
+      'video/webm;codecs=h264',
       'video/webm',
     ]);
 
@@ -216,7 +218,35 @@ describe('mimeNegotiator', () => {
       extension: 'webm',
       codecLabel: 'H.264 / Opus (WebM)',
     });
-    expect(isTypeSupported).toHaveBeenCalledTimes(5);
+    expect(isTypeSupported).toHaveBeenCalledTimes(7);
+  });
+
+  describe('negotiateCleanMainWebmMime', () => {
+    it('prefers lightweight VP8 video-only WebM then falls back in order', () => {
+      expect(CLEAN_MAIN_MIME_CANDIDATES.map((c) => c.mimeType)).toEqual([
+        'video/webm;codecs=vp8',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=h264',
+        'video/webm',
+      ]);
+      expect(
+        negotiateCleanMainWebmMime((m) => m === 'video/webm;codecs=vp8' || m === 'video/webm;codecs=vp9'),
+      ).toEqual({
+        mimeType: 'video/webm;codecs=vp8',
+        extension: 'webm',
+        codecLabel: 'VP8 (WebM)',
+      });
+      expect(negotiateCleanMainWebmMime((m) => m === 'video/webm')).toEqual({
+        mimeType: 'video/webm',
+        extension: 'webm',
+        codecLabel: 'WebM',
+      });
+      expect(negotiateCleanMainWebmMime(() => false)).toEqual({
+        mimeType: '',
+        extension: 'webm',
+        codecLabel: 'Browser Default (WebM)',
+      });
+    });
   });
 
   describe('formatClipFilename', () => {

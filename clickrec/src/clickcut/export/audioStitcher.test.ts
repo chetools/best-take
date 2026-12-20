@@ -74,4 +74,44 @@ describe('StreamingPcmCrossfader', () => {
     expect(maxStep).toBeLessThan(0.05);
     expect(Number.isFinite(maxStep)).toBe(true);
   });
+
+  it('maintains smooth monotonic crossfade when incoming segment arrives in short 64-frame chunks', async () => {
+    const stitcher = new StreamingPcmCrossfader(48000, 1, 4, OUTPUT_CHUNK_FRAMES);
+    const chunks: Array<{ data: Float32Array; frames: number }> = [];
+    const emit: PcmChunkEmitter = (data, frames) => {
+      chunks.push({ data: data.slice(), frames });
+    };
+
+    await stitcher.beginSegment(emit);
+    await stitcher.pushSegmentFrames([new Float32Array(1000).fill(-0.7)], emit);
+
+    await stitcher.beginSegment(emit);
+    const overlapFrames = stitcher.pendingTailFrames;
+    expect(overlapFrames).toBe(stitcher.crossfadeFrames);
+    // Feed 1000 + overlapFrames as small 64-frame packets across the 192-frame crossfade window
+    const seg2Total = 1000 + overlapFrames;
+    let pushed = 0;
+    while (pushed < seg2Total) {
+      const len = Math.min(64, seg2Total - pushed);
+      await stitcher.pushSegmentFrames([new Float32Array(len).fill(0.7)], emit);
+      pushed += len;
+    }
+
+    await stitcher.finalize(emit);
+    expect(stitcher.totalEmittedFrames).toBe(2000);
+    expect(stitcher.netTimelineFrames).toBe(2000);
+
+    const out = new Float32Array(stitcher.totalEmittedFrames);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c.data.subarray(0, c.frames), off);
+      off += c.frames;
+    }
+
+    let maxStep = 0;
+    for (let i = 1; i < out.length; i++) {
+      maxStep = Math.max(maxStep, Math.abs(out[i] - out[i - 1]));
+    }
+    expect(maxStep).toBeLessThan(0.03);
+  });
 });
