@@ -152,25 +152,22 @@ class TestPackagesReadOnly(unittest.TestCase):
         ):
             self.assertFalse(hasattr(web, attr), f"web.{attr} must not exist")
 
-    def test_packages_page_is_readonly_without_wizard_ui(self):
+    def test_packages_page_serves_2180_openrouter_ui(self):
+        # 2.18.0 contract: /packages serves the full OpenRouter /
+        # multi-professor UI (1-click activation, create/revise & trial
+        # panel, package list with student links). The retired v70
+        # read-only banner assertions no longer apply.
         status, html = self._req("GET", "/packages")
         self.assertEqual(status, 200)
-        self.assertIn("Read-only view", html)
-        self.assertIn("Muse Wonder", html)
-        for forbidden in (
-            'id="wizard"',
-            "wiz_text",
-            "wiz_create_btn",
-            "wiz_publish_btn",
-            "wizard/validate",
-            "wizard/create",
-            "wizard/calibration",
-            "wizard/publish",
-            "wizard/clone",
-            "wizard/reopen",
-            "Homework Package Wizard",
+        for marker in (
+            "All packages",
+            "Student link",
+            "copyStudentLink",
+            "1-Click Account Activation",
+            "Create / Revise",
+            "OpenRouter",
         ):
-            self.assertNotIn(forbidden, html, f"Forbidden wizard marker in /packages: {forbidden}")
+            self.assertIn(marker, html, f"Missing 2.18.0 /packages marker: {marker}")
 
 
 if __name__ == "__main__":

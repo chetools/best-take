@@ -9,11 +9,17 @@ through the web module at call time, never bound at import time.
 Python 3 standard library only.
 """
 
+import html as _html
+import re as _re
 import web as _web  # resolved lazily by Python at call time via _http_json/_http_bytes
 
 
 def _http_json(url, token=None, params=None):
     return _web.http_json(url, token=token, params=params)
+
+
+def _http_json_write(url, method, payload, token=None):
+    return _web.http_json_write(url, method, payload, token=token)
 
 
 def _http_bytes(url, token=None):
@@ -124,6 +130,9 @@ def fetch_assignments(cfg, course_id):
     return [{"id": a["id"], "name": a.get("name"),
              "points_possible": a.get("points_possible"),
              "published": a.get("published"),
+             "due_at": a.get("due_at"),
+             "lock_at": a.get("lock_at"),
+             "html_url": a.get("html_url"),
              "submission_types": a.get("submission_types")}
             for a in rows]
 
@@ -165,5 +174,78 @@ def fetch_submissions_for_history(cfg, course_id, assignment_id):
 
 def fetch_bytes_web(cfg, url):
     return _http_bytes(url, token=cfg["canvas_token"])
+
+
+_BESTTAKE_BLOCK_RE = _re.compile(
+    r"<!--\s*besttake-link:start\s*-->.*?<!--\s*besttake-link:end\s*-->",
+    _re.DOTALL,
+)
+
+
+def merge_besttake_link_block(existing_html, link, asg=None):
+    """Insert or idempotently replace the Best Take link block inside a
+    Canvas assignment description while preserving instructor text."""
+    safe_url = _html.escape(str(link), quote=True)
+    label = _html.escape(str(asg or "Best Take Homework"), quote=False)
+    block = (
+        "<!-- besttake-link:start -->\n"
+        "<div class=\"besttake-assignment-link\" style=\"padding:12px 14px;"
+        "border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;margin:12px 0;\">"
+        f"<p style=\"margin:0 0 6px;\"><strong>Best Take Practice &amp; Submission ({label})</strong></p>"
+        f"<p style=\"margin:0;\"><a href=\"{safe_url}\" target=\"_blank\" rel=\"noopener\">"
+        "Open Best Take for this homework</a>, record and iterate until ready, then upload your signed Best Take ZIP here.</p>"
+        "</div>\n"
+        "<!-- besttake-link:end -->"
+    )
+    prev = str(existing_html or "").strip()
+    if not prev:
+        return block
+    if _BESTTAKE_BLOCK_RE.search(prev):
+        return _BESTTAKE_BLOCK_RE.sub(lambda _m: block, prev, count=1)
+    return prev + "\n\n" + block
+
+
+def create_canvas_assignment(cfg, course_id, name, description,
+                             due_at=None, lock_at=None,
+                             points_possible=None, published=False):
+    """Create a Canvas assignment (default: unpublished Draft) accepting
+    Best Take signed ZIP uploads."""
+    assignment = {
+        "name": str(name).strip(),
+        "description": str(description or ""),
+        "submission_types": ["online_upload"],
+        "allowed_extensions": ["zip"],
+        "published": bool(published),
+    }
+    if due_at:
+        assignment["due_at"] = str(due_at).strip()
+    if lock_at:
+        assignment["lock_at"] = str(lock_at).strip()
+    if points_possible is not None and str(points_possible).strip() != "":
+        assignment["points_possible"] = float(points_possible)
+    url = f"{_web.api_base(cfg)}/courses/{int(course_id)}/assignments"
+    return _http_json_write(url, "POST", {"assignment": assignment},
+                            token=cfg["canvas_token"])
+
+
+def update_canvas_assignment(cfg, course_id, assignment_id, description,
+                             due_at=None, lock_at=None,
+                             points_possible=None, published=None):
+    """Update an existing Canvas assignment description (and optional
+    deadline / points / publish flag)."""
+    assignment = {"description": str(description or "")}
+    if due_at is not None and str(due_at).strip() != "":
+        assignment["due_at"] = str(due_at).strip()
+    if lock_at is not None and str(lock_at).strip() != "":
+        assignment["lock_at"] = str(lock_at).strip()
+    if points_possible is not None and str(points_possible).strip() != "":
+        assignment["points_possible"] = float(points_possible)
+    if published is not None:
+        assignment["published"] = bool(published)
+    url = (f"{_web.api_base(cfg)}/courses/{int(course_id)}"
+           f"/assignments/{int(assignment_id)}")
+    return _http_json_write(url, "PUT", {"assignment": assignment},
+                            token=cfg["canvas_token"])
+
 
 

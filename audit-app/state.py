@@ -10,9 +10,23 @@ unaffected. Python 3 standard library only.
 
 import json
 import os
+import threading
 from datetime import datetime, timezone
 
 import audit
+
+_LOCK_GUARD = threading.Lock()
+_FILE_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _file_lock(path) -> threading.Lock:
+    key = str(os.path.abspath(str(path)))
+    with _LOCK_GUARD:
+        lock = _FILE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _FILE_LOCKS[key] = lock
+        return lock
 
 # ---------------------------------------------------------------- state
 
@@ -30,12 +44,16 @@ def read_json_file(path, fallback):
 
 
 def write_json_atomic(path, obj):
-    """Write JSON via a temp file + rename, so a reader in another
-    thread (or a restart after a crash mid-write) never sees a
-    truncated file."""
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    """Write JSON via a per-file lock + unique temp file + atomic rename,
+    so concurrent threads on Windows/macOS never collide on a shared .tmp
+    filename or expose a truncated file."""
+    lock = _file_lock(path)
+    with lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(
+            f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
 
 
 def package_index(cfg):
@@ -94,15 +112,20 @@ def examined_store(cfg):
 
 
 def set_examined(cfg, uid, examined, via="manual"):
-    store = examined_store(cfg)
-    if examined:
-        store[str(uid)] = {"at": datetime.now(timezone.utc).isoformat(),
-                           "via": via}
-    else:
-        store.pop(str(uid), None)
-    _state_file(cfg, "examined.json").write_text(
-        json.dumps(store, indent=2), encoding="utf-8")
-    return store
+    path = _state_file(cfg, "examined.json")
+    with _file_lock(path):
+        store = read_json_file(path, {})
+        if examined:
+            store[str(uid)] = {"at": datetime.now(timezone.utc).isoformat(),
+                               "via": via}
+        else:
+            store.pop(str(uid), None)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(
+            f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(store, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        return store
 
 
 # ---------------------------------------------------------------- time marks
@@ -112,8 +135,50 @@ def marks_store(cfg):
 
 
 def save_marks(cfg, store):
-    _state_file(cfg, "marks.json").write_text(
-        json.dumps(store, indent=2), encoding="utf-8")
+    write_json_atomic(_state_file(cfg, "marks.json"), store)
+
+
+# ---------------------------------------------------------------- archived & pruned videos (C2/C4)
+
+def archived_assignments_store(cfg):
+    return read_json_file(_state_file(cfg, "archived-assignments.json"), {})
+
+
+def set_assignment_archived(cfg, course_id, assignment_id, archived):
+    path = _state_file(cfg, "archived-assignments.json")
+    key = f"{course_id}:{assignment_id}"
+    with _file_lock(path):
+        store = read_json_file(path, {})
+        if archived:
+            store[key] = {"at": datetime.now(timezone.utc).isoformat()}
+        else:
+            store.pop(key, None)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(
+            f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(store, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        return store
+
+
+def pruned_videos_store(cfg):
+    return read_json_file(_state_file(cfg, "pruned-videos.json"), {})
+
+
+def record_pruned_videos(cfg, entries):
+    """entries: iterable of (unit_key, youtube_video_id)."""
+    path = _state_file(cfg, "pruned-videos.json")
+    with _file_lock(path):
+        store = read_json_file(path, {})
+        now = datetime.now(timezone.utc).isoformat()
+        for key, vid in entries:
+            store[str(key)] = {"video_id": str(vid or ""), "at": now}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(
+            f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(store, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        return store
 
 
 def _mmss(t):
