@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import re
 import shutil
 import urllib.error
 import urllib.parse
@@ -26,7 +27,9 @@ from pathlib import Path
 
 import audit
 
-DEMO_MARKER = "<!-- besttake-demo:v1 -->"
+DEMO_MARKER = "[Best Take Demo v1]"
+DEMO_MARKER_HTML = '<p class="besttake-demo-v1">[Best Take Demo v1]</p>'
+LEGACY_DEMO_MARKER = "<!-- besttake-demo:v1 -->"
 DEMO_ZIPS_DIR = Path(__file__).resolve().parent / "demo-zips"
 
 STATE_JSON_FILES = (
@@ -38,6 +41,7 @@ STATE_JSON_FILES = (
     "expected-packages.json",
     "marks.json",
     "pruned-videos.json",
+    "attempt-formats.json",
 )
 
 
@@ -172,20 +176,54 @@ def _verify_sandbox_course(cfg: dict, course_id, _req_fn=None) -> dict:
     return course
 
 
-def list_demo_assignments(cfg: dict, course_id, _fetch_fn=None) -> list[dict]:
-    """Return ONLY assignments in course_id stamped with DEMO_MARKER."""
+def _bundled_demo_assignment_names(zips_dir: Path | None = None) -> set[str]:
+    """Return exact bundled demo assignment names from manifest.json."""
+    try:
+        manifest = load_demo_manifest(zips_dir)
+    except Exception:  # noqa: BLE001
+        return set()
+    names = {
+        str(s.get("assignment_name") or "").strip()
+        for s in manifest.get("submissions", [])
+        if s.get("assignment_name")
+    }
+    live = (manifest.get("live_demo_assignment") or {}).get("name") or "LIVE DEMO: Evaporator"
+    if live:
+        names.add(str(live).strip())
+    return names
+
+
+def list_demo_assignments(cfg: dict, course_id, _fetch_fn=None,
+                          zips_dir: Path | None = None) -> list[dict]:
+    """Return assignments in Sandbox course_id carrying the demo marker or matching exact bundled demo names.
+
+    Canvas strips HTML comments from assignment descriptions, so we match:
+      1. Canvas-sanitizer-safe DEMO_MARKER ('[Best Take Demo v1]') in description, OR
+      2. Legacy HTML comment marker ('<!-- besttake-demo:v1 -->') in description, OR
+      3. Exact bundled demo assignment name (safe fallback inside Sandbox courses only,
+         which also catches legacy duplicates whose HTML comment was stripped by Canvas).
+    """
     cid = int(course_id)
     fetch = _fetch_fn or (lambda p: _canvas_get_all(cfg, p))
     asgs = fetch(f"/api/v1/courses/{cid}/assignments")
-    return [
-        {
-            "id": int(a["id"]),
-            "name": str(a.get("name") or ""),
-            "description": str(a.get("description") or ""),
-        }
-        for a in asgs
-        if isinstance(a, dict) and DEMO_MARKER in str(a.get("description") or "")
-    ]
+    bundled_names = _bundled_demo_assignment_names(zips_dir)
+    out = []
+    for a in asgs:
+        if not isinstance(a, dict) or not a.get("id"):
+            continue
+        aname = str(a.get("name") or "").strip()
+        desc = str(a.get("description") or "")
+        if (
+            DEMO_MARKER in desc
+            or LEGACY_DEMO_MARKER in desc
+            or (aname and aname in bundled_names)
+        ):
+            out.append({
+                "id": int(a["id"]),
+                "name": str(a.get("name") or ""),
+                "description": desc,
+            })
+    return out
 
 
 def ensure_test_student(cfg: dict, course_id, _req_fn=None) -> dict | None:
@@ -282,10 +320,13 @@ def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
     test_student = ensure_test_student(cfg, cid, _req_fn=req)
     ts_id = int(test_student["id"]) if (test_student and test_student.get("id")) else None
 
-    existing = {
-        a["name"]: a["id"]
-        for a in list_demo_assignments(cfg, cid, _fetch_fn=fetch)
-    }
+    existing_list = list_demo_assignments(cfg, cid, _fetch_fn=fetch, zips_dir=zips_dir)
+    if existing_list:
+        raise ValueError(
+            f"Demo Mode is already active in this Sandbox course ({len(existing_list)} demo assignment(s) found). "
+            "Click Remove Demo first before enabling again."
+        )
+    existing = {a["name"]: a["id"] for a in existing_list}
 
     created_assignments = []
     asg_by_name = dict(existing)
@@ -301,7 +342,7 @@ def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
             res = req("POST", f"/api/v1/courses/{cid}/assignments", {
                 "assignment": {
                     "name": aname,
-                    "description": f"{DEMO_MARKER}<p>Best Take Demo Mode assignment.</p>",
+                    "description": f"{DEMO_MARKER_HTML}<p>Best Take Demo Mode assignment.</p>",
                     "submission_types": ["online_upload"],
                     "allowed_extensions": ["zip"],
                     "points_possible": 10,
@@ -316,9 +357,9 @@ def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
     live_spec = manifest.get("live_demo_assignment") or {}
     live_name = live_spec.get("name") or "LIVE DEMO: Evaporator"
     if live_name not in asg_by_name:
-        desc = live_spec.get("description") or f"{DEMO_MARKER}<p>Live presentation demo slot.</p>"
+        desc = live_spec.get("description") or f"{DEMO_MARKER_HTML}<p>Live presentation demo slot.</p>"
         if DEMO_MARKER not in desc:
-            desc = DEMO_MARKER + desc
+            desc = DEMO_MARKER_HTML + desc
         res = req("POST", f"/api/v1/courses/{cid}/assignments", {
             "assignment": {
                 "name": live_name,
@@ -364,8 +405,13 @@ def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
 
 
 def _key_matches_demo(key: str, course_id: int, demo_aids: set[int]) -> bool:
-    """Return True strictly when a local state key belongs to (course_id, aid) in demo_aids."""
-    parts = str(key).split(":")
+    """Return True strictly when a local state key belongs to (course_id, aid) in demo_aids.
+
+    Handles both Teacher Audit's underscore unit keys ('500_101_9216', '500_101_9216::a1')
+    and colon-delimited keys ('500:101:9216', '500:101').
+    """
+    base = str(key).split("::")[0]
+    parts = re.split(r"[:_]", base)
     if len(parts) < 2:
         return False
     try:

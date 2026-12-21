@@ -361,12 +361,20 @@ def download_youtube_medium(cfg, user_id, youtube_url):
             "with: uv tool install yt-dlp — then restart the app.")
     videos_dir = audit.data_dir(cfg) / "videos"
     videos_dir.mkdir(exist_ok=True)
-    out_tmpl = str(videos_dir / f"{user_id}.%(ext)s")
-    target = videos_dir / f"{user_id}.mp4"
+    safe_id = str(user_id).replace(":", "_")
+    out_tmpl = str(videos_dir / f"{safe_id}.%(ext)s")
+    target = videos_dir / f"{safe_id}.mp4"
+    ffmpeg = audit.find_ffmpeg()
+    ffmpeg_args = ["--ffmpeg-location", str(ffmpeg)] if ffmpeg else []
     errors = []
-    for client in ("visionos", "android"):
+    for client in ("visionos", "android", None):
+        client_args = (
+            ["--extractor-args", f"youtube:player_client={client}"]
+            if client else []
+        )
         cmd = [ytdlp, "--no-playlist", "--no-warnings",
-               "--extractor-args", f"youtube:player_client={client}",
+               *client_args,
+               *ffmpeg_args,
                "-f", YTDLP_FORMAT,
                "--merge-output-format", "mp4", "-o", out_tmpl,
                "--", youtube_url]
@@ -379,8 +387,8 @@ def download_youtube_medium(cfg, user_id, youtube_url):
             # the download itself never waits for the encode.
             ensure_video_proxy(cfg, target)
             return {"file": str(target), "bytes": target.stat().st_size,
-                    "client": client}
-        errors.append(f"{client}: {(proc.stderr or proc.stdout)[-300:]}")
+                    "client": client or "default"}
+        errors.append(f"{client or 'default'}: {(proc.stderr or proc.stdout)[-300:]}")
     raise ValueError("download failed — " + " | ".join(errors))
 
 

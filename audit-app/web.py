@@ -2533,7 +2533,8 @@ def suggested_score(check):
 def youtube_video_path(cfg, key):
     """The locally downloaded YouTube take for one submission unit
     (the video wall's file), or a path that does not exist yet."""
-    return audit.data_dir(cfg) / "videos" / f"{key}.mp4"
+    safe_key = str(key).replace(":", "_")
+    return audit.data_dir(cfg) / "videos" / f"{safe_key}.mp4"
 
 
 def youtube_video_file(cfg, key, user_id=None):
@@ -3800,7 +3801,8 @@ def redownload_status():
 def attempt_video_path(cfg, key, attempt_no):
     """The wall video file of one previous attempt (v32): the
     current attempt's is youtube_video_path(cfg, key)."""
-    return audit.data_dir(cfg) / "videos" / f"{key}-attempt-{attempt_no}.mp4"
+    safe_key = str(key).replace(":", "_")
+    return audit.data_dir(cfg) / "videos" / f"{safe_key}-attempt-{attempt_no}.mp4"
 
 
 def _split_unit_key(key):
@@ -3855,7 +3857,8 @@ def wall_attempts(cfg, key):
             examined = False
             final = None
         return {"id": sid, "unit_key": key, "user_id": uid,
-                "name": name, "context": context,
+                "name": _demo_persona_name(name, ver.get("pkg"), idx.get("course_name")),
+                "context": context,
                 "course_name": idx.get("course_name"),
                 "assignment_name": idx.get("assignment_name"),
                 "submitted_at": submitted_at,
@@ -4141,8 +4144,7 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                                       f"{st['name']}")
                 try:
                     video_fn(cfg, st["id"], st["youtube"])
-                    _dl_file = audit.data_dir(cfg) / "videos" \
-                        / f"{st['id']}.mp4"
+                    _dl_file = youtube_video_path(cfg, st["id"])
                     with _vid_state_lock:
                         if _dl_file.exists():
                             _record_video_format(cfg, _dl_file)
@@ -4191,8 +4193,7 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                                       f"(attempt {r['attempt_no']})")
                 try:
                     video_fn(cfg, stem, r["youtube"])
-                    _dl_file = audit.data_dir(cfg) / "videos" \
-                        / f"{stem}.mp4"
+                    _dl_file = youtube_video_path(cfg, stem)
                     if _dl_file.exists():
                         _record_video_format(cfg, _dl_file)
                         _record_video_source(
@@ -4946,7 +4947,14 @@ def selective_cleanup(cfg, keys, include_exports=False,
 # ---------------------------------------------------------------- video wall
 
 DEMO_DIR = HERE / "demo-videos"
-YTDLP_CANDIDATES = [str(Path.home() / "workspace/.venvs/chemescribe/bin/yt-dlp")]
+YTDLP_CANDIDATES = [
+    str(HERE / "bin" / "yt-dlp.exe"),
+    str(HERE / "yt-dlp.exe"),
+    str(Path(sys.executable).resolve().parent / "yt-dlp.exe"),
+    str(Path(sys.executable).resolve().parent / "Scripts" / "yt-dlp.exe"),
+    str(Path(sys.executable).resolve().parent / "yt-dlp"),
+    str(Path.home() / "workspace/.venvs/chemescribe/bin/yt-dlp"),
+]
 
 
 def generated_demo_dir(cfg):
@@ -5122,16 +5130,28 @@ def demo_mode_status(cfg, course_id=None):
     return demo_mode.demo_mode_status(cfg, course_id=course_id)
 
 
+def invalidate_scan_cache():
+    """Clear cached Canvas course/assignment/submission scan results immediately."""
+    with _SCAN_LOCK:
+        _SCAN["at"] = 0.0
+        _SCAN["targets"] = []
+        _SCAN["subs"] = {}
+        _SCAN["rosters"] = {}
+
+
 def demo_mode_setup(cfg, course_id):
     import demo_mode
     res = demo_mode.demo_mode_setup(cfg, course_id=course_id)
+    invalidate_scan_cache()
     kick_auto("Demo Mode enabled")
     return res
 
 
 def demo_mode_remove(cfg, course_id):
     import demo_mode
-    return demo_mode.demo_mode_remove(cfg, course_id=course_id)
+    res = demo_mode.demo_mode_remove(cfg, course_id=course_id)
+    invalidate_scan_cache()
+    return res
 
 
 def wall_students(cfg, local_only=False):
@@ -5198,7 +5218,7 @@ def wall_students(cfg, local_only=False):
         try:
             parsed = audit.parse_package(html_text)
         except Exception:  # noqa: BLE001 - tampered/broken HTML still needs video wall + YouTube download
-            parsed = {"verification": {}, "grading_grades": {}, "summary_grades": {}}
+            parsed = {"verification": {}, "grading_grades": {}, "summary_grades": {}, "timed_lines": []}
         ver = parsed.get("verification") or {}
         grades = parsed.get("grading_grades") or parsed.get("summary_grades") or {}
         check = store_get(checks, key, uid) or {}
@@ -5208,7 +5228,7 @@ def wall_students(cfg, local_only=False):
         local = youtube_video_file(cfg, key, uid)
         out.append({
             "id": key, "user_id": uid,
-            "name": _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg"), courses.get(key)),
+            "name": _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg") or check.get("pkg"), courses.get(key)),
             "context": context.get(key) or "",
             "course_name": courses.get(key),
             "assignment_name": assignments.get(key),
@@ -5221,7 +5241,7 @@ def wall_students(cfg, local_only=False):
             else None,
             "video_proxy_url": _proxy_url_for(local, "/media/local")
             if local.exists() else None,
-            "youtube": ver.get("youtube_link"),
+            "youtube": _extract_any_youtube_url(html_text, ver),
             "downloaded": local.exists(),
             "duration_s": ver.get("duration_s"),
             "completeness": grades.get("completeness"),
@@ -5235,7 +5255,7 @@ def wall_students(cfg, local_only=False):
             "pkg_mismatch": pkg_mismatch(exp, ver.get("pkg")),
             "critique": _grading_text(html_text),
             "transcript": [{"t": t, "text": text}
-                           for t, text in parsed["timed_lines"]
+                           for t, text in (parsed.get("timed_lines") or [])
                            if t is not None],
         })
     out.extend(load_demo_students(cfg, finals, examined))
@@ -5790,23 +5810,38 @@ def submissions_view(cfg, local_only=False, attempts=False):
                 continue
             key = s["key"]
             seen.add(key)
-            rows.append({**s, "id": key, "downloaded": key in local,
-                         **extra(key, s["user_id"])})
+            ex = extra(key, s["user_id"])
+            rows.append({
+                **s,
+                "id": key,
+                "downloaded": key in local,
+                "user_name": _demo_persona_name(
+                    s.get("user_name") or f"Student {s['user_id']}",
+                    ex.get("pkg"),
+                    s.get("course_name"),
+                ),
+                **ex,
+            })
     for key, p in local.items():
         if key not in seen:
             t = targets.get((p["course_id"], p["assignment_id"])) or {}
             ix = index.get(key) or {}
+            cname = t.get("course_name") or ix.get("course_name")
+            ex = extra(key, p["user_id"])
             rows.append({"user_id": p["user_id"], "id": key, "key": key,
                          "course_id": p["course_id"],
-                         "course_name": t.get("course_name")
-                         or ix.get("course_name"),
+                         "course_name": cname,
                          "assignment_id": p["assignment_id"],
                          "assignment_name": t.get("assignment_name")
                          or ix.get("assignment_name"),
-                         "user_name": ix.get("user_name"),
+                         "user_name": _demo_persona_name(
+                             ix.get("user_name") or f"Student {p['user_id']}",
+                             ex.get("pkg"),
+                             cname,
+                         ),
                          "workflow_state": None, "attempt": None,
                          "submitted_at": ix.get("submitted_at"),
-                         "downloaded": True, **extra(key, p["user_id"])})
+                         "downloaded": True, **ex})
     if attempts:
         fmt_map = read_json_file(
             _state_file(cfg, "attempt-formats.json"), {})

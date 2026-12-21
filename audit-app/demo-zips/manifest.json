@@ -1,9 +1,9 @@
 {
   "version": "v1",
-  "marker": "<!-- besttake-demo:v1 -->",
+  "marker": "[Best Take Demo v1]",
   "live_demo_assignment": {
     "name": "LIVE DEMO: Evaporator",
-    "description": "<!-- besttake-demo:v1 --><p>Live presentation demo slot (intentionally left empty for live recording and grading).</p>",
+    "description": "<p class=\"besttake-demo-v1\">[Best Take Demo v1]</p><p>Live presentation demo slot (intentionally left empty for live recording and grading).</p>",
     "points_possible": 10
   },
   "submissions": [

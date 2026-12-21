@@ -244,5 +244,141 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
 
 
 
+
+
+class TestV90BugFixesRegression(unittest.TestCase):
+    def test_canvas_stripped_html_comment_still_detected_and_cleaned_up(self):
+        """Bug #1: Canvas strips HTML comments; visible marker + Sandbox name fallback must catch duplicates and prune underscore keys."""
+        with tempfile.TemporaryDirectory() as td:
+            ddir = Path(td)
+            cfg = {
+                "canvas_base_url": "https://canvas.example.edu",
+                "canvas_token": "tok",
+                "data_dir": str(ddir),
+            }
+            # Real Teacher Audit uses underscore unit_keys: course_assignment_user
+            dl_state = {
+                "500_101_9216": {"submitted_at": "2026-12-20T00:00:00Z"},
+                "500_102_9216": {"submitted_at": "2026-12-20T00:00:00Z"},
+                "500_103_9001": {"submitted_at": "2026-12-20T00:00:00Z"},
+                "888_201_3333": {"submitted_at": "2026-12-20T00:00:00Z"},
+            }
+            (ddir / "download-state.json").write_text(json.dumps(dl_state), encoding="utf-8")
+            (ddir / "audit-results.json").write_text(json.dumps({
+                "500_101_9216": {"ok": True},
+                "500_101_9216::a1": {"ok": True},
+                "888_201_3333": {"ok": True},
+            }), encoding="utf-8")
+            (ddir / "attempt-formats.json").write_text(json.dumps({"500_101_9216": {}}), encoding="utf-8")
+
+            deleted = []
+            def fake_req(method, path, payload=None):
+                if method == "GET" and path == "/api/v1/courses/500":
+                    return {"id": 500, "name": "cocc's Sandbox 001", "course_code": "SBX"}
+                if method == "DELETE":
+                    deleted.append(path)
+                    return {}
+                raise AssertionError(f"Unexpected {method} {path}")
+
+            def fake_fetch(path):
+                if path == "/api/v1/courses/500/assignments":
+                    return [
+                        # Old duplicate whose HTML comment was stripped by Canvas
+                        {"id": 101, "name": "Demo MEB HW1: Adiabatic Mixing Chamber", "description": "<p>Best Take Demo Mode assignment.</p>"},
+                        # Second duplicate with Canvas-safe visible marker
+                        {"id": 102, "name": "Demo MEB HW1: Adiabatic Mixing Chamber", "description": '<p class="besttake-demo-v1">[Best Take Demo v1]</p>'},
+                        # Real unmarked assignment in same sandbox must NOT be touched
+                        {"id": 103, "name": "My Real Sandbox Test", "description": "<p>Keep me</p>"},
+                    ]
+                raise AssertionError(path)
+
+            res = demo_mode.demo_mode_remove(cfg, 500, _req_fn=fake_req, _fetch_fn=fake_fetch)
+            self.assertEqual(set(deleted), {"/api/v1/courses/500/assignments/101", "/api/v1/courses/500/assignments/102"})
+            rem_dl = json.loads((ddir / "download-state.json").read_text(encoding="utf-8"))
+            self.assertNotIn("500_101_9216", rem_dl)
+            self.assertNotIn("500_102_9216", rem_dl)
+            self.assertIn("500_103_9001", rem_dl)
+            self.assertIn("888_201_3333", rem_dl)
+            rem_res = json.loads((ddir / "audit-results.json").read_text(encoding="utf-8"))
+            self.assertNotIn("500_101_9216", rem_res)
+            self.assertNotIn("500_101_9216::a1", rem_res)
+            self.assertIn("888_201_3333", rem_res)
+
+    def test_demo_marker_is_canvas_sanitizer_safe(self):
+        """Bug #1: DEMO_MARKER must not be an HTML comment that Canvas strips."""
+        self.assertFalse(demo_mode.DEMO_MARKER.strip().startswith("<!--"))
+
+    def test_submissions_view_applies_demo_persona_names(self):
+        """Bug #2: submissions_view must map Sandbox Test Student to distinct demo persona names."""
+        with tempfile.TemporaryDirectory() as td:
+            ddir = Path(td)
+            cfg = {"data_dir": str(ddir)}
+            dl_dir = ddir / "downloads" / "500" / "101" / "9216"
+            dl_dir.mkdir(parents=True)
+            (dl_dir / "submission.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+            (dl_dir / "audio.webm").write_bytes(b"fake")
+            (ddir / "package-index.json").write_text(json.dumps({
+                "500_101_9216": {
+                    "user_name": "Test Student",
+                    "course_name": "cocc's Sandbox 001",
+                    "assignment_name": "Demo MEB HW1: Adiabatic Mixing Chamber",
+                }
+            }), encoding="utf-8")
+            (ddir / "audit-results.json").write_text(json.dumps({
+                "500_101_9216": {"pkg": "meb-hw1-mixing v1", "ok": True}
+            }), encoding="utf-8")
+            rows = web.submissions_view(cfg, local_only=True)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["user_name"], "Maya Patel (Demo)")
+
+    def test_wall_students_survives_tampered_html_and_extracts_youtube(self):
+        """Bug #4: wall_students must not KeyError on tampered HTML and must extract YouTube link via _extract_any_youtube_url."""
+        with tempfile.TemporaryDirectory() as td:
+            ddir = Path(td)
+            cfg = {"data_dir": str(ddir)}
+            dl_dir = ddir / "downloads" / "500" / "101" / "9216"
+            dl_dir.mkdir(parents=True)
+            (dl_dir / "submission.html").write_text(
+                "<html><body>TAMPERED https://youtu.be/dQw4w9WgXcQ</body></html>",
+                encoding="utf-8",
+            )
+            (dl_dir / "audio.webm").write_bytes(b"fake")
+            (ddir / "package-index.json").write_text(json.dumps({
+                "500_101_9216": {"user_name": "Test Student", "course_name": "Sandbox 001"}
+            }), encoding="utf-8")
+            with mock.patch.object(web.audit, "parse_package", side_effect=ValueError("tampered")):
+                rows = web.wall_students(cfg, local_only=True)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["youtube"], "https://youtu.be/dQw4w9WgXcQ")
+            self.assertEqual(rows[0]["transcript"], [])
+
+    def test_download_youtube_medium_sanitizes_colon_and_passes_ffmpeg_location(self):
+        """Bug #4: download_youtube_medium must sanitize Windows-illegal colons and pass --ffmpeg-location."""
+        with tempfile.TemporaryDirectory() as td:
+            ddir = Path(td)
+            cfg = {"data_dir": str(ddir)}
+            seen_cmds = []
+
+            def fake_run(cmd, **kwargs):
+                seen_cmds.append(cmd)
+                # Create the expected sanitized mp4 file
+                target = ddir / "videos" / "500_101_9216.mp4"
+                target.write_bytes(b"mp4data")
+                return mock.Mock(returncode=0, stdout="", stderr="")
+
+            with mock.patch.object(web, "find_ytdlp", return_value="/usr/bin/yt-dlp"),                  mock.patch.object(web.audit, "find_ffmpeg", return_value="/opt/bin/ffmpeg"),                  mock.patch("subprocess.run", side_effect=fake_run):
+                res = web.download_youtube_medium(cfg, "500:101:9216", "https://youtu.be/dQw4w9WgXcQ")
+            self.assertTrue(res["file"].endswith("500_101_9216.mp4"))
+            self.assertIn("--ffmpeg-location", seen_cmds[0])
+            self.assertIn("/opt/bin/ffmpeg", seen_cmds[0])
+
+    def test_page_html_removes_legacy_test_examples_and_disables_enable_when_active(self):
+        """Bug #1 & #5: Section 4 Test examples removed; Enable Demo Mode disabled when active."""
+        page_html = (HERE / "templates/page.html").read_text(encoding="utf-8")
+        self.assertNotIn("<h3>Test examples</h3>", page_html)
+        self.assertNotIn('id="gendemos"', page_html)
+        self.assertIn("enBtn.disabled=Boolean(d.active)", page_html)
+
+
 if __name__ == "__main__":
     unittest.main()

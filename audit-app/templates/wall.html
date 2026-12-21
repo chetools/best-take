@@ -86,7 +86,7 @@ input[type=range]{accent-color:var(--accent-hi);cursor:pointer}
 #viewctl label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:500;color:var(--ink-2)}
 #viewctl select,#viewctl input{margin:0}
 #viewctl #fstudent{width:175px}
-.course-ms-pop{position:relative;display:inline-flex;align-items:center}.ms-pop-menu{position:absolute;top:100%;left:0;margin-top:4px;z-index:80;min-width:240px;max-width:340px;max-height:260px;overflow-y:auto;background:#fff;color:#14171c;border:1px solid #cfd6df;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px;display:flex;flex-direction:column;gap:4px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebf0;padding-bottom:4px;margin-bottom:4px;font-size:12px}.ms-pop-head button{background:none;border:0;color:#b8001b;font-size:11.5px;padding:0 4px;cursor:pointer}label.ms-pop-item{display:flex!important;align-items:center;gap:8px;font-size:12.5px;color:#14171c;cursor:pointer;margin:0;padding:2px 0;line-height:1.3}label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
+.course-ms-pop{position:relative;display:inline-flex;align-items:center}.ms-pop-menu{position:absolute;top:100%;left:0;margin-top:4px;z-index:80;min-width:240px;max-width:340px;max-height:260px;overflow-y:auto;background:#fff;color:#14171c;border:1px solid #cfd6df;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px;display:flex;flex-direction:column;gap:4px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebf0;padding-bottom:4px;margin-bottom:4px;font-size:12px}.ms-pop-head button{background:none;border:0;color:#b8001b;font-size:11.5px;padding:0 4px;cursor:pointer}#viewctl label.ms-pop-item,label.ms-pop-item{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:8px;font-size:12.5px;color:#14171c;cursor:pointer;margin:0;padding:2px 0;line-height:1.3}#viewctl label.ms-pop-item input[type=checkbox],label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
 .vctl-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
 #morefilters-btn .mf-dot{display:none;background:var(--accent-hi);color:#0b1520;font-size:11px;font-weight:700;padding:0 5px;border-radius:10px;line-height:1.45}
 #morefilters-btn .mf-dot.on{display:inline-block}
@@ -403,10 +403,16 @@ function fictProfileW(seed){
 }
 function canonStudentKeyW(s){
   if(!s) return "0";
-  if(s.user_id!=null && String(s.user_id).trim()) return String(s.user_id).trim();
-  const id=String(s.id||"").trim();
-  if(s.source!=="demo" && id.includes(":")) return id.split(":").pop()||id;
-  return id || String(s.name||"0");
+  const nm=String(s.name||"").trim();
+  let base="";
+  if(s.user_id!=null && String(s.user_id).trim()) base=String(s.user_id).trim();
+  else {
+    const id=String(s.id||"").trim();
+    if(s.source!=="demo" && id.includes(":")) base=id.split(":").pop()||id;
+    else base=id || nm || "0";
+  }
+  if(nm && /\(demo\)$/i.test(nm)) return base+"|"+nm.toLowerCase();
+  return base;
 }
 function buildFictRegistryW(){
   const realKeys=new Set(), demoKeys=new Set();
