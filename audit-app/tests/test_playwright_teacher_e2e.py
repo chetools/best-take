@@ -164,7 +164,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
         web.invalidate_scan_cache()
 
         # Seed a time mark on Maya's submission so the dedicated Marks column is exercised
-        web.save_marks(cls.cfg, "9001:5001:4642940", [{"t": 12.5, "note": "Clear mass balance setup"}])
+        web.add_mark_entry(cls.cfg, "9001:5001:4642940", name="Maya Patel (Demo)", email="test@demo.example", t=12.5, note="Clear mass balance setup")
 
         # Run auto_pipeline ONCE before opening browser: verifies 404 resilience + demo MP4 creation
         cls.auto_res = web.auto_pipeline(cls.cfg)
