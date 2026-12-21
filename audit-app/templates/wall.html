@@ -86,7 +86,7 @@ input[type=range]{accent-color:var(--accent-hi);cursor:pointer}
 #viewctl label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:500;color:var(--ink-2)}
 #viewctl select,#viewctl input{margin:0}
 #viewctl #fstudent{width:175px}
-.course-ms-pop{position:relative;display:inline-flex;align-items:center}.ms-pop-menu{position:absolute;top:100%;left:0;margin-top:4px;z-index:80;min-width:240px;max-width:340px;max-height:260px;overflow-y:auto;background:#fff;color:#14171c;border:1px solid #cfd6df;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px;display:flex;flex-direction:column;gap:4px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebf0;padding-bottom:4px;margin-bottom:4px;font-size:12px}.ms-pop-head button{background:none;border:0;color:#b8001b;font-size:11.5px;padding:0 4px;cursor:pointer}.ms-pop-item{display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;margin:0}.ms-pop-item input{width:auto;margin:0}
+.course-ms-pop{position:relative;display:inline-flex;align-items:center}.ms-pop-menu{position:absolute;top:100%;left:0;margin-top:4px;z-index:80;min-width:240px;max-width:340px;max-height:260px;overflow-y:auto;background:#fff;color:#14171c;border:1px solid #cfd6df;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px;display:flex;flex-direction:column;gap:4px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebf0;padding-bottom:4px;margin-bottom:4px;font-size:12px}.ms-pop-head button{background:none;border:0;color:#b8001b;font-size:11.5px;padding:0 4px;cursor:pointer}label.ms-pop-item{display:flex!important;align-items:center;gap:8px;font-size:12.5px;color:#14171c;cursor:pointer;margin:0;padding:2px 0;line-height:1.3}label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
 .vctl-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
 #morefilters-btn .mf-dot{display:none;background:var(--accent-hi);color:#0b1520;font-size:11px;font-weight:700;padding:0 5px;border-radius:10px;line-height:1.45}
 #morefilters-btn .mf-dot.on{display:inline-block}
@@ -291,7 +291,7 @@ html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!import
         <div id="fcourse" class="ms-pop-menu" hidden></div>
       </div>
       <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
-      <label>Student <input type="text" id="fstudent" placeholder="Search name or ID…"></label>
+      <label>Student <input type="text" id="fstudent" list="fstudent_list" autocomplete="off" placeholder="Type to narrow students…"></label><datalist id="fstudent_list"></datalist>
       <label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
       <label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
       <button class="secondary" id="fdir" title="Reverse sort order">Ascending ↑</button>
@@ -757,6 +757,12 @@ function syncViewOptionsW(){
   const hws=[...new Set(STUDENTS.filter(s=>!(VIEW.courses&&VIEW.courses.length) || VIEW.courses.includes(s.course_name))
     .map(s=>s.assignment_name).filter(Boolean))].sort();
   VIEW.hw=setOptsW("fhw",hws,"All homework",VIEW.hw);
+  const dl=$("fstudent_list");
+  if(dl){
+    const pool=STUDENTS.filter(s=>(!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name))&&(!VIEW.hw||s.assignment_name===VIEW.hw));
+    const names=[...new Set(pool.map(s=>s.name).filter(Boolean))].sort();
+    dl.innerHTML=names.map(n=>'<option value="'+esc(n)+'"></option>').join("");
+  }
 }
 function updateMoreFiltersBadge(){
   const n=(VIEW.from?1:0)+(VIEW.to?1:0)+(VIEW.graded!=="all"?1:0)+(VIEW.group!=="none"?1:0);

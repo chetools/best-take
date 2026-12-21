@@ -111,11 +111,11 @@ tr.attnote td{background:#f9fbfc;color:var(--ink-3);font-size:12px;padding-left:
 td .stuname{color:var(--link);font-weight:600;text-decoration:none}
 td .stuname:hover{color:var(--link-hi);text-decoration:underline}
 .gb-layout{margin-top:12px}
-#gbtargets{display:grid;grid-template-columns:repeat(auto-fit,minmax(520px,1fr));gap:14px;align-items:start}
+#gbtargets{column-width:440px;column-gap:14px}
 .gb-layout.has-preview{display:grid;grid-template-columns:minmax(480px,1.02fr) minmax(420px,.98fr);gap:18px;align-items:start}
-.gb-layout.has-preview #gbtargets{display:block}
+.gb-layout.has-preview #gbtargets{column-count:1}
 .gb-layout.has-preview .gb-course{margin-bottom:12px}
-.gb-course{border:1px solid var(--border);border-radius:var(--radius);margin:0;overflow:hidden;background:var(--surface)}
+.gb-course{border:1px solid var(--border);border-radius:var(--radius);margin:0 0 14px;overflow:hidden;background:var(--surface);break-inside:avoid;-webkit-column-break-inside:avoid;page-break-inside:avoid}
 .gb-course:last-child{margin-bottom:0}
 .gb-course-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--border)}
 .gb-course-head h3{margin:0;font-size:14px;font-weight:650;color:var(--ink)}
@@ -184,7 +184,7 @@ th{white-space:nowrap;font-size:12px}
 #activitylog .k-download{color:#8ec5fc}#activitylog .k-check{color:#ffd98a}#activitylog .k-video{color:#c9b0ff}#activitylog .k-auto{color:#7ee2a8}
 #privbtn{background:rgba(255,255,255,.1);color:#edf2f7;border:1px solid rgba(255,255,255,.22);margin:0;padding:6px 12px;font-size:12.5px;min-height:32px}
 #privbtn:hover{background:rgba(255,255,255,.18)}
-.course-ms{margin:6px 0 10px}.course-ms .ms-head{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:4px}.course-ms .ms-links button{background:none;border:0;color:var(--link);font-size:11.5px;padding:0 4px;margin:0;cursor:pointer;min-height:auto}.course-ms .ms-box{border:1px solid var(--border);border-radius:6px;background:var(--surface);padding:6px 8px;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}.course-ms .ms-item{display:flex;align-items:center;gap:6px;font-size:12.5px;margin:0;cursor:pointer;font-weight:400}.course-ms .ms-item input{width:auto;margin:0}
+.course-ms-pop{position:relative;margin:0}#viewctl .course-ms-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:var(--radius);padding:5px 8px;font-size:13px;min-height:32px;margin-top:3px;font-weight:400;cursor:pointer}.ms-pop-menu{position:absolute;top:100%;left:0;right:0;min-width:240px;margin-top:4px;z-index:80;max-height:260px;overflow-y:auto;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:8px;display:flex;flex-direction:column;gap:5px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:5px;margin-bottom:2px;font-size:12px}.ms-pop-head button{background:none;border:0;color:var(--link);font-size:11.5px;padding:0 4px;margin:0;cursor:pointer;min-height:auto}#viewctl label.ms-pop-item{display:flex!important;align-items:center;gap:8px;font-size:12.5px;color:var(--ink);cursor:pointer;margin:0;padding:2px 0;line-height:1.3}#viewctl label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
 .demobox{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fafbfc}.demobox h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.demobox .demo-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
@@ -295,12 +295,13 @@ document.addEventListener("click",async e=>{
 <aside class="filter-panel" aria-label="Table filters and view">
 <div class="filter-panel-head"><h3>Filters &amp; view</h3></div>
 <div id="viewctl">
-<div class="course-ms">
-  <div class="ms-head"><span>Courses</span><span class="ms-links"><button type="button" id="fcourseall">All</button><button type="button" id="fcourseclr">Clear</button></span></div>
-  <div id="fcourse" class="ms-box"><span class="mut">All courses</span></div>
+<div class="course-ms-pop">
+  <label style="margin:0;font-size:12px;color:var(--ink-2);display:block">Course</label>
+  <button type="button" class="course-ms-btn" id="fcoursebtn" aria-expanded="false"><span id="fcourselbl">All courses</span><span>▾</span></button>
+  <div id="fcourse" class="ms-pop-menu" hidden></div>
 </div>
 <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
-<label>Student <input type="text" id="fstudent" placeholder="name or ID contains…"></label>
+<label>Student <input type="text" id="fstudent" list="fstudent_list" autocomplete="off" placeholder="type to narrow students…"></label><datalist id="fstudent_list"></datalist>
 <label>Submitted from <input type="date" id="ffrom"></label>
 <label>Submitted to <input type="date" id="fto"></label>
 <div class="filter-pair">
@@ -883,21 +884,37 @@ function setOptsS(id, vals, allLabel, cur){
     all.map(x=>'<option value="'+esc(x)+'"'+(x===cur?" selected":"")+">"+esc(x)+"</option>").join("");
   return cur;
 }
+function updateCourseBtnS(){
+  const lbl=$("fcourselbl"); if(!lbl) return;
+  const n=(VIEW.courses||[]).length;
+  lbl.textContent=n===0?"All courses":(n===1?VIEW.courses[0]:n+" courses selected");
+}
 function renderCourseChecksS(courses){
   const box=$("fcourse"); if(!box) return;
   const all=[...new Set([...courses, ...(VIEW.courses||[])])].filter(Boolean).sort();
-  if(!all.length){ box.innerHTML='<span class="mut">No courses yet</span>'; return; }
-  box.innerHTML=all.map(c=>{
-    const chk=(VIEW.courses||[]).includes(c)?" checked":"";
-    return '<label class="ms-item"><input type="checkbox" value="'+esc(c)+'"'+chk+'><span>'+esc(c)+'</span></label>';
-  }).join("");
+  if(!all.length){ box.innerHTML='<span class="mut">No courses yet</span>'; updateCourseBtnS(); return; }
+  box.innerHTML='<div class="ms-pop-head"><strong>Filter courses</strong><span><button type="button" id="fcourseall">All</button><button type="button" id="fcourseclr">Clear</button></span></div>'+
+    all.map(c=>{
+      const chk=(VIEW.courses||[]).includes(c)?" checked":"";
+      return '<label class="ms-pop-item"><input type="checkbox" value="'+esc(c)+'"'+chk+'><span>'+esc(c)+'</span></label>';
+    }).join("");
   box.querySelectorAll("input[type=checkbox]").forEach(cb=>{
     cb.onchange=()=>{
       VIEW.courses=[...box.querySelectorAll("input[type=checkbox]:checked")].map(x=>x.value);
       VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
-      saveView(); renderSubs();
+      saveView(); updateCourseBtnS(); renderSubs();
     };
   });
+  const ca=$("fcourseall"), cc=$("fcourseclr");
+  if(ca) ca.onclick=()=>{ VIEW.courses=[...all]; VIEW.course=all.length===1?all[0]:""; saveView(); renderSubs(); };
+  if(cc) cc.onclick=()=>{ VIEW.courses=[]; VIEW.course=""; saveView(); renderSubs(); };
+  updateCourseBtnS();
+}
+function syncStudentListS(){
+  const dl=$("fstudent_list"); if(!dl) return;
+  const pool=SUBS.filter(s=>(!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name))&&(!VIEW.hw||s.assignment_name===VIEW.hw));
+  const names=[...new Set(pool.map(s=>nameOfS(s)).filter(Boolean))].sort();
+  dl.innerHTML=names.map(n=>'<option value="'+esc(n)+'"></option>').join("");
 }
 function syncViewOptionsS(){
   const courses=[...new Set(SUBS.map(s=>s.course_name).filter(Boolean))].sort();
@@ -905,6 +922,7 @@ function syncViewOptionsS(){
   const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length) || VIEW.courses.includes(s.course_name))
     .map(s=>s.assignment_name).filter(Boolean))].sort();
   VIEW.hw=setOptsS("fhw",hws,"All homework",VIEW.hw);
+  syncStudentListS();
 }
 function paintViewControlsS(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
@@ -915,9 +933,11 @@ function paintViewControlsS(){
   const fa=$("fattempts"); if(fa) fa.value=ATTMODE;
 }
 function bindViewS(){
-  const ca=$("fcourseall"), cc=$("fcourseclr");
-  if(ca) ca.onclick=()=>{ const box=$("fcourse"); VIEW.courses=[...box.querySelectorAll("input[type=checkbox]")].map(x=>x.value); VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:""; saveView(); renderSubs(); };
-  if(cc) cc.onclick=()=>{ VIEW.courses=[]; VIEW.course=""; saveView(); renderSubs(); };
+  const cbtn=$("fcoursebtn"), cbox=$("fcourse");
+  if(cbtn && cbox){
+    cbtn.onclick=e=>{ e.stopPropagation(); const open=cbox.hidden; cbox.hidden=!open; cbtn.setAttribute("aria-expanded", open?"true":"false"); };
+    document.addEventListener("click", e=>{ if(!cbox.hidden && !cbox.contains(e.target) && !cbtn.contains(e.target)){ cbox.hidden=true; cbtn.setAttribute("aria-expanded","false"); } });
+  }
   $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
   $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
   $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };

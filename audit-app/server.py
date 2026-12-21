@@ -294,7 +294,7 @@ class Handler(_web.BaseHTTPRequestHandler):
         elif u.path == "/api/redownload/status":
             self._send(200, _web.redownload_status())
         elif u.path == "/api/demo-mode/status":
-            cid = qs.get("course_id", [None])[0]
+            cid = (q.get("course_id") or [None])[0]
             self._send(200, _web.demo_mode_status(cfg, course_id=cid))
         elif u.path == "/api/student-sandbox/status":
             self._send(200, _sandbox.sandbox_status(cfg))

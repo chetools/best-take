@@ -4116,6 +4116,7 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
             def _vid_priority(st_item):
                 integ = str(st_item.get("integrity") or "").lower()
                 return 0 if ("fail" in integ) else 1
+            todo_vids = []
             for st in sorted(students, key=_vid_priority):
                 if st["source"] == "demo" or not st.get("youtube"):
                     continue
@@ -4133,24 +4134,37 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                                                 st["user_id"]),
                         st["youtube"]):
                     continue
+                todo_vids.append(st)
+            _vid_state_lock = threading.Lock()
+            def _dl_one_vid(st):
                 log_activity("video", "video download started — "
                                       f"{st['name']}")
                 try:
                     video_fn(cfg, st["id"], st["youtube"])
                     _dl_file = audit.data_dir(cfg) / "videos" \
                         / f"{st['id']}.mp4"
-                    if _dl_file.exists():
-                        _record_video_format(cfg, _dl_file)
-                        _record_video_source(
-                            cfg, _dl_file,
-                            audit.youtube_video_id(st["youtube"]))
-                    outcome["got"] += 1
+                    with _vid_state_lock:
+                        if _dl_file.exists():
+                            _record_video_format(cfg, _dl_file)
+                            _record_video_source(
+                                cfg, _dl_file,
+                                audit.youtube_video_id(st["youtube"]))
+                        outcome["got"] += 1
                     log_activity("video", "video downloaded — "
                                           f"{st['name']}")
                 except Exception as e:  # noqa: BLE001 - counted, continues
-                    outcome["failed"] += 1
+                    with _vid_state_lock:
+                        outcome["failed"] += 1
                     log_activity("video", "video download failed — "
                                           f"{st['name']}: {e}")
+            if len(todo_vids) <= 1:
+                for st in todo_vids:
+                    _dl_one_vid(st)
+            else:
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor(
+                        max_workers=min(4, len(todo_vids))) as _vpool:
+                    list(_vpool.map(_dl_one_vid, todo_vids))
             # Previous attempts' videos too (v35): each attempt's
             # own YouTube link, stored under its attempt file name
             # so its acoustic cross-check can run.
@@ -5066,6 +5080,27 @@ _YT_URL_SCAN_RE = re.compile(
 )
 
 
+_DEMO_PKG_PERSONA = {
+    "meb-hw1-mixing": "Maya Patel (Demo)",
+    "meb-hw2-heater": "Devon Brooks (Demo)",
+    "meb-hw3-splitter": "Priya Nair (Demo)",
+    "thermo-hw1-firstlaw": "Maya Patel (Demo)",
+    "thermo-hw2-isothermal": "Alex Rivera (Demo)",
+    "thermo-hw3-carnot": "Devon Brooks (Demo)",
+}
+
+
+def _demo_persona_name(raw_name, pkg_name, course_name=None):
+    """Give Sandbox Test Student demo submissions distinct display names."""
+    rn = str(raw_name or "").strip()
+    cn = str(course_name or "").lower()
+    if rn.lower() in ("test student", "student", "") or "sandbox" in cn:
+        base = str(pkg_name or "").strip().split(" ")[0].lower()
+        if base in _DEMO_PKG_PERSONA and (rn.lower() == "test student" or rn.lower().startswith("student ")):
+            return _DEMO_PKG_PERSONA[base]
+    return raw_name
+
+
 def _extract_any_youtube_url(html_text, ver=None):
     """Return a valid YouTube link from verification metadata or anywhere in the HTML.
 
@@ -5173,7 +5208,7 @@ def wall_students(cfg, local_only=False):
         local = youtube_video_file(cfg, key, uid)
         out.append({
             "id": key, "user_id": uid,
-            "name": names.get(key) or f"Student {uid}",
+            "name": _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg"), courses.get(key)),
             "context": context.get(key) or "",
             "course_name": courses.get(key),
             "assignment_name": assignments.get(key),

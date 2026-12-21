@@ -196,11 +196,11 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
                 web.auto_pipeline(cfg, download_fn=lambda: [], checks_fn=lambda: None, video_fn=fake_video_fn)
 
             self.assertEqual(
-                downloaded_order,
-                [
+                set(downloaded_order),
+                {
                     ("1:1:30", "https://www.youtube.com/watch?v=bbbbbbbbbbb"),
                     ("1:1:10", "https://youtu.be/aaaaaaaaaaa"),
-                ],
+                },
             )
 
     def test_openrouter_model_catalog_includes_muse_ember_and_cost_badges(self):
@@ -234,6 +234,14 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
         self.assertIn("openAuthorModal", pkg_html)
         self.assertIn("meta/muse-ember-1.1", pkg_html)
         self.assertIn("0.7x", pkg_html)
+        # v90 rev2 UI fixes: dropdown checklist, student datalist, masonry brick wall, demo personas
+        self.assertIn('id="fcoursebtn"', page_html)
+        self.assertIn('id="fstudent_list"', page_html)
+        self.assertIn('id="fstudent_list"', wall_html)
+        self.assertIn("column-width:440px", page_html)
+        self.assertEqual(web._demo_persona_name("Test Student", "meb-hw1-mixing v1", "Sandbox 001"), "Maya Patel (Demo)")
+        self.assertEqual(web._demo_persona_name("Real Student", "meb-hw1-mixing v1", "CHE 3025"), "Real Student")
+
 
 
 if __name__ == "__main__":
