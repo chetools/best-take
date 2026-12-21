@@ -3873,6 +3873,9 @@ def wall_attempts(cfg, key):
                              if local.exists() else None,
                 "video_proxy_url": _proxy_url_for(
                     local, "/media/local") if local.exists() else None,
+                "video_keyframes": mp4_keyframes(local) if local.exists() else [],
+                "video_proxy_keyframes": _proxy_keyframes_for(local)
+                                         if local.exists() else [],
                 "youtube": _extract_any_youtube_url(html_text, ver),
                 "downloaded": local.exists(),
                 "duration_s": ver.get("duration_s"),
@@ -5100,6 +5103,9 @@ def load_demo_students(cfg, finals=None, examined=None):
             out.append({**st, "video_url": "/media/demo/" + st["video_file"],
                         "video_proxy_url": _proxy_url_for(
                             d / st["video_file"], "/media/demo"),
+                        "video_keyframes": mp4_keyframes(d / st["video_file"]),
+                        "video_proxy_keyframes": _proxy_keyframes_for(
+                            d / st["video_file"]),
                         "youtube": None, "downloaded": True,
                         "score": grades_total(st),
                         # View fields (v29): test examples belong to
@@ -5199,6 +5205,13 @@ def demo_mode_remove(cfg, course_id):
     return res
 
 
+def demo_mode_wipe_sandbox(cfg, course_id):
+    import demo_mode
+    res = demo_mode.demo_mode_wipe_sandbox(cfg, course_id=course_id)
+    invalidate_scan_cache()
+    return res
+
+
 def wall_students(cfg, local_only=False):
     """Students for the video wall: real downloaded packages first
     (video = the locally downloaded YouTube file when present), then
@@ -5286,6 +5299,9 @@ def wall_students(cfg, local_only=False):
             else None,
             "video_proxy_url": _proxy_url_for(local, "/media/local")
             if local.exists() else None,
+            "video_keyframes": mp4_keyframes(local) if local.exists() else [],
+            "video_proxy_keyframes": _proxy_keyframes_for(local)
+            if local.exists() else [],
             "youtube": _extract_any_youtube_url(html_text, ver),
             "downloaded": local.exists(),
             "duration_s": ver.get("duration_s"),
@@ -5320,7 +5336,8 @@ from media import (  # noqa: E402,F401
     _video_source_current, _refresh_stale_video, PROXY_SUFFIX,
     PROXY_MAX_WIDTH, PROXY_MAX_FPS, video_proxy_path, _video_fps,
     make_video_proxy, _proxy_fresh, ensure_video_proxy,
-    queue_missing_proxies, _proxy_url_for, download_youtube_medium,
+    queue_missing_proxies, _proxy_url_for, mp4_keyframes,
+    _proxy_keyframes_for, download_youtube_medium,
 )
 
 

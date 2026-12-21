@@ -1452,7 +1452,78 @@ function playAfterSeek(v){
   v.addEventListener("seeked",onSeeked);
   setTimeout(()=>finish(true),1500);
 }
-function seekFrac(v,f){
+function nearestKeyframe(kfs, t){
+  if(!kfs || !kfs.length) return t;
+  let lo=0, hi=kfs.length-1;
+  if(t<=kfs[0]) return kfs[0];
+  if(t>=kfs[hi]) return kfs[hi];
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(kfs[mid]<t) lo=mid+1; else hi=mid;
+  }
+  const prev=kfs[lo-1], cur=kfs[lo];
+  return (t-prev <= cur-t) ? prev : cur;
+}
+function videoKeyframes(v){
+  if(!v) return [];
+  let s=null;
+  if(v===$("zv") && zoomId){
+    s=(ATT.on ? ATT.rows : STUDENTS).find(x=>x.id===zoomId) || STUDENTS.find(x=>x.id===zoomId);
+  } else {
+    const id=tileIdOf(v);
+    if(id!==null) s=(ATT.on ? ATT.rows : STUDENTS).find(x=>x.id===id) || STUDENTS.find(x=>x.id===id);
+  }
+  if(!s) return [];
+  const src=v.currentSrc || v.src || "";
+  if(s.video_proxy_url && src.endsWith(s.video_proxy_url.split("/").pop())
+      && Array.isArray(s.video_proxy_keyframes) && s.video_proxy_keyframes.length){
+    return s.video_proxy_keyframes;
+  }
+  return Array.isArray(s.video_keyframes) ? s.video_keyframes : [];
+}
+function assignScrubSeek(v, targetSec, useKeyframes){
+  if(!v || !v.duration) return;
+  const clamped=Math.min(v.duration, Math.max(0, targetSec));
+  let t=clamped;
+  if(useKeyframes){
+    const kfs=videoKeyframes(v);
+    if(kfs.length){
+      t=Math.min(v.duration, Math.max(0, nearestKeyframe(kfs, clamped)));
+      v._kfSettledFrac=t/v.duration;
+    } else {
+      v._kfSettledFrac=undefined;
+    }
+    if(v._lastScrubKf!==undefined && Math.abs(v._lastScrubKf-t)<0.005) return;
+    v._lastScrubKf=t;
+  } else {
+    v._kfSettledFrac=undefined;
+    v._lastScrubKf=undefined;
+  }
+  if(v.seeking){
+    v._pendingScrubTime=t;
+    if(!v._scrubCoalesceHook){
+      v._scrubCoalesceHook=true;
+      v.addEventListener("seeked",()=>{
+        if(v._pendingScrubTime!==undefined){
+          const next=v._pendingScrubTime;
+          v._pendingScrubTime=undefined;
+          if(Math.abs(v.currentTime-next)>=0.005) v.currentTime=next;
+        }
+      });
+    }
+    return;
+  }
+  v._pendingScrubTime=undefined;
+  v.currentTime=t;
+}
+function clearScrubState(v){
+  if(!v) return;
+  v._pendingScrubTime=undefined;
+  v._lastScrubKf=undefined;
+}
+let _SCRUBBING=false;
+function seekFrac(v,f,scrub){
+  const isScrub=Boolean(scrub||_SCRUBBING);
   // The intended fraction is recorded on the element (v65):
   // while it is unlanded the badge shows it (never a reset
   // 0%) and the reconciler owes the tile recovery toward
@@ -1464,6 +1535,7 @@ function seekFrac(v,f){
   // (v69). The seeked handler in bindTiles discharges the
   // target once the tile lands on it.
   v._targetFrac=f; v._stallWindow=undefined; v._posSettled=undefined;
+  if(!isScrub){ v._kfSettledFrac=undefined; v._lastScrubKf=undefined; v._pendingScrubTime=undefined; }
   // A freshly rendered tile has no metadata yet (duration 0),
   // so a seek aimed at it is remembered on the element and
   // applied when loadedmetadata fires, instead of being
@@ -1471,7 +1543,11 @@ function seekFrac(v,f){
   // with render() and then seeks — every tile used to land
   // back at 0 because the seek ran before any duration
   // existed).
-  if(v.duration){ v.currentTime=f*v.duration; return; }
+  if(v.duration){
+    if(isScrub){ assignScrubSeek(v, f*v.duration, true); }
+    else { v.currentTime=f*v.duration; }
+    return;
+  }
   v._wantFrac=f;
   if(v._fracHook) return;
   v._fracHook=true;
@@ -1540,13 +1616,14 @@ function refreshTileGrade(id){
   const fin= s.final_score!=null? ' · final '+s.final_score+" / 10" : "";
   b.textContent="grade "+g+fin;
 }
-function setFracAll(f){
+function setFracAll(f,scrub){
   // v69: the master fraction is desired state — recorded
   // and persisted (the attempts view is a per-student
   // detour and does not move the wall's position) — then
   // expressed on every tile through the seek plumbing.
   if(!ATT.on){ WALLSTATE.frac=f; saveWallState(); }
-  vids().forEach(v=>seekFrac(v,f));
+  const prev=_SCRUBBING; if(scrub) _SCRUBBING=true;
+  try{ vids().forEach(v=>seekFrac(v,f)); } finally { _SCRUBBING=prev; }
   $("scrub").value=Math.round(f*1000); $("pctlabel").textContent=Math.round(f*100)+"%";
 }
 function effFrac(v){
@@ -1863,7 +1940,9 @@ function reconcileTile(v, now){
     if(drift>tol
         && !(v._posSettled!==undefined
              && Math.abs(v._posSettled-WALLSTATE.frac)<=0.06
-             && Math.abs(frac(v)-v._posSettled)<=0.06))
+             && Math.abs(frac(v)-v._posSettled)<=0.06)
+        && !(v.paused && v._kfSettledFrac!==undefined
+             && Math.abs(frac(v)-v._kfSettledFrac)<=0.06))
       seekFrac(v, WALLSTATE.frac);
   }
   // Rule 6 — a tile that never got its frame (v52): the
@@ -1961,11 +2040,13 @@ $("zseek").addEventListener("change",e=>{ ZSEEK.flush(); e.target.blur(); });
 // that fraction of its own length (one video width of travel
 // = the whole take), and the position bar follows through
 // syncZBar. The left button is untouched.
-function seekZoomFrac(f){
+function seekZoomFrac(f,scrub){
   const zv=$("zv"); if(!zv.duration) return;
-  zv.currentTime=Math.min(1,Math.max(0,f))*zv.duration;
+  const t=Math.min(1,Math.max(0,f))*zv.duration;
+  if(scrub){ assignScrubSeek(zv, t, true); }
+  else { clearScrubState(zv); zv._kfSettledFrac=undefined; zv.currentTime=t; }
 }
-function seekGate(apply){
+function seekGate(apply, onFlush){
   // Coalesce a stream of seek requests (v43). A scrub drag
   // produces a seek per pointer movement — far more than
   // the media pipeline can service: each seek to an
@@ -1976,7 +2057,7 @@ function seekGate(apply){
   // at most one seek per interval, always delivers the
   // latest position, and flush() delivers it at once.
   let last=0, timer=null, pending=null;
-  const issue=f=>{ last=Date.now(); apply(f); };
+  const issue=f=>{ last=Date.now(); apply(f, true); };
   return {
     push(f){ pending=f;
       const wait=200-(Date.now()-last);
@@ -1985,11 +2066,12 @@ function seekGate(apply){
         timer=null;
         if(pending!==null){ issue(pending); pending=null; } }, wait); } },
     flush(){ if(timer){ clearTimeout(timer); timer=null; }
-      if(pending!==null){ issue(pending); pending=null; } }
+      if(pending!==null){ issue(pending); pending=null; }
+      if(onFlush) onFlush(); }
   };
 }
-const WALLSEEK=seekGate(f=>setFracAll(f));
-const ZSEEK=seekGate(f=>seekZoomFrac(f));
+const WALLSEEK=seekGate((f,scrub)=>setFracAll(f,scrub), ()=>vids().forEach(clearScrubState));
+const ZSEEK=seekGate((f,scrub)=>seekZoomFrac(f,scrub), ()=>clearScrubState($("zv")));
 // Seek timing for the zoom video's reconciler rules
 // (v61): the same fields the wall tiles carry, so the
 // reconciler treats the zoom video exactly like a tile.

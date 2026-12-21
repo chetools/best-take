@@ -504,5 +504,95 @@ class TestGradebookDeletedAssignmentResilience(unittest.TestCase):
             self.assertEqual(web._SCAN["targets"], [])
 
 
+
+
+class WipeSandboxTests(unittest.TestCase):
+    def test_wipe_sandbox_rejects_non_sandbox_course(self):
+        import demo_mode
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {"data_dir": td, "canvas_base_url": "https://canvas.example.edu", "canvas_token": "tok"}
+            def fake_req(method, path, payload=None):
+                return {"id": 999, "name": "CHE 3025 Fluid Mechanics", "course_code": "CHE3025"}
+            with self.assertRaises(ValueError):
+                demo_mode.demo_mode_wipe_sandbox(cfg, 999, _req_fn=fake_req, _fetch_fn=lambda _p: [])
+
+    def test_wipe_sandbox_deletes_all_assignments_and_prunes_only_sandbox_local_state(self):
+        import demo_mode
+        with tempfile.TemporaryDirectory() as td:
+            ddir = Path(td)
+            cfg = {"data_dir": td, "canvas_base_url": "https://canvas.example.edu", "canvas_token": "tok"}
+            # Seed local state with sandbox keys (underscore + colon + orphan) AND a real course key
+            (ddir / "audit-results.json").write_text(json.dumps({
+                "500_101_9216": {"ok": True},
+                "500_999_9216::a1": {"ok": False},
+                "500:888:9216": {"ok": True},
+                "777_201_4444": {"ok": True},
+            }), encoding="utf-8")
+            (ddir / "final-grades.json").write_text(json.dumps({
+                "500_101_9216": 9.5,
+                "777_201_4444": 10.0,
+            }), encoding="utf-8")
+            # Seed downloads and videos folders
+            (ddir / "downloads" / "500_101_9216").mkdir(parents=True)
+            (ddir / "downloads" / "500" / "999").mkdir(parents=True)
+            (ddir / "downloads" / "777_201_4444").mkdir(parents=True)
+            (ddir / "videos").mkdir(parents=True)
+            (ddir / "videos" / "cached_yt.mp4").write_bytes(b"video")
+
+            deleted_paths = []
+            def fake_req(method, path, payload=None):
+                if method == "GET" and path == "/api/v1/courses/500":
+                    return {"id": 500, "name": "cocc's Sandbox 001", "course_code": "SBX001"}
+                if method == "DELETE":
+                    deleted_paths.append(path)
+                    return {"deleted": True}
+                raise AssertionError(f"Unexpected {method} {path}")
+
+            def fake_fetch(path):
+                if path == "/api/v1/courses/500/assignments":
+                    return [
+                        {"id": 101, "name": "Demo MEB HW1"},
+                        {"id": 102, "name": "Old Stray Test Assignment"},
+                    ]
+                return []
+
+            res = demo_mode.demo_mode_wipe_sandbox(cfg, 500, _req_fn=fake_req, _fetch_fn=fake_fetch)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["deleted_count"], 2)
+            self.assertEqual(deleted_paths, [
+                "/api/v1/courses/500/assignments/101",
+                "/api/v1/courses/500/assignments/102",
+            ])
+            # Verify sandbox local keys removed, real course kept, backups created, videos untouched
+            results_after = json.loads((ddir / "audit-results.json").read_text(encoding="utf-8"))
+            self.assertEqual(list(results_after.keys()), ["777_201_4444"])
+            finals_after = json.loads((ddir / "final-grades.json").read_text(encoding="utf-8"))
+            self.assertEqual(list(finals_after.keys()), ["777_201_4444"])
+            self.assertTrue((ddir / "audit-results.json.pre-demo-reset.bak").exists())
+            self.assertFalse((ddir / "downloads" / "500_101_9216").exists())
+            self.assertFalse((ddir / "downloads" / "500").exists())
+            self.assertTrue((ddir / "downloads" / "777_201_4444").exists())
+            self.assertTrue((ddir / "videos" / "cached_yt.mp4").exists())
+
+    def test_demo_mode_status_reports_total_assignments_and_ui_has_wipe_button(self):
+        import demo_mode
+        cfg = {"canvas_base_url": "https://canvas.example.edu", "canvas_token": "tok"}
+        def fake_fetch(path):
+            if "courses" in path and "assignments" not in path:
+                return [{"id": 500, "name": "cocc's Sandbox 001", "course_code": "SBX001"}]
+            if path == "/api/v1/courses/500/assignments":
+                return [
+                    {"id": 101, "name": "Demo MEB HW1", "description": "[Best Take Demo v1]"},
+                    {"id": 102, "name": "Hand Created Test", "description": ""},
+                ]
+            return []
+        st = demo_mode.demo_mode_status(cfg, course_id=500, _fetch_fn=fake_fetch)
+        self.assertEqual(st["total_assignments"], 2)
+        self.assertEqual(len(st["demo_assignments"]), 1)
+        page_html = (HERE / "templates" / "page.html").read_text(encoding="utf-8")
+        self.assertIn('id="demowipebtn"', page_html)
+        self.assertIn('/api/demo-mode/wipe-sandbox', page_html)
+
+
 if __name__ == "__main__":
     unittest.main()

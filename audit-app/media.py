@@ -13,6 +13,7 @@ standard library only.
 
 import os
 import shutil
+import struct
 import subprocess
 import threading
 from pathlib import Path
@@ -333,6 +334,186 @@ def _proxy_url_for(video_path, route_prefix):
     if _proxy_fresh(video_path):
         return f"{route_prefix}/{video_proxy_path(video_path).name}"
     return None
+
+
+_KF_CACHE_MAX = 512
+_KF_CACHE = {}
+_KF_CACHE_LOCK = threading.Lock()
+
+
+def _iter_mp4_boxes(fh, start, end):
+    """Yield (box_type_bytes, payload_start, box_end) for ISO BMFF boxes in [start, end)."""
+    pos = start
+    while pos + 8 <= end:
+        fh.seek(pos)
+        hdr = fh.read(8)
+        if len(hdr) < 8:
+            break
+        size, btype = struct.unpack(">I4s", hdr)
+        hdr_len = 8
+        if size == 1:
+            ext = fh.read(8)
+            if len(ext) < 8:
+                break
+            size = struct.unpack(">Q", ext)[0]
+            hdr_len = 16
+        elif size == 0:
+            size = end - pos
+        if size < hdr_len:
+            break
+        box_end = min(pos + size, end)
+        yield btype, pos + hdr_len, box_end
+        if box_end <= pos:
+            break
+        pos = box_end
+
+
+def _parse_mp4_keyframes(path):
+    """Pure-Python MP4 sync-sample (stss) keyframe extractor (stdlib struct only).
+
+    Seeks past mdat so large files parse in ~1-2 ms. Returns a sorted list of
+    keyframe timestamps in seconds for the first video track, or [] for
+    fragmented MP4s, non-MP4s (WebM/MKV), or unreadable files.
+    """
+    try:
+        file_size = path.stat().st_size
+    except OSError:
+        return []
+    if file_size < 16:
+        return []
+    try:
+        with open(path, "rb") as fh:
+            moov_span = None
+            has_moof = False
+            for btype, pstart, bend in _iter_mp4_boxes(fh, 0, file_size):
+                if btype == b"moov":
+                    moov_span = (pstart, bend)
+                elif btype == b"moof":
+                    has_moof = True
+            if moov_span is None:
+                return []
+            for ttype, tpstart, tbend in _iter_mp4_boxes(fh, moov_span[0], moov_span[1]):
+                if ttype != b"trak":
+                    continue
+                mdia_span = None
+                for ctype, cpstart, cbend in _iter_mp4_boxes(fh, tpstart, tbend):
+                    if ctype == b"mdia":
+                        mdia_span = (cpstart, cbend)
+                        break
+                if mdia_span is None:
+                    continue
+                timescale = 0
+                is_video = False
+                minf_span = None
+                for mtype, mpstart, mbend in _iter_mp4_boxes(fh, mdia_span[0], mdia_span[1]):
+                    if mtype == b"mdhd":
+                        fh.seek(mpstart)
+                        raw = fh.read(min(32, mbend - mpstart))
+                        if len(raw) >= 16:
+                            ver = raw[0]
+                            if ver == 0 and len(raw) >= 16:
+                                timescale = struct.unpack(">I", raw[12:16])[0]
+                            elif ver == 1 and len(raw) >= 24:
+                                timescale = struct.unpack(">I", raw[20:24])[0]
+                    elif mtype == b"hdlr":
+                        fh.seek(mpstart)
+                        raw = fh.read(min(12, mbend - mpstart))
+                        if len(raw) >= 12 and raw[8:12] == b"vide":
+                            is_video = True
+                    elif mtype == b"minf":
+                        minf_span = (mpstart, mbend)
+                if not is_video or timescale <= 0 or minf_span is None:
+                    continue
+                stbl_span = None
+                for ntype, npstart, nbend in _iter_mp4_boxes(fh, minf_span[0], minf_span[1]):
+                    if ntype == b"stbl":
+                        stbl_span = (npstart, nbend)
+                        break
+                if stbl_span is None:
+                    continue
+                stts_entries = []
+                stss_indices = None
+                for stype, spstart, sbend in _iter_mp4_boxes(fh, stbl_span[0], stbl_span[1]):
+                    if stype == b"stts":
+                        fh.seek(spstart)
+                        hdr = fh.read(8)
+                        if len(hdr) < 8:
+                            continue
+                        count = struct.unpack(">I", hdr[4:8])[0]
+                        max_entries = max(0, (sbend - spstart - 8) // 8)
+                        count = min(count, max_entries)
+                        buf = fh.read(count * 8)
+                        for i in range(0, len(buf) - 7, 8):
+                            sc, sd = struct.unpack(">II", buf[i:i + 8])
+                            stts_entries.append((sc, sd))
+                    elif stype == b"stss":
+                        fh.seek(spstart)
+                        hdr = fh.read(8)
+                        if len(hdr) < 8:
+                            continue
+                        count = struct.unpack(">I", hdr[4:8])[0]
+                        max_entries = max(0, (sbend - spstart - 8) // 4)
+                        count = min(count, max_entries)
+                        buf = fh.read(count * 4)
+                        stss_indices = [
+                            struct.unpack(">I", buf[i:i + 4])[0]
+                            for i in range(0, len(buf) - 3, 4)
+                        ]
+                if not stts_entries or not stss_indices:
+                    return []
+                if has_moof and len(stss_indices) == 0:
+                    return []
+                targets = sorted(set(i for i in stss_indices if i >= 1))
+                if not targets:
+                    return []
+                keyframes = []
+                t_idx = 0
+                sample_no = 1
+                pts = 0
+                for sc, sd in stts_entries:
+                    if t_idx >= len(targets):
+                        break
+                    end_sample = sample_no + sc
+                    while t_idx < len(targets) and targets[t_idx] < end_sample:
+                        offset = targets[t_idx] - sample_no
+                        kf_pts = pts + offset * sd
+                        keyframes.append(round(kf_pts / timescale, 6))
+                        t_idx += 1
+                    pts += sc * sd
+                    sample_no = end_sample
+                return keyframes
+    except (OSError, struct.error, ValueError):
+        return []
+    return []
+
+
+def mp4_keyframes(video_path):
+    """Return cached sorted MP4 keyframe timestamps (seconds), or [] on fallback."""
+    if not video_path:
+        return []
+    p = Path(video_path)
+    try:
+        st = p.stat()
+    except OSError:
+        return []
+    ckey = (str(p), st.st_mtime_ns, st.st_size)
+    with _KF_CACHE_LOCK:
+        hit = _KF_CACHE.get(ckey)
+        if hit is not None:
+            return list(hit)
+    kfs = _parse_mp4_keyframes(p)
+    with _KF_CACHE_LOCK:
+        if len(_KF_CACHE) >= _KF_CACHE_MAX:
+            _KF_CACHE.pop(next(iter(_KF_CACHE)))
+        _KF_CACHE[ckey] = tuple(kfs)
+    return kfs
+
+
+def _proxy_keyframes_for(video_path):
+    """Return cached MP4 keyframe timestamps for a fresh wall proxy, else []."""
+    if _proxy_fresh(video_path):
+        return mp4_keyframes(video_proxy_path(video_path))
+    return []
 
 
 def download_youtube_medium(cfg, user_id, youtube_url):

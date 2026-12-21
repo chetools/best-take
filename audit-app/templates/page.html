@@ -246,6 +246,7 @@ document.addEventListener("click",async e=>{
     <select id="democourse" style="max-width:300px"><option value="">Loading sandbox courses…</option></select>
     <button id="demoenablebtn" class="secondary" disabled>Enable Demo Mode</button>
     <button id="demoremovebtn" class="danger" disabled>Remove Demo</button>
+    <button id="demowipebtn" class="danger" disabled title="Delete EVERY assignment in the selected Sandbox course and prune all local cached state for that course">Wipe Sandbox</button>
   </div>
   <p class="mut" id="demostatus" style="margin:4px 0 0"></p>
 </div>
@@ -1606,65 +1607,106 @@ refreshSubs(true).catch(()=>{});
 loadStatus().then(()=>{ refreshSubs(); pollActivity(); }).catch(()=>{});
 
 // ---- 1-Click Demo Mode (Sandbox Only, v90) ----
-async function refreshDemoMode(cid){
+let _DEMO_LAST_STATUS=null;
+async function refreshDemoMode(cid, keepStatus){
   const sel=$("democourse"), badge=$("demobadge"), st=$("demostatus"),
-        enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn");
+        enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn"), wipeBtn=$("demowipebtn");
   if(!sel) return;
   try{
     const q=cid?("?course_id="+encodeURIComponent(cid)):"";
     const d=await api("/api/demo-mode/status"+q);
+    _DEMO_LAST_STATUS=d;
     const list=d.sandbox_courses||[];
     if(!list.length){
       sel.innerHTML='<option value="">No Sandbox courses found</option>';
       badge.textContent="No Sandbox"; badge.className="badge";
-      st.textContent=d.reason || "Create or enroll in a Canvas course with 'sandbox' in its name or code to use Demo Mode.";
-      enBtn.disabled=true; rmBtn.disabled=true; return;
+      if(!keepStatus) st.textContent=d.reason || "Create or enroll in a Canvas course with 'sandbox' in its name or code to use Demo Mode.";
+      enBtn.disabled=true; rmBtn.disabled=true;
+      if(wipeBtn){ wipeBtn.disabled=true; wipeBtn.textContent="Wipe Sandbox"; }
+      return;
     }
     sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.selected_course_id?" selected":"")+'>'+esc(c.name)+(c.course_code?" ("+esc(c.course_code)+")":"")+'</option>').join("");
+    const totalAsgs=Number(d.total_assignments||0);
     enBtn.disabled=Boolean(d.active);
     rmBtn.disabled=!d.active;
+    if(wipeBtn){
+      wipeBtn.disabled=false;
+      wipeBtn.textContent="Wipe Sandbox ("+totalAsgs+")";
+    }
     if(d.active){
       badge.textContent="Active ("+(d.demo_assignments||[]).length+" assignments)";
       badge.className="badge ok";
-      st.textContent="Bundled signed ZIPs: "+(d.bundled_zips||0)+" · Active demo assignments in selected sandbox: "+(d.demo_assignments||[]).length;
+      if(!keepStatus) st.textContent="Bundled signed ZIPs: "+(d.bundled_zips||0)+" · Active demo assignments in selected sandbox: "+(d.demo_assignments||[]).length+" · Total assignments in sandbox: "+totalAsgs;
     }else{
       badge.textContent="Off · Sandbox Locked";
       badge.className="badge";
-      st.textContent="Ready ("+(d.bundled_zips||0)+" signed demo ZIPs bundled). Click Enable Demo Mode to populate this Sandbox course.";
+      if(!keepStatus) st.textContent="Ready ("+(d.bundled_zips||0)+" signed demo ZIPs bundled · "+totalAsgs+" assignment(s) currently in sandbox). Click Enable Demo Mode to populate this Sandbox course.";
     }
   }catch(e){
-    if(st) st.textContent="Demo Mode status unavailable: "+(e.message||e);
+    if(st && !keepStatus) st.textContent="Demo Mode status unavailable: "+(e.message||e);
   }
 }
 if($("democourse")){
+  const _setDemoBusy=busy=>{
+    $("demoenablebtn").disabled=busy;
+    $("demoremovebtn").disabled=busy;
+    if($("demowipebtn")) $("demowipebtn").disabled=busy;
+  };
   $("democourse").onchange=e=>refreshDemoMode(e.target.value);
   $("demoenablebtn").onclick=async ()=>{
     const cid=$("democourse").value; if(!cid) return;
-    $("demoenablebtn").disabled=true; $("demoremovebtn").disabled=true;
+    _setDemoBusy(true);
     $("demostatus").textContent="Setting up Demo Mode in Sandbox course…";
     try{
       const r=await api("/api/demo-mode/setup",{course_id:Number(cid)});
-      $("demostatus").textContent="Demo Mode enabled: "+r.submitted_count+" signed ZIP(s) submitted, "+r.total_demo_assignments+" demo assignment(s) ready (LIVE DEMO: Evaporator left empty)."+(r.submit_errors&&r.submit_errors.length?" Errors: "+r.submit_errors.join("; "):"");
-      await refreshDemoMode(cid); await refreshSubs();
+      const msg="Demo Mode enabled: "+r.submitted_count+" signed ZIP(s) submitted, "+r.total_demo_assignments+" demo assignment(s) ready (LIVE DEMO: Evaporator left empty)."+(r.submit_errors&&r.submit_errors.length?" Errors: "+r.submit_errors.join("; "):"");
+      $("demostatus").textContent=msg;
+      await refreshDemoMode(cid, true); await refreshSubs();
     }catch(e){
       $("demostatus").textContent="Demo Mode setup failed: "+(e.message||e);
-      await refreshDemoMode(cid);
+      await refreshDemoMode(cid, true);
     }
   };
   $("demoremovebtn").onclick=async ()=>{
     const cid=$("democourse").value; if(!cid) return;
-    $("demoenablebtn").disabled=true; $("demoremovebtn").disabled=true;
+    _setDemoBusy(true);
     $("demostatus").textContent="Removing stamped demo assignments and pruning matching local state…";
     try{
       const r=await api("/api/demo-mode/remove",{course_id:Number(cid)});
       const lp=r.local_prune||{};
-      $("demostatus").textContent="Removed "+r.deleted_count+" demo assignment(s), pruned "+(lp.pruned_keys||0)+" local key(s) & "+(lp.pruned_folders||0)+" folder(s) (backed up "+(lp.backed_up||[]).length+" file(s)). Real student data untouched.";
-      await refreshDemoMode(cid); await refreshSubs();
+      const msg="Removed "+r.deleted_count+" demo assignment(s), pruned "+(lp.pruned_keys||0)+" local key(s) & "+(lp.pruned_folders||0)+" folder(s) (backed up "+(lp.backed_up||[]).length+" file(s)). Real student data untouched.";
+      $("demostatus").textContent=msg;
+      await refreshDemoMode(cid, true); await refreshSubs();
     }catch(e){
       $("demostatus").textContent="Remove Demo failed: "+(e.message||e);
-      await refreshDemoMode(cid);
+      await refreshDemoMode(cid, true);
     }
   };
+  if($("demowipebtn")){
+    $("demowipebtn").onclick=async ()=>{
+      const sel=$("democourse"), cid=sel.value; if(!cid) return;
+      const cname=sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].textContent:("Course "+cid);
+      const totalAsgs=Number((_DEMO_LAST_STATUS&&_DEMO_LAST_STATUS.total_assignments)||0);
+      const ok=window.confirm(
+        "Wipe Sandbox: delete ALL "+totalAsgs+" assignment(s) (and their submissions) in '" + cname + "' plus all local cached data for this Sandbox course?\n\n"
+        +"Backups (.pre-demo-reset.bak) are created first. Real courses, config.json, and cached YouTube videos are never touched."
+      );
+      if(!ok) return;
+      _setDemoBusy(true);
+      $("demostatus").textContent="Wiping all assignments and local cached state for Sandbox course…";
+      try{
+        const r=await api("/api/demo-mode/wipe-sandbox",{course_id:Number(cid)});
+        const lp=r.local_prune||{};
+        const errs=(r.errors&&r.errors.length)?(" Errors: "+r.errors.join("; ")):"";
+        const msg="Wiped "+r.deleted_count+" assignment(s) from "+r.course_name+", pruned "+(lp.pruned_keys||0)+" local key(s) & "+(lp.pruned_folders||0)+" folder(s) (backed up "+(lp.backed_up||[]).length+" file(s)). Real courses untouched."+errs;
+        $("demostatus").textContent=msg;
+        await refreshDemoMode(cid, true); await refreshSubs();
+      }catch(e){
+        $("demostatus").textContent="Wipe Sandbox failed: "+(e.message||e);
+        await refreshDemoMode(cid, true);
+      }
+    };
+  }
   refreshDemoMode();
 }
 </script></body></html>

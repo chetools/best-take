@@ -254,12 +254,19 @@ def demo_mode_status(cfg: dict, course_id=None, zips_dir: Path | None = None,
             "selected_course_id": None,
             "active": False,
             "demo_assignments": [],
+            "total_assignments": 0,
         }
     sandboxes = list_sandbox_courses(cfg, _fetch_fn=_fetch_fn)
     sel_id = int(course_id) if course_id else (sandboxes[0]["id"] if sandboxes else None)
     demo_asgs = []
+    total_asgs = 0
     if sel_id and any(c["id"] == sel_id for c in sandboxes):
-        demo_asgs = list_demo_assignments(cfg, sel_id, _fetch_fn=_fetch_fn)
+        fetch = _fetch_fn or (lambda p: _canvas_get_all(cfg, p))
+        all_asgs = fetch(f"/api/v1/courses/{sel_id}/assignments") or []
+        total_asgs = len(all_asgs)
+        demo_asgs = list_demo_assignments(
+            cfg, sel_id, _fetch_fn=lambda _p, _a=all_asgs: _a, zips_dir=zips_dir
+        )
     return {
         "ready": bool(sandboxes),
         "bundled_zips": bundled,
@@ -267,6 +274,7 @@ def demo_mode_status(cfg: dict, course_id=None, zips_dir: Path | None = None,
         "selected_course_id": sel_id,
         "active": len(demo_asgs) > 0,
         "demo_assignments": [{"id": a["id"], "name": a["name"]} for a in demo_asgs],
+        "total_assignments": total_asgs,
     }
 
 
@@ -498,6 +506,102 @@ def demo_mode_remove(cfg: dict, course_id, _req_fn=None, _fetch_fn=None) -> dict
     deleted_ids = {d["id"] for d in deleted}
     local_prune = _prune_local_demo_state(cfg, cid, deleted_ids)
 
+    return {
+        "ok": True,
+        "course_id": cid,
+        "course_name": str(course.get("name") or ""),
+        "deleted_assignments": deleted,
+        "deleted_count": len(deleted),
+        "errors": errors,
+        "local_prune": local_prune,
+    }
+
+
+def _key_matches_course(key: str, course_id: int) -> bool:
+    """Return True strictly when a local state key belongs to course_id."""
+    base = str(key).split("::")[0]
+    parts = re.split(r"[:_]", base)
+    if len(parts) < 2:
+        return False
+    try:
+        return int(parts[0]) == int(course_id)
+    except ValueError:
+        return False
+
+
+def _prune_all_local_course_state(cfg: dict, course_id: int) -> dict:
+    """Backup local state files (.pre-demo-reset.bak) and prune ALL local keys/folders for one Sandbox course_id.
+
+    Never touches other courses, config.json, or cached YouTube videos in data/videos/.
+    """
+    ddir = audit.data_dir(cfg)
+    backed_up = []
+    pruned_keys = 0
+    pruned_folders = 0
+    if not ddir.exists():
+        return {"backed_up": backed_up, "pruned_keys": 0, "pruned_folders": 0}
+
+    for fname in STATE_JSON_FILES:
+        fpath = ddir / fname
+        if not fpath.exists():
+            continue
+        bak = ddir / f"{fname}.pre-demo-reset.bak"
+        shutil.copy2(fpath, bak)
+        backed_up.append(bak.name)
+        try:
+            data = json.loads(fpath.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        if isinstance(data, dict):
+            drop = [k for k in data if _key_matches_course(k, course_id)]
+            if drop:
+                for k in drop:
+                    del data[k]
+                pruned_keys += len(drop)
+                fpath.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    dl_dir = ddir / "downloads"
+    if dl_dir.exists():
+        cid_str = str(int(course_id))
+        nested_course = dl_dir / cid_str
+        if nested_course.is_dir():
+            shutil.rmtree(nested_course)
+            pruned_folders += 1
+        prefix = f"{cid_str}_"
+        for child in list(dl_dir.iterdir()):
+            if child.is_dir() and child.name.startswith(prefix):
+                shutil.rmtree(child)
+                pruned_folders += 1
+
+    return {
+        "backed_up": backed_up,
+        "pruned_keys": pruned_keys,
+        "pruned_folders": pruned_folders,
+    }
+
+
+def demo_mode_wipe_sandbox(cfg: dict, course_id, _req_fn=None, _fetch_fn=None) -> dict:
+    """Delete EVERY assignment in a verified Sandbox course and prune ALL local state for that course_id."""
+    cid = int(course_id)
+    course = _verify_sandbox_course(cfg, cid, _req_fn=_req_fn)
+    req = _req_fn or (lambda m, p, payload=None: _canvas_request(cfg, m, p, payload))
+    fetch = _fetch_fn or (lambda p: _canvas_get_all(cfg, p))
+
+    all_asgs = fetch(f"/api/v1/courses/{cid}/assignments") or []
+    deleted = []
+    errors = []
+    for a in all_asgs:
+        aid = a.get("id")
+        if aid is None:
+            continue
+        aname = str(a.get("name") or f"Assignment {aid}")
+        try:
+            req("DELETE", f"/api/v1/courses/{cid}/assignments/{int(aid)}")
+            deleted.append({"id": int(aid), "name": aname})
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{aname} ({aid}): {e}")
+
+    local_prune = _prune_all_local_course_state(cfg, cid)
     return {
         "ok": True,
         "course_id": cid,

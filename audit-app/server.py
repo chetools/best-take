@@ -907,6 +907,11 @@ class Handler(_web.BaseHTTPRequestHandler):
             if not cid:
                 return self._send(400, {"error": "course_id is required"})
             self._send(200, _web.demo_mode_remove(cfg, cid))
+        elif u.path == "/api/demo-mode/wipe-sandbox":
+            cid = body.get("course_id")
+            if not cid:
+                return self._send(400, {"error": "course_id is required"})
+            self._send(200, _web.demo_mode_wipe_sandbox(cfg, cid))
         elif u.path == "/api/demos/remove":
             self._send(200, {"removed": _web.remove_demo_examples(cfg)})
         elif u.path == "/api/student-sandbox/start":
