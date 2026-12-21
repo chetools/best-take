@@ -1832,6 +1832,7 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
       pkg_content_sha256: pkgRow.content_sha256,
       completeness: parsed.completeness,
       accuracy: parsed.accuracy,
+      critique: renderedCritique,
       critique_sha256: critiqueSha256,
       youtube_video_sha256: "none",
       chromaprint_sha256: await chromaprintSha256(job.chromaprint),
@@ -2612,6 +2613,9 @@ async function handleJobStatus(request, env) {
       ? bundle.injection_flags
       : [];
     delete bundle.injection_flags;
+    if (bundle.critique === undefined && typeof row.critique === "string") {
+      bundle.critique = row.critique;
+    }
     out.result = bundle;
     // 2.7.0: the code holder also receives the stored transcript
     // and the stored fingerprint, so the submission package can be

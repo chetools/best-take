@@ -784,6 +784,9 @@ try {
     assert.equal(liveRes.status, 200);
     assert.equal(liveRes.data.status, "ready");
     assert.equal(updateCalls, 0);
+    assert.equal(typeof liveRes.data.result.critique, "string");
+    assert.ok(liveRes.data.result.critique.length > 0);
+    assert.equal(sha256(liveRes.data.result.critique), liveRes.data.result.critique_sha256);
 
     // Claimed job with expired non-millisecond ISO lease: must execute 0 UPDATEs and report queued
     const row = db._tables.jobs.find((j) => j.job_id === created.data.job_id);
