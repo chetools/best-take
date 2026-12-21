@@ -196,6 +196,7 @@ input.fin.diff{background:#fff8e6;border-color:#d4a72c}
 td,pre,.mut{overflow-wrap:anywhere}
 th{white-space:nowrap;font-size:12px}
 #spinner{display:none;position:fixed;top:10px;right:16px;z-index:120;pointer-events:none;background:var(--nav);color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.22);margin:0}
+.col-pop[hidden],#coltip[hidden]{display:none!important}
 .col-pop-sort{display:flex;gap:5px;padding-bottom:6px;border-bottom:1px solid var(--border)}
 .col-pop-sort button{flex:1;margin:0;padding:4px 6px;min-height:26px;font-size:11.5px}
 .col-pop-sort button.active{background:#17436e;color:#fff;border-color:#17436e}
@@ -1171,7 +1172,7 @@ function bindViewS(){
   });
   window.addEventListener("scroll", e=>{
     const pop=$("colpop");
-    if(pop && !pop.hidden && !pop.contains(e.target)) closeColPop();
+    if(pop && !pop.hidden && !(e.target instanceof Node && pop.contains(e.target))) closeColPop();
   }, true);
   window.addEventListener("resize", closeColPop);
   document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeColPop(); });
