@@ -34,8 +34,8 @@ except Exception:
     HAS_PLAYWRIGHT = False
 
 import audit  # noqa: E402
-import server  # noqa: E402
 import web  # noqa: E402
+import server  # noqa: E402
 
 
 class _MockCanvasState:
@@ -169,7 +169,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
         # Run auto_pipeline ONCE before opening browser: verifies 404 resilience + demo MP4 creation
         cls.auto_res = web.auto_pipeline(cls.cfg)
 
-        cls.app_srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.app_srv = server.QuietServer(("127.0.0.1", 0), server.Handler)
         cls.app_url = f"http://127.0.0.1:{cls.app_srv.server_address[1]}"
         cls.app_thread = threading.Thread(target=cls.app_srv.serve_forever, daemon=True)
         cls.app_thread.start()
