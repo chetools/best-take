@@ -701,5 +701,5 @@ async function init(){
   }catch(e){ /* the error line above carries it */ }
 }
 init();
-(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).catch(()=>{});}hb();setInterval(hb,3000);})();
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).then(r=>r.text()).catch(()=>{});}hb();setInterval(hb,3000);})();
 </script></body></html>

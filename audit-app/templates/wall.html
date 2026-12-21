@@ -2854,7 +2854,8 @@ async function load(){
   if(!_browserNoted){ _browserNoted=true;
     try{ fetch("/api/browser-note",{method:"POST",
       headers:{"content-type":"application/json"},
-      body:JSON.stringify({ua:navigator.userAgent})}); }
+      body:JSON.stringify({ua:navigator.userAgent})})
+      .then(r=>r.text()).catch(()=>{}); }
     catch(e){} }
   // Disk-only prefill first (v31): the downloaded takes paint
   // at once, with no Canvas call; the full load that follows

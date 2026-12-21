@@ -1021,6 +1021,8 @@ function openColFilterPop(col, btn){
   html+='<div class="col-pop-actions"><button type="button" class="secondary" id="cp_clr">Clear filter</button><button type="button" id="cp_done">Done</button></div>';
   pop.innerHTML=html;
   pop.hidden=false;
+  pop.dataset.openScrollY=String(window.scrollY);
+  pop.dataset.openScrollX=String(window.scrollX);
   const r=btn.getBoundingClientRect();
   const pw=Math.max(240, pop.offsetWidth||260);
   const ph=pop.offsetHeight||240;
@@ -1172,7 +1174,17 @@ function bindViewS(){
   });
   window.addEventListener("scroll", e=>{
     const pop=$("colpop");
-    if(pop && !pop.hidden && !(e.target instanceof Node && pop.contains(e.target))) closeColPop();
+    if(!pop || pop.hidden) return;
+    if(e.target instanceof Node && pop.contains(e.target)) return;
+    // A scroll event queued before the pop opened (for example the
+    // scroll that brought the filter button into view) can be delivered
+    // after opening; it must not close the pop it predates. Only a
+    // scroll that moves the page from its position at opening closes it.
+    const isDocScroll=(e.target===document || e.target===window);
+    if(isDocScroll && pop.dataset.openScrollY!==undefined
+       && Number(pop.dataset.openScrollY)===window.scrollY
+       && Number(pop.dataset.openScrollX)===window.scrollX) return;
+    closeColPop();
   }, true);
   window.addEventListener("resize", closeColPop);
   document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeColPop(); });
