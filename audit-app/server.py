@@ -293,6 +293,9 @@ class Handler(_web.BaseHTTPRequestHandler):
                 cfg, (q.get("key") or [""])[0])})
         elif u.path == "/api/redownload/status":
             self._send(200, _web.redownload_status())
+        elif u.path == "/api/demo-mode/status":
+            cid = qs.get("course_id", [None])[0]
+            self._send(200, _web.demo_mode_status(cfg, course_id=cid))
         elif u.path == "/api/student-sandbox/status":
             self._send(200, _sandbox.sandbox_status(cfg))
         elif u.path == "/api/student-sandbox/seed.json":
@@ -894,6 +897,16 @@ class Handler(_web.BaseHTTPRequestHandler):
             started = _web.start_demo_generation(cfg)
             self._send(200, {"started": started,
                              "already_running": not started})
+        elif u.path == "/api/demo-mode/setup":
+            cid = body.get("course_id")
+            if not cid:
+                return self._send(400, {"error": "course_id is required"})
+            self._send(200, _web.demo_mode_setup(cfg, cid))
+        elif u.path == "/api/demo-mode/remove":
+            cid = body.get("course_id")
+            if not cid:
+                return self._send(400, {"error": "course_id is required"})
+            self._send(200, _web.demo_mode_remove(cfg, cid))
         elif u.path == "/api/demos/remove":
             self._send(200, {"removed": _web.remove_demo_examples(cfg)})
         elif u.path == "/api/student-sandbox/start":

@@ -1,0 +1,59 @@
+{
+  "version": "v1",
+  "marker": "<!-- besttake-demo:v1 -->",
+  "live_demo_assignment": {
+    "name": "LIVE DEMO: Evaporator",
+    "description": "<!-- besttake-demo:v1 --><p>Live presentation demo slot (intentionally left empty for live recording and grading).</p>",
+    "points_possible": 10
+  },
+  "submissions": [
+    {
+      "file": "01-MEB-HW1-Maya-A-Classroom.zip",
+      "assignment_name": "Demo MEB HW1: Adiabatic Mixing Chamber",
+      "pkg": "meb-hw1-mixing v1",
+      "student_label": "Maya (Classroom, A)"
+    },
+    {
+      "file": "02-MEB-HW2-Devon-Bplus-DormErase.zip",
+      "assignment_name": "Demo MEB HW2: Feed Heater Energy Balance",
+      "pkg": "meb-hw2-heater v1",
+      "student_label": "Devon (Dorm, B+)"
+    },
+    {
+      "file": "03-MEB-HW3-Priya-Take1-BelowFloor.zip",
+      "assignment_name": "Demo MEB HW3: Recycle Splitter Balance",
+      "pkg": "meb-hw3-splitter v1",
+      "student_label": "Priya Take 1 (Below Floor)"
+    },
+    {
+      "file": "04-MEB-HW3-Priya-Take2-A-StudyRoom.zip",
+      "assignment_name": "Demo MEB HW3: Recycle Splitter Balance",
+      "pkg": "meb-hw3-splitter v1",
+      "student_label": "Priya Take 2 (Study Room, A)"
+    },
+    {
+      "file": "05-Thermo-HW1-Maya-A-Classroom.zip",
+      "assignment_name": "Demo Thermo HW1: First Law Open System",
+      "pkg": "thermo-hw1-firstlaw v1",
+      "student_label": "Maya (Classroom, A)"
+    },
+    {
+      "file": "06-Thermo-HW2-Alex-Raw-WalkToStop.zip",
+      "assignment_name": "Demo Thermo HW2: Isothermal Compression",
+      "pkg": "thermo-hw2-isothermal v1",
+      "student_label": "Alex Take 1 (Raw)"
+    },
+    {
+      "file": "07-Thermo-HW2-Alex-Trimmed-BestTake.zip",
+      "assignment_name": "Demo Thermo HW2: Isothermal Compression",
+      "pkg": "thermo-hw2-isothermal v1",
+      "student_label": "Alex Take 2 (Trimmed Best Take)"
+    },
+    {
+      "file": "08-Thermo-HW3-Devon-Bplus-Dorm.zip",
+      "assignment_name": "Demo Thermo HW3: Carnot Heat Engine",
+      "pkg": "thermo-hw3-carnot v1",
+      "student_label": "Devon (Dorm, B+)"
+    }
+  ]
+}

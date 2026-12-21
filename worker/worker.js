@@ -1443,6 +1443,7 @@ const OPENROUTER_SYSTEM_PREAMBLE = [
 
 const DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5";
 const ALLOWED_OPENROUTER_MODELS = [
+  "meta/muse-ember-1.1",
   "anthropic/claude-haiku-5.5",
   "anthropic/claude-sonnet-5.5",
   "deepseek/deepseek-v4.1-flash",

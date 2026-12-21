@@ -86,6 +86,7 @@ input[type=range]{accent-color:var(--accent-hi);cursor:pointer}
 #viewctl label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:500;color:var(--ink-2)}
 #viewctl select,#viewctl input{margin:0}
 #viewctl #fstudent{width:175px}
+.course-ms-pop{position:relative;display:inline-flex;align-items:center}.ms-pop-menu{position:absolute;top:100%;left:0;margin-top:4px;z-index:80;min-width:240px;max-width:340px;max-height:260px;overflow-y:auto;background:#fff;color:#14171c;border:1px solid #cfd6df;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px;display:flex;flex-direction:column;gap:4px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e6ebf0;padding-bottom:4px;margin-bottom:4px;font-size:12px}.ms-pop-head button{background:none;border:0;color:#b8001b;font-size:11.5px;padding:0 4px;cursor:pointer}.ms-pop-item{display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;margin:0}.ms-pop-item input{width:auto;margin:0}
 .vctl-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
 #morefilters-btn .mf-dot{display:none;background:var(--accent-hi);color:#0b1520;font-size:11px;font-weight:700;padding:0 5px;border-radius:10px;line-height:1.45}
 #morefilters-btn .mf-dot.on{display:inline-block}
@@ -285,7 +286,10 @@ html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!import
   <div class="wall-topbar">
   <div id="viewctl">
     <div class="vctl-primary">
-      <label>Course <select id="fcourse"><option value="">All courses</option></select></label>
+      <div class="course-ms-pop">
+        <button type="button" class="secondary" id="fcoursebtn" aria-expanded="false">All courses ▾</button>
+        <div id="fcourse" class="ms-pop-menu" hidden></div>
+      </div>
       <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
       <label>Student <input type="text" id="fstudent" placeholder="Search name or ID…"></label>
       <label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
@@ -632,9 +636,11 @@ function syncIntent(v){
 // "graded" means a grade is present (the signed grade, or a
 // teacher final grade).
 const VIEWKEY="ta-view-v1";
-const VIEWDEF={course:"",hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
-let VIEW={...VIEWDEF};
+const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
+let VIEW={...VIEWDEF,courses:[]};
 try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
+if(!Array.isArray(VIEW.courses)) VIEW.courses=VIEW.course?[VIEW.course]:[];
+else if(VIEW.courses.length===0 && VIEW.course) VIEW.courses=[VIEW.course];
 let VIEWLIST=[];
 // ---- Table → wall selection hand-off (v33): when the
 // dashboard's "View selected on wall" activated a ticked set,
@@ -688,7 +694,7 @@ function cmpSortW(a,b){
   return cmpRank(va,vb)*VIEW.dir;
 }
 function matchesW(s){
-  if(VIEW.course && (s.course_name||"")!==VIEW.course) return false;
+  if(VIEW.courses && VIEW.courses.length && !VIEW.courses.includes(s.course_name||"")) return false;
   if(VIEW.hw && (s.assignment_name||"")!==VIEW.hw) return false;
   if(VIEW.student){ const q=VIEW.student.toLowerCase();
     if(!(s.name||"").toLowerCase().includes(q)
@@ -719,10 +725,36 @@ function setOptsW(id, vals, allLabel, cur){
     all.map(x=>'<option value="'+esc(x)+'"'+(x===cur?" selected":"")+">"+esc(x)+"</option>").join("");
   return cur;
 }
+function updateCourseBtnW(){
+  const btn=$("fcoursebtn"); if(!btn) return;
+  const n=(VIEW.courses||[]).length;
+  btn.textContent=n===0?"All courses ▾":(n===1?VIEW.courses[0]+" ▾":n+" courses ▾");
+}
+function renderCourseChecksW(courses){
+  const box=$("fcourse"); if(!box) return;
+  const all=[...new Set([...courses, ...(VIEW.courses||[])])].filter(Boolean).sort();
+  if(!all.length){ box.innerHTML='<span class="mut">No courses yet</span>'; updateCourseBtnW(); return; }
+  box.innerHTML='<div class="ms-pop-head"><strong>Filter courses</strong><span><button type="button" id="wcourseall">All</button><button type="button" id="wcourseclr">Clear</button></span></div>'+
+    all.map(c=>{
+      const chk=(VIEW.courses||[]).includes(c)?" checked":"";
+      return '<label class="ms-pop-item"><input type="checkbox" value="'+esc(c)+'"'+chk+'><span>'+esc(c)+'</span></label>';
+    }).join("");
+  box.querySelectorAll("input[type=checkbox]").forEach(cb=>{
+    cb.onchange=()=>{
+      VIEW.courses=[...box.querySelectorAll("input[type=checkbox]:checked")].map(x=>x.value);
+      VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+      saveView(); updateCourseBtnW(); page=0; render();
+    };
+  });
+  const wa=$("wcourseall"), wc=$("wcourseclr");
+  if(wa) wa.onclick=()=>{ VIEW.courses=[...all]; VIEW.course=all.length===1?all[0]:""; saveView(); page=0; render(); };
+  if(wc) wc.onclick=()=>{ VIEW.courses=[]; VIEW.course=""; saveView(); page=0; render(); };
+  updateCourseBtnW();
+}
 function syncViewOptionsW(){
   const courses=[...new Set(STUDENTS.map(s=>s.course_name).filter(Boolean))].sort();
-  VIEW.course=setOptsW("fcourse",courses,"All courses",VIEW.course);
-  const hws=[...new Set(STUDENTS.filter(s=>!VIEW.course || s.course_name===VIEW.course)
+  renderCourseChecksW(courses);
+  const hws=[...new Set(STUDENTS.filter(s=>!(VIEW.courses&&VIEW.courses.length) || VIEW.courses.includes(s.course_name))
     .map(s=>s.assignment_name).filter(Boolean))].sort();
   VIEW.hw=setOptsW("fhw",hws,"All homework",VIEW.hw);
 }
@@ -733,14 +765,18 @@ function updateMoreFiltersBadge(){
 }
 function paintViewControlsW(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
-  set("fcourse",VIEW.course); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
+  updateCourseBtnW(); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
   set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
   set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
   const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
   updateMoreFiltersBadge();
 }
 function bindViewW(){
-  $("fcourse").onchange=e=>{ VIEW.course=e.target.value; saveView(); page=0; render(); };
+  const cbtn=$("fcoursebtn"), cbox=$("fcourse");
+  if(cbtn && cbox){
+    cbtn.onclick=e=>{ e.stopPropagation(); const open=cbox.hidden; cbox.hidden=!open; cbtn.setAttribute("aria-expanded", open?"true":"false"); };
+    document.addEventListener("click", e=>{ if(!cbox.hidden && !cbox.contains(e.target) && e.target!==cbtn){ cbox.hidden=true; cbtn.setAttribute("aria-expanded","false"); } });
+  }
   $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); page=0; render(); };
   $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); page=0; render(); };
   $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); page=0; render(); };
@@ -751,7 +787,7 @@ function bindViewW(){
     VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade")? -1:1; saveView(); page=0; render(); };
   $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); render(); };
   $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); page=0; render(); };
-  $("freset").onclick=()=>{ VIEW={...VIEWDEF}; saveView(); page=0; render(); };
+  $("freset").onclick=()=>{ VIEW={...VIEWDEF,courses:[]}; saveView(); page=0; render(); };
   const mfb=$("morefilters-btn"), mfp=$("vctlmore");
   if(mfb && mfp){
     mfb.onclick=()=>{

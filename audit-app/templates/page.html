@@ -184,6 +184,8 @@ th{white-space:nowrap;font-size:12px}
 #activitylog .k-download{color:#8ec5fc}#activitylog .k-check{color:#ffd98a}#activitylog .k-video{color:#c9b0ff}#activitylog .k-auto{color:#7ee2a8}
 #privbtn{background:rgba(255,255,255,.1);color:#edf2f7;border:1px solid rgba(255,255,255,.22);margin:0;padding:6px 12px;font-size:12.5px;min-height:32px}
 #privbtn:hover{background:rgba(255,255,255,.18)}
+.course-ms{margin:6px 0 10px}.course-ms .ms-head{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:4px}.course-ms .ms-links button{background:none;border:0;color:var(--link);font-size:11.5px;padding:0 4px;margin:0;cursor:pointer;min-height:auto}.course-ms .ms-box{border:1px solid var(--border);border-radius:6px;background:var(--surface);padding:6px 8px;max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}.course-ms .ms-item{display:flex;align-items:center;gap:6px;font-size:12.5px;margin:0;cursor:pointer;font-weight:400}.course-ms .ms-item input{width:auto;margin:0}
+.demobox{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fafbfc}.demobox h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.demobox .demo-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
 #privbanner .pb-inner{width:96%;max-width:1760px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -224,7 +226,10 @@ document.addEventListener("click",async e=>{
 <label>Canvas address</label><input type="text" id="canvas_base_url">
 <label>Canvas token <span class="mut" id="tokenstate"></span> (stored only in the local config file; leave blank to keep the saved token)</label>
 <input type="password" id="canvas_token" autocomplete="off">
+<details class="howitworks" style="margin:6px 0"><summary>Shared Grading Worker (advanced)</summary>
+<p class="mut" style="margin:4px 0">All faculty share the department Worker via 1-Click Invite Code + personal OpenRouter key on the <a href="/packages">Packages page</a> (no personal Cloudflare account or self-hosted Worker needed).</p>
 <label>Grading Worker address</label><input type="text" id="worker_base_url">
+</details>
 <p><button id="savecfg">Save settings</button>
 <button class="secondary" id="testconn">Test Canvas connection</button>
 <span id="connresult"></span></p>
@@ -234,6 +239,16 @@ document.addEventListener("click",async e=>{
 <p><button class="secondary" id="coursesauto" style="display:none">Reset course ticks to automatic</button></p>
 </details>
 <p class="mut" id="cfgmeta"></p>
+<div class="demobox" id="demomodebox">
+  <h4>Demo Mode <span class="badge" id="demobadge">Sandbox Only</span></h4>
+  <p class="mut" style="margin:0 0 6px">Populate a Canvas <strong>Sandbox</strong> course with 8 signed demo submissions plus an empty <em>LIVE DEMO: Evaporator</em> slot. Remove Demo deletes only <code>&lt;!-- besttake-demo:v1 --&gt;</code> assignments and matching local keys (after <code>.pre-demo-reset.bak</code> backups); real student data and cached YouTube videos are never touched.</p>
+  <div class="demo-row">
+    <select id="democourse" style="max-width:300px"><option value="">Loading sandbox courses…</option></select>
+    <button id="demoenablebtn" class="secondary" disabled>Enable Demo Mode</button>
+    <button id="demoremovebtn" class="danger" disabled>Remove Demo</button>
+  </div>
+  <p class="mut" id="demostatus" style="margin:4px 0 0"></p>
+</div>
 </div><div class="col">
 <h3>Activity</h3>
 <div id="activitylog" aria-live="off"></div>
@@ -280,7 +295,10 @@ document.addEventListener("click",async e=>{
 <aside class="filter-panel" aria-label="Table filters and view">
 <div class="filter-panel-head"><h3>Filters &amp; view</h3></div>
 <div id="viewctl">
-<label>Course <select id="fcourse"><option value="">All courses</option></select></label>
+<div class="course-ms">
+  <div class="ms-head"><span>Courses</span><span class="ms-links"><button type="button" id="fcourseall">All</button><button type="button" id="fcourseclr">Clear</button></span></div>
+  <div id="fcourse" class="ms-box"><span class="mut">All courses</span></div>
+</div>
 <label>Homework <select id="fhw"><option value="">All homework</option></select></label>
 <label>Student <input type="text" id="fstudent" placeholder="name or ID contains…"></label>
 <label>Submitted from <input type="date" id="ffrom"></label>
@@ -748,9 +766,11 @@ function fmtT(s){ if(s==null||isNaN(s)) return ""; s=Math.round(s); return Strin
 // The same stored view drives the video wall; "graded" means a
 // grade is present (the signed grade, or a teacher final grade).
 const VIEWKEY="ta-view-v1";
-const VIEWDEF={course:"",hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
-let VIEW={...VIEWDEF};
+const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
+let VIEW={...VIEWDEF,courses:[]};
 try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
+if(!Array.isArray(VIEW.courses)) VIEW.courses=VIEW.course?[VIEW.course]:[];
+else if(VIEW.courses.length===0 && VIEW.course) VIEW.courses=[VIEW.course];
 let VIEWLIST=[];
 function saveView(){ try{ localStorage.setItem(VIEWKEY,JSON.stringify(VIEW)); }catch(e){} }
 // ---- Table → wall selection + attempts mode (v33) ----
@@ -829,7 +849,7 @@ function cmpSortS(a,b){
   return cmpRank(va,vb)*VIEW.dir;
 }
 function matchesS(s){
-  if(VIEW.course && (s.course_name||"")!==VIEW.course) return false;
+  if(VIEW.courses && VIEW.courses.length && !VIEW.courses.includes(s.course_name||"")) return false;
   if(VIEW.hw && (s.assignment_name||"")!==VIEW.hw) return false;
   if(VIEW.student){ const q=VIEW.student.toLowerCase();
     if(!nameOfS(s).toLowerCase().includes(q)
@@ -863,23 +883,41 @@ function setOptsS(id, vals, allLabel, cur){
     all.map(x=>'<option value="'+esc(x)+'"'+(x===cur?" selected":"")+">"+esc(x)+"</option>").join("");
   return cur;
 }
+function renderCourseChecksS(courses){
+  const box=$("fcourse"); if(!box) return;
+  const all=[...new Set([...courses, ...(VIEW.courses||[])])].filter(Boolean).sort();
+  if(!all.length){ box.innerHTML='<span class="mut">No courses yet</span>'; return; }
+  box.innerHTML=all.map(c=>{
+    const chk=(VIEW.courses||[]).includes(c)?" checked":"";
+    return '<label class="ms-item"><input type="checkbox" value="'+esc(c)+'"'+chk+'><span>'+esc(c)+'</span></label>';
+  }).join("");
+  box.querySelectorAll("input[type=checkbox]").forEach(cb=>{
+    cb.onchange=()=>{
+      VIEW.courses=[...box.querySelectorAll("input[type=checkbox]:checked")].map(x=>x.value);
+      VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+      saveView(); renderSubs();
+    };
+  });
+}
 function syncViewOptionsS(){
   const courses=[...new Set(SUBS.map(s=>s.course_name).filter(Boolean))].sort();
-  VIEW.course=setOptsS("fcourse",courses,"All courses",VIEW.course);
-  const hws=[...new Set(SUBS.filter(s=>!VIEW.course || s.course_name===VIEW.course)
+  renderCourseChecksS(courses);
+  const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length) || VIEW.courses.includes(s.course_name))
     .map(s=>s.assignment_name).filter(Boolean))].sort();
   VIEW.hw=setOptsS("fhw",hws,"All homework",VIEW.hw);
 }
 function paintViewControlsS(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
-  set("fcourse",VIEW.course); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
+  set("fhw",VIEW.hw); set("fstudent",VIEW.student);
   set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
   set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
   const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
   const fa=$("fattempts"); if(fa) fa.value=ATTMODE;
 }
 function bindViewS(){
-  $("fcourse").onchange=e=>{ VIEW.course=e.target.value; saveView(); renderSubs(); };
+  const ca=$("fcourseall"), cc=$("fcourseclr");
+  if(ca) ca.onclick=()=>{ const box=$("fcourse"); VIEW.courses=[...box.querySelectorAll("input[type=checkbox]")].map(x=>x.value); VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:""; saveView(); renderSubs(); };
+  if(cc) cc.onclick=()=>{ VIEW.courses=[]; VIEW.course=""; saveView(); renderSubs(); };
   $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
   $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
   $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
@@ -890,7 +928,7 @@ function bindViewS(){
     VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade")? -1:1; saveView(); renderSubs(); };
   $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); renderSubs(); };
   $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); renderSubs(); };
-  $("freset").onclick=()=>{ VIEW={...VIEWDEF}; saveView(); renderSubs(); };
+  $("freset").onclick=()=>{ VIEW={...VIEWDEF,courses:[]}; saveView(); renderSubs(); };
   $("fattempts").onchange=e=>{ ATTMODE=e.target.value==="previous"? "previous":"latest";
     try{ localStorage.setItem("ta-table-attempts-v1",ATTMODE); }catch(err){}
     refreshSubs(); };
@@ -1575,4 +1613,67 @@ async function refreshUpdateStatus(retry){
 refreshUpdateStatus(true);
 refreshSubs(true).catch(()=>{});
 loadStatus().then(()=>{ refreshSubs(); pollActivity(); }).catch(()=>{});
+
+// ---- 1-Click Demo Mode (Sandbox Only, v90) ----
+async function refreshDemoMode(cid){
+  const sel=$("democourse"), badge=$("demobadge"), st=$("demostatus"),
+        enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn");
+  if(!sel) return;
+  try{
+    const q=cid?("?course_id="+encodeURIComponent(cid)):"";
+    const d=await api("/api/demo-mode/status"+q);
+    const list=d.sandbox_courses||[];
+    if(!list.length){
+      sel.innerHTML='<option value="">No Sandbox courses found</option>';
+      badge.textContent="No Sandbox"; badge.className="badge";
+      st.textContent=d.reason || "Create or enroll in a Canvas course with 'sandbox' in its name or code to use Demo Mode.";
+      enBtn.disabled=true; rmBtn.disabled=true; return;
+    }
+    sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.selected_course_id?" selected":"")+'>'+esc(c.name)+(c.course_code?" ("+esc(c.course_code)+")":"")+'</option>').join("");
+    enBtn.disabled=false;
+    rmBtn.disabled=!d.active;
+    if(d.active){
+      badge.textContent="Active ("+(d.demo_assignments||[]).length+" assignments)";
+      badge.className="badge ok";
+      st.textContent="Bundled signed ZIPs: "+(d.bundled_zips||0)+" · Active demo assignments in selected sandbox: "+(d.demo_assignments||[]).length;
+    }else{
+      badge.textContent="Off · Sandbox Locked";
+      badge.className="badge";
+      st.textContent="Ready ("+(d.bundled_zips||0)+" signed demo ZIPs bundled). Click Enable Demo Mode to populate this Sandbox course.";
+    }
+  }catch(e){
+    if(st) st.textContent="Demo Mode status unavailable: "+(e.message||e);
+  }
+}
+if($("democourse")){
+  $("democourse").onchange=e=>refreshDemoMode(e.target.value);
+  $("demoenablebtn").onclick=async ()=>{
+    const cid=$("democourse").value; if(!cid) return;
+    $("demoenablebtn").disabled=true; $("demoremovebtn").disabled=true;
+    $("demostatus").textContent="Setting up Demo Mode in Sandbox course…";
+    try{
+      const r=await api("/api/demo-mode/setup",{course_id:Number(cid)});
+      $("demostatus").textContent="Demo Mode enabled: "+r.submitted_count+" signed ZIP(s) submitted, "+r.total_demo_assignments+" demo assignment(s) ready (LIVE DEMO: Evaporator left empty)."+(r.submit_errors&&r.submit_errors.length?" Errors: "+r.submit_errors.join("; "):"");
+      await refreshDemoMode(cid); await refreshSubs();
+    }catch(e){
+      $("demostatus").textContent="Demo Mode setup failed: "+(e.message||e);
+      await refreshDemoMode(cid);
+    }
+  };
+  $("demoremovebtn").onclick=async ()=>{
+    const cid=$("democourse").value; if(!cid) return;
+    $("demoenablebtn").disabled=true; $("demoremovebtn").disabled=true;
+    $("demostatus").textContent="Removing stamped demo assignments and pruning matching local state…";
+    try{
+      const r=await api("/api/demo-mode/remove",{course_id:Number(cid)});
+      const lp=r.local_prune||{};
+      $("demostatus").textContent="Removed "+r.deleted_count+" demo assignment(s), pruned "+(lp.pruned_keys||0)+" local key(s) & "+(lp.pruned_folders||0)+" folder(s) (backed up "+(lp.backed_up||[]).length+" file(s)). Real student data untouched.";
+      await refreshDemoMode(cid); await refreshSubs();
+    }catch(e){
+      $("demostatus").textContent="Remove Demo failed: "+(e.message||e);
+      await refreshDemoMode(cid);
+    }
+  };
+  refreshDemoMode();
+}
 </script></body></html>

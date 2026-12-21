@@ -977,7 +977,7 @@ import audit  # noqa: E402
 import updater  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-APP_VERSION = "v89"
+APP_VERSION = "v90"
 CONFIG_PATH = Path(os.environ.get("TEACHER_AUDIT_CONFIG",
                                   HERE / "config.json"))
 
@@ -1436,12 +1436,31 @@ def hw_packages_list(cfg):
     return worker_admin(cfg, "GET", "/admin/packages")
 
 _OPENROUTER_ALLOWED_MODELS = [
+    "meta/muse-ember-1.1",
     "anthropic/claude-haiku-5.5",
     "anthropic/claude-sonnet-5.5",
     "deepseek/deepseek-v4.1-flash",
     "openai/gpt-5.4-mini",
     "google/gemini-3.1-flash-lite-preview",
 ]
+
+_OPENROUTER_MODEL_META = {
+    "meta/muse-ember-1.1": {
+        "label": "Muse Ember 1.1",
+        "price_per_1m": "$0.07/$0.35",
+        "cost_badge": "0.7x",
+    },
+    "anthropic/claude-haiku-5.5": {
+        "label": "Claude Haiku 5.5 (Default)",
+        "price_per_1m": "$0.10/$0.50",
+        "cost_badge": "1x",
+    },
+    "anthropic/claude-sonnet-5.5": {
+        "label": "Claude Sonnet 5.5",
+        "price_per_1m": "$2.00/$10.00",
+        "cost_badge": "20x",
+    },
+}
 
 
 def hw_packages_model_get(cfg):
@@ -1463,6 +1482,7 @@ def hw_packages_model_get(cfg):
             pass
         allowed = resp.get("allowed_models") or list(_OPENROUTER_ALLOWED_MODELS)
         return {"active_model": active, "allowed_models": list(allowed),
+                "model_meta": dict(_OPENROUTER_MODEL_META),
                 "can_change": bool(resp.get("can_change")),
                 "role": resp.get("role"), "cached": False}
     except Exception:
@@ -1470,6 +1490,7 @@ def hw_packages_model_get(cfg):
             or _OPENROUTER_DEFAULT_MODEL
         return {"active_model": cached,
                 "allowed_models": list(_OPENROUTER_ALLOWED_MODELS),
+                "model_meta": dict(_OPENROUTER_MODEL_META),
                 "can_change": False, "role": None, "cached": True}
 
 
@@ -3849,7 +3870,7 @@ def wall_attempts(cfg, key):
                              if local.exists() else None,
                 "video_proxy_url": _proxy_url_for(
                     local, "/media/local") if local.exists() else None,
-                "youtube": ver.get("youtube_link"),
+                "youtube": _extract_any_youtube_url(html_text, ver),
                 "downloaded": local.exists(),
                 "duration_s": ver.get("duration_s"),
                 "completeness": grades.get("completeness"),
@@ -4089,14 +4110,22 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                                       f"{type(e).__name__}: {e}")
                 return
             pruned_map = pruned_videos_store(cfg)
-            for st in students:
+            # v90: Auto-download 480p YouTube videos for ALL submissions with
+            # a valid YouTube link, prioritizing integrity FAILED / check failed
+            # submissions first for immediate forensic review.
+            def _vid_priority(st_item):
+                integ = str(st_item.get("integrity") or "").lower()
+                return 0 if ("fail" in integ) else 1
+            for st in sorted(students, key=_vid_priority):
                 if st["source"] == "demo" or not st.get("youtube"):
+                    continue
+                cur_vid = audit.youtube_video_id(st["youtube"]) or ""
+                if not cur_vid:
                     continue
                 # C4 tombstone guard: never re-download a video that the
                 # professor explicitly pruned unless the student submitted a
                 # different YouTube video ID.
                 p_rec = pruned_map.get(str(st["id"]))
-                cur_vid = audit.youtube_video_id(st["youtube"]) or ""
                 if p_rec and p_rec.get("video_id") == cur_vid:
                     continue
                 if st.get("downloaded") and not _refresh_stale_video(
@@ -5031,6 +5060,45 @@ def _grading_text(html_text):
     return text[:2000]
 
 
+_YT_URL_SCAN_RE = re.compile(
+    r"https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?[^\s\"'<>]+|(?:shorts|live|embed|v)/[^\s\"'<>]+)|youtu\.be/[^\s\"'<>]+)",
+    re.I,
+)
+
+
+def _extract_any_youtube_url(html_text, ver=None):
+    """Return a valid YouTube link from verification metadata or anywhere in the HTML.
+
+    Ensures even tampered or malformed integrity-FAILED packages still surface
+    their YouTube URL for automatic 480p download on scan.
+    """
+    cand = (ver or {}).get("youtube_link")
+    if cand and audit.youtube_video_id(cand):
+        return cand
+    for m in _YT_URL_SCAN_RE.finditer(html_text or ""):
+        u = html.unescape(m.group(0)).rstrip(".,;)")
+        if audit.youtube_video_id(u):
+            return u
+    return None
+
+
+def demo_mode_status(cfg, course_id=None):
+    import demo_mode
+    return demo_mode.demo_mode_status(cfg, course_id=course_id)
+
+
+def demo_mode_setup(cfg, course_id):
+    import demo_mode
+    res = demo_mode.demo_mode_setup(cfg, course_id=course_id)
+    kick_auto("Demo Mode enabled")
+    return res
+
+
+def demo_mode_remove(cfg, course_id):
+    import demo_mode
+    return demo_mode.demo_mode_remove(cfg, course_id=course_id)
+
+
 def wall_students(cfg, local_only=False):
     """Students for the video wall: real downloaded packages first
     (video = the locally downloaded YouTube file when present), then
@@ -5091,10 +5159,13 @@ def wall_students(cfg, local_only=False):
         uid = pkg["user_id"]
         key = pkg["key"]
         roster = rosters.get(pkg["course_id"]) or {}
-        html_text = Path(pkg["html_path"]).read_text(encoding="utf-8")
-        parsed = audit.parse_package(html_text)
-        ver = parsed["verification"]
-        grades = parsed["grading_grades"] or parsed["summary_grades"]
+        html_text = Path(pkg["html_path"]).read_text(encoding="utf-8", errors="replace")
+        try:
+            parsed = audit.parse_package(html_text)
+        except Exception:  # noqa: BLE001 - tampered/broken HTML still needs video wall + YouTube download
+            parsed = {"verification": {}, "grading_grades": {}, "summary_grades": {}}
+        ver = parsed.get("verification") or {}
+        grades = parsed.get("grading_grades") or parsed.get("summary_grades") or {}
         check = store_get(checks, key, uid) or {}
         integrity = _integrity_text(check)
         _split = _split_unit_key(key)
