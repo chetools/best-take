@@ -4442,6 +4442,33 @@ def submission_pkg(cfg, key, uid, check=None):
 
 # ---------------------------------------------------------------- gradebook
 
+class _CanvasAssignmentGone(ValueError):
+    """Raised when Canvas returns 404/410 for an assignment that was
+    deleted after the last scan."""
+    def __init__(self, assignment_id, code):
+        self.assignment_id = assignment_id
+        self.code = code
+        super().__init__(
+            f"Assignment {assignment_id} no longer exists on Canvas "
+            f"(HTTP {code}). Refresh the page to update the list.")
+
+
+def _evict_deleted_target(course_id, assignment_id):
+    """Remove a deleted Canvas assignment from the in-memory scan cache
+    so /api/targets and subsequent exports drop it immediately instead
+    of waiting for SCAN_TTL_S."""
+    cid_s, aid_s = str(course_id), str(assignment_id)
+    with _SCAN_LOCK:
+        _SCAN["targets"] = [
+            t for t in _SCAN["targets"]
+            if not (str(t.get("course_id")) == cid_s
+                    and str(t.get("assignment_id")) == aid_s)
+        ]
+        for k in [k for k in _SCAN["subs"]
+                  if str(k[0]) == cid_s and str(k[1]) == aid_s]:
+            _SCAN["subs"].pop(k, None)
+
+
 def build_gradebook_rows(cfg, course_id=None, assignment_id=None):
     """Rows for one assignment's Canvas Gradebook CSV, plus warnings.
 
@@ -4458,11 +4485,17 @@ def build_gradebook_rows(cfg, course_id=None, assignment_id=None):
     assignment_id = assignment_id or cfg.get("assignment_id")
     if not course_id or not assignment_id:
         raise ValueError("a course and assignment are required")
-    assignment = fetch_assignment_for(cfg, course_id, assignment_id)
-    name = assignment.get("name") or f"Assignment {assignment_id}"
-    points = assignment.get("points_possible")
-    points = 10 if points is None else points
-    subs = fetch_submissions_for(cfg, course_id, assignment_id)
+    try:
+        assignment = fetch_assignment_for(cfg, course_id, assignment_id)
+        name = assignment.get("name") or f"Assignment {assignment_id}"
+        points = assignment.get("points_possible")
+        points = 10 if points is None else points
+        subs = fetch_submissions_for(cfg, course_id, assignment_id)
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            _evict_deleted_target(course_id, assignment_id)
+            raise _CanvasAssignmentGone(assignment_id, e.code) from e
+        raise
     roster = fetch_roster_maps(cfg, course_id)
     checks = results_store(cfg)
     finals = finals_store(cfg)
@@ -4597,17 +4630,29 @@ def gradebook_course_zip(cfg, course_id):
     out_dir = audit.data_dir(cfg) / "gradebook"
     out_dir.mkdir(exist_ok=True)
     buf = io.BytesIO()
+    written = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for t in targets:
-            built = build_gradebook_rows(cfg, t["course_id"],
-                                         t["assignment_id"])
+            try:
+                built = build_gradebook_rows(cfg, t["course_id"],
+                                             t["assignment_id"])
+            except _CanvasAssignmentGone as e:
+                label = t.get("assignment_name") or t["assignment_id"]
+                log_activity(
+                    "auto",
+                    f"gradebook export: skipped deleted assignment "
+                    f"{label} (HTTP {e.code})")
+                continue
             text = gradebook_csv_text(built)
             fname = (f"Grades-{t['course_id']}"
                      f"-{t['assignment_id']}.csv")
             (out_dir / fname).write_text(text, encoding="utf-8")
             z.writestr(fname, text)
-    return buf.getvalue(), f"Grades-course-{course_id}.zip", \
-        len(targets)
+            written += 1
+    if not written:
+        raise ValueError("no active assignments remaining to export "
+                         "in this course")
+    return buf.getvalue(), f"Grades-course-{course_id}.zip", written
 
 
 # ---------------------------------------------------------------- cleanup

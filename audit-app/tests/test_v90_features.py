@@ -380,5 +380,129 @@ class TestV90BugFixesRegression(unittest.TestCase):
         self.assertIn("enBtn.disabled=Boolean(d.active)", page_html)
 
 
+class TestGradebookDeletedAssignmentResilience(unittest.TestCase):
+    def _seed_scan(self, targets, subs=None):
+        import time
+        with web._SCAN_LOCK:
+            web._SCAN["at"] = time.monotonic()
+            web._SCAN["targets"] = list(targets)
+            web._SCAN["subs"] = dict(subs or {})
+
+    def _clear_scan(self):
+        with web._SCAN_LOCK:
+            web._SCAN["at"] = 0.0
+            web._SCAN["targets"] = []
+            web._SCAN["subs"] = {}
+
+    def tearDown(self):
+        self._clear_scan()
+
+    def test_course_zip_skips_404_deleted_assignment_and_evicts_cache(self):
+        import io
+        import urllib.error
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {
+                "data_dir": td,
+                "canvas_base_url": "https://canvas.example.edu",
+                "canvas_token": "tok",
+            }
+            self._seed_scan(
+                [
+                    {"course_id": 101, "course_name": "CHE 3025", "assignment_id": 201, "assignment_name": "HW1", "points_possible": 10},
+                    {"course_id": 101, "course_name": "CHE 3025", "assignment_id": 202, "assignment_name": "HW2 Deleted", "points_possible": 10},
+                ],
+                subs={(101, 201): [], (101, 202): []},
+            )
+
+            def fake_http_json(url, token=None, params=None):
+                if "/assignments/202" in url:
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+                if url.endswith("/assignments/201"):
+                    return {"id": 201, "name": "HW1", "points_possible": 10}
+                if "/assignments/201/submissions" in url:
+                    return [{"user_id": 7, "user": {"id": 7, "sortable_name": "Doe, Jane"}}]
+                if "/sections" in url or "/enrollments" in url:
+                    return []
+                return []
+
+            with mock.patch.object(web, "http_json", side_effect=fake_http_json):
+                data, fname, count = web.gradebook_course_zip(cfg, 101)
+
+            self.assertEqual(fname, "Grades-course-101.zip")
+            self.assertEqual(count, 1)
+            with zipfile.ZipFile(io.BytesIO(data), "r") as z:
+                self.assertEqual(z.namelist(), ["Grades-101-201.csv"])
+            # Deleted assignment 202 must be evicted from _SCAN immediately
+            self.assertEqual([t["assignment_id"] for t in web._SCAN["targets"]], [201])
+            self.assertNotIn((101, 202), web._SCAN["subs"])
+
+    def test_course_zip_raises_when_all_cached_assignments_deleted(self):
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {
+                "data_dir": td,
+                "canvas_base_url": "https://canvas.example.edu",
+                "canvas_token": "tok",
+            }
+            self._seed_scan([
+                {"course_id": 101, "course_name": "CHE 3025", "assignment_id": 202, "assignment_name": "HW2", "points_possible": 10},
+            ])
+
+            def fake_http_json(url, token=None, params=None):
+                raise urllib.error.HTTPError(url, 410, "Gone", {}, None)
+
+            with mock.patch.object(web, "http_json", side_effect=fake_http_json):
+                with self.assertRaises(ValueError) as ctx:
+                    web.gradebook_course_zip(cfg, 101)
+            self.assertIn("no active assignments remaining", str(ctx.exception))
+            self.assertEqual(web._SCAN["targets"], [])
+
+    def test_course_zip_does_not_swallow_500_errors(self):
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {
+                "data_dir": td,
+                "canvas_base_url": "https://canvas.example.edu",
+                "canvas_token": "tok",
+            }
+            self._seed_scan([
+                {"course_id": 101, "course_name": "CHE 3025", "assignment_id": 201, "assignment_name": "HW1", "points_possible": 10},
+            ])
+
+            def fake_http_json(url, token=None, params=None):
+                raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)
+
+            with mock.patch.object(web, "http_json", side_effect=fake_http_json):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    web.gradebook_course_zip(cfg, 101)
+            self.assertEqual(ctx.exception.code, 500)
+
+    def test_single_assignment_build_raises_clean_error_and_evicts_on_404(self):
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {
+                "data_dir": td,
+                "canvas_base_url": "https://canvas.example.edu",
+                "canvas_token": "tok",
+            }
+            self._seed_scan([
+                {"course_id": 101, "course_name": "CHE 3025", "assignment_id": 202, "assignment_name": "HW2", "points_possible": 10},
+            ])
+
+            def fake_http_json(url, token=None, params=None):
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+            with mock.patch.object(web, "http_json", side_effect=fake_http_json):
+                with self.assertRaises(web._CanvasAssignmentGone) as ctx:
+                    web.build_gradebook_rows(cfg, 101, 202)
+            self.assertIn("no longer exists on Canvas", str(ctx.exception))
+            self.assertEqual(web._SCAN["targets"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
