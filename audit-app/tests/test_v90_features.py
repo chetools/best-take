@@ -596,3 +596,87 @@ class WipeSandboxTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestV90TeacherUXAndAutoVideoFixes(unittest.TestCase):
+    def test_demo_persona_maps_by_assignment_before_download(self):
+        # Before ZIP download, pkg_name is None; assignment_name prevents Test Student flash
+        self.assertEqual(
+            web._demo_persona_name("Test Student", None, "cocc's Sandbox 001", "Demo MEB HW1: Adiabatic Mixing Chamber"),
+            "Maya Patel (Demo)",
+        )
+        self.assertEqual(
+            web._demo_persona_name("Test Student", None, "cocc's Sandbox 001", "Demo Thermo HW2: Isothermal Compression"),
+            "Alex Rivera (Demo)",
+        )
+        self.assertEqual(
+            web._demo_persona_name("Test Student", None, "cocc's Sandbox 001", "Demo MEB HW3: Recycle Splitter Balance"),
+            "Priya Nair (Demo)",
+        )
+
+    def test_auto_pipeline_survives_404_target_and_runs_videos(self):
+        import urllib.error
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {"canvas_token": "tok", "canvas_base_url": "https://canvas.example", "data_dir": td}
+            targets = [
+                {"course_id": 1, "assignment_id": 100, "course_name": "Sandbox", "assignment_name": "Deleted HW"},
+                {"course_id": 1, "assignment_id": 101, "course_name": "Sandbox", "assignment_name": "Good HW"},
+            ]
+            called = {"checks": 0, "videos": 0, "targets": []}
+
+            def fake_dl_target(c, t, cached_subs=None, quiet_unchanged=True):
+                called["targets"].append(t["assignment_id"])
+                if t["assignment_id"] == 100:
+                    raise urllib.error.HTTPError("https://canvas.example/x", 404, "Not Found", {}, None)
+                return []
+
+            def fake_checks():
+                called["checks"] += 1
+
+            def fake_vid(c, sid, yt):
+                called["videos"] += 1
+
+            with mock.patch.object(web, "scan_targets", return_value=targets),                  mock.patch.object(web, "course_auto_sync_store", return_value={"1": True}),                  mock.patch.object(web, "prefetch_submissions"),                  mock.patch.object(web, "pending_work", return_value={"packages": 0, "checks": 0, "videos": 1, "partial_videos": 0}),                  mock.patch.object(web, "download_target", side_effect=fake_dl_target),                  mock.patch.object(web, "wall_students", return_value=[{
+                     "id": "1:101:42", "user_id": "42", "name": "Real Student", "source": "canvas",
+                     "youtube": "https://youtu.be/dQw4w9WgXcQ", "downloaded": False, "integrity": "clean"
+                 }]),                  mock.patch.object(web, "pruned_videos_store", return_value={}),                  mock.patch.object(web, "is_video_failure_suppressed", return_value=False):
+                res = web.auto_pipeline(cfg, checks_fn=fake_checks, video_fn=fake_vid)
+
+            self.assertEqual(called["targets"], [100, 101])
+            self.assertEqual(called["checks"], 1)
+            self.assertEqual(called["videos"], 1)
+            self.assertNotIn("stopped early", str(res.get("summary") or ""))
+
+    def test_templates_ux_and_clean_copy_invariants(self):
+        page_html = (Path(__file__).resolve().parent.parent / "templates" / "page.html").read_text(encoding="utf-8")
+        wall_html = (Path(__file__).resolve().parent.parent / "templates" / "wall.html").read_text(encoding="utf-8")
+        pkg_html = (Path(__file__).resolve().parent.parent / "templates" / "packages.html").read_text(encoding="utf-8")
+        web_py = (Path(__file__).resolve().parent.parent / "web.py").read_text(encoding="utf-8")
+
+        # Clean copy
+        self.assertNotIn("Muse Wonder", page_html)
+        self.assertNotIn("Muse Wonder", pkg_html)
+        self.assertNotIn("Department Invite Code", web_py)
+
+        # Page width <= 1280px & fixed spinner
+        self.assertIn("max-width:1280px", page_html)
+        self.assertNotIn("max-width:1760px", page_html)
+        self.assertIn("position:fixed", page_html[page_html.index("#spinner{"):page_html.index("#spinner{")+180])
+
+        # 9-column table with dedicated Course & Marks columns + upward tooltip + scroll close
+        self.assertIn('id="thflt_course"', page_html)
+        self.assertIn('id="thflt_marks"', page_html)
+        self.assertIn('id="coltip"', page_html)
+        self.assertIn("initColTooltips()", page_html)
+        self.assertIn("closeColPop()", page_html)
+        self.assertIn('sort:"student"', page_html)
+
+        # Wall never shows misleading YouTube button when s.youtube is absent
+        self.assertIn("No YouTube link in this submission", wall_html)
+
+        # Packages teacher workflow guide
+        self.assertIn("Homework Creation Skill", pkg_html)
+        self.assertIn("favorite AI model", pkg_html)
+        self.assertIn("lecture transcript", pkg_html)

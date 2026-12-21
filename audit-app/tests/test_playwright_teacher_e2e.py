@@ -1,0 +1,314 @@
+"""Real-browser Playwright E2E Teacher-Perspective Audit for Teacher Audit v90.
+
+Runs a live local Mock Canvas HTTP server + live Teacher Audit HTTP server
+and drives headless Chromium across Dashboard (/), Video Wall (/wall), and
+Packages (/packages) to verify every teacher-reported UX and functional fix.
+
+Run on nvidia4060 (or any host with playwright + chromium installed):
+    pytest -q audit-app/tests/test_playwright_teacher_e2e.py
+"""
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import urlparse
+
+APP_DIR = Path(__file__).resolve().parent.parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+try:
+    from playwright.sync_api import sync_playwright
+    HAS_PLAYWRIGHT = True
+except Exception:
+    HAS_PLAYWRIGHT = False
+
+import audit  # noqa: E402
+import server  # noqa: E402
+import web  # noqa: E402
+
+
+class _MockCanvasState:
+    def __init__(self, demo_zips_dir: Path):
+        self.demo_zips_dir = demo_zips_dir
+        self.manifest = json.loads((demo_zips_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.courses = [
+            {"id": 9001, "name": "cocc's Sandbox 001", "course_code": "SANDBOX-001",
+             "workflow_state": "unpublished", "enrollments": [{"type": "teacher"}]},
+            {"id": 9002, "name": "CHE 3025 Separations", "course_code": "CHE-3025",
+             "workflow_state": "available", "enrollments": [{"type": "teacher"}]},
+        ]
+        self.assignments = {
+            9001: [
+                {"id": 5000, "name": "Stale Deleted Assignment (404 Test)", "published": True, "points_possible": 10},
+            ],
+            9002: [],
+        }
+        self.submissions = {}
+        # Populate 6 demo assignments (using latest takes for Priya/Alex) with Test Student
+        demo_files = [
+            (5001, "Demo MEB HW1: Adiabatic Mixing Chamber", "01-MEB-HW1-Maya-A-Classroom.zip"),
+            (5002, "Demo MEB HW2: Feed Heater Energy Balance", "02-MEB-HW2-Devon-Bplus-DormErase.zip"),
+            (5003, "Demo MEB HW3: Recycle Splitter Balance", "04-MEB-HW3-Priya-Take2-A-StudyRoom.zip"),
+            (5004, "Demo Thermo HW1: First Law Open System", "05-Thermo-HW1-Maya-A-Classroom.zip"),
+            (5005, "Demo Thermo HW2: Isothermal Compression", "07-Thermo-HW2-Alex-Trimmed-BestTake.zip"),
+            (5006, "Demo Thermo HW3: Carnot Heat Engine", "08-Thermo-HW3-Devon-Bplus-Dorm.zip"),
+        ]
+        for aid, aname, fname in demo_files:
+            self.assignments[9001].append({
+                "id": aid, "name": aname, "published": True, "points_possible": 10,
+                "description": "<p>[Best Take Demo v1]</p>",
+            })
+            self.submissions[(9001, aid)] = [{
+                "user_id": 4642940,
+                "user": {"id": 4642940, "name": "Test Student"},
+                "workflow_state": "submitted",
+                "attempt": 1,
+                "submitted_at": "2026-12-21T12:52:00Z",
+                "attachments": [{
+                    "id": aid * 10,
+                    "filename": fname,
+                    "url": f"__BASE__/files/{fname}",
+                    "size": (demo_zips_dir / fname).stat().st_size,
+                }],
+            }]
+
+
+def _start_mock_canvas(state: _MockCanvasState):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _json(self, code, obj):
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            p = urlparse(self.path).path
+            base = f"http://127.0.0.1:{self.server.server_address[1]}"
+            if p == "/api/v1/users/self":
+                return self._json(200, {"id": 101, "name": "Prof. Test"})
+            if p == "/api/v1/courses":
+                return self._json(200, state.courses)
+            if p.startswith("/api/v1/courses/") and p.endswith("/assignments"):
+                cid = int(p.split("/")[4])
+                return self._json(200, state.assignments.get(cid, []))
+            if "/assignments/" in p and p.endswith("/submissions"):
+                parts = p.split("/")
+                cid, aid = int(parts[4]), int(parts[6])
+                if aid == 5000:
+                    return self._json(404, {"errors": [{"message": "The specified resource does not exist."}]})
+                subs = json.loads(json.dumps(state.submissions.get((cid, aid), [])).replace("__BASE__", base))
+                return self._json(200, subs)
+            if p.startswith("/api/v1/courses/") and p.endswith("/users"):
+                return self._json(200, [{"id": 4642940, "name": "Test Student", "email": "test@demo.example"}])
+            if p.startswith("/files/"):
+                fname = p.split("/files/", 1)[1]
+                fp = state.demo_zips_dir / fname
+                if not fp.exists():
+                    return self._json(404, {"error": "not found"})
+                data = fp.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            self._json(404, {"error": f"unhandled {p}"})
+
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+    srv.allow_reuse_address = True
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+@unittest.skipUnless(HAS_PLAYWRIGHT, "playwright not installed in this environment")
+class TestPlaywrightTeacherE2E(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="ta_pw_e2e_"))
+        cls.demo_zips = APP_DIR / "demo-zips"
+        cls.canvas_state = _MockCanvasState(cls.demo_zips)
+        cls.canvas_srv, cls.canvas_url = _start_mock_canvas(cls.canvas_state)
+
+        cls.cfg_path = cls.tmp / "config.json"
+        cls.data_dir = cls.tmp / "data"
+        cls.data_dir.mkdir(parents=True, exist_ok=True)
+        cls.cfg = {
+            "canvas_base_url": cls.canvas_url,
+            "canvas_token": "mock-token-12345",
+            "worker_base_url": "https://hw-grading.example.invalid",
+            "data_dir": str(cls.data_dir),
+            "courses_auto": True,
+            "course_ids": [9001, 9002],
+        }
+        cls.cfg_path.write_text(json.dumps(cls.cfg), encoding="utf-8")
+
+        cls._orig_cfg_path = web.CONFIG_PATH
+        web.CONFIG_PATH = cls.cfg_path
+        web.invalidate_scan_cache()
+
+        # Seed a time mark on Maya's submission so the dedicated Marks column is exercised
+        web.save_marks(cls.cfg, "9001:5001:4642940", [{"t": 12.5, "note": "Clear mass balance setup"}])
+
+        # Run auto_pipeline ONCE before opening browser: verifies 404 resilience + demo MP4 creation
+        cls.auto_res = web.auto_pipeline(cls.cfg)
+
+        cls.app_srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.app_url = f"http://127.0.0.1:{cls.app_srv.server_address[1]}"
+        cls.app_thread = threading.Thread(target=cls.app_srv.serve_forever, daemon=True)
+        cls.app_thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app_srv.shutdown()
+        cls.app_srv.server_close()
+        cls.canvas_srv.shutdown()
+        cls.canvas_srv.server_close()
+        web.CONFIG_PATH = cls._orig_cfg_path
+        web.invalidate_scan_cache()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_full_teacher_journey_e2e(self):
+        console_errors = []
+        page_errors = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
+            page = ctx.new_page()
+            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+
+            # 1. Dashboard (/) layout, width, zero-Test-Student, 9-column Excel UX
+            page.goto(f"{self.app_url}/", wait_until="networkidle")
+            page.wait_for_selector("#subs tr", timeout=10000)
+
+            # Width constraint <= 1280px (no ultra-wide stretch) and no horizontal overflow
+            dims = page.evaluate("""() => {
+                const m = document.querySelector('main');
+                const sp = getComputedStyle(document.getElementById('spinner'));
+                return {
+                    mainW: m.getBoundingClientRect().width,
+                    overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                    spinnerPos: sp.position,
+                };
+            }""")
+            self.assertLessEqual(dims["mainW"], 1285, f"main too wide: {dims['mainW']}")
+            self.assertFalse(dims["overflowX"], "unexpected horizontal overflow on dashboard")
+            self.assertEqual(dims["spinnerPos"], "fixed", "spinner must be position:fixed to avoid flicker")
+
+            # Verify zero "Test Student" leak in table
+            body_txt = page.locator("#subs").inner_text()
+            self.assertNotIn("Test Student", body_txt)
+            self.assertIn("Alex Rivera (Demo)", body_txt)
+            self.assertIn("Maya Patel (Demo)", body_txt)
+            self.assertIn("Devon Brooks (Demo)", body_txt)
+            self.assertIn("Priya Nair (Demo)", body_txt)
+
+            # Verify 9 columns including dedicated Course and Marks columns
+            headers = [th.inner_text().strip() for th in page.locator("#substbl thead th").all()]
+            self.assertEqual(len(headers), 9, f"Expected 9 columns, got {headers}")
+            self.assertIn("Student", headers[1])
+            self.assertIn("Course", headers[2])
+            self.assertIn("Submission", headers[3])
+            self.assertIn("Checks", headers[4])
+            self.assertIn("Grade", headers[5])
+            self.assertIn("Marks", headers[6])
+            self.assertIn("Examined", headers[7])
+            self.assertIn("Warnings", headers[8])
+
+            # Verify default sort is Student A -> Z
+            names_order = [a.inner_text().strip() for a in page.locator("#subs a.stuname").all()]
+            self.assertEqual(names_order, sorted(names_order, key=str.lower))
+
+            # Verify Marks column shows Maya's mark pill
+            marks_pills = page.locator("#subs td:nth-child(7) a.mark-pill")
+            self.assertGreaterEqual(marks_pills.count(), 1, "Marks column should show seeded mark pill")
+
+            # Verify Excel Course popover opens, has search & checkboxes, and CLOSES on scroll (never floats!)
+            page.locator("#thflt_course").click()
+            page.wait_for_selector("#colpop:not([hidden])", timeout=3000)
+            self.assertTrue(page.locator("#cp_crs_q").is_visible())
+            page.evaluate("window.scrollBy(0, 320)")
+            page.wait_for_timeout(150)
+            self.assertTrue(page.locator("#colpop").is_hidden(), "#colpop must close on scroll instead of floating")
+            page.evaluate("window.scrollTo(0, 0)")
+
+            # Verify Excel Student popover search + checkbox filtering
+            page.locator("#thflt_student").click()
+            page.wait_for_selector("#colpop:not([hidden])", timeout=3000)
+            page.fill("#cp_stu_q", "Maya")
+            page.wait_for_timeout(100)
+            self.assertEqual(page.locator("#subs a.stuname").count(), 2)
+            page.locator("#cp_clr").click()
+            page.wait_for_timeout(100)
+            self.assertEqual(page.locator("#subs a.stuname").count(), 6)
+
+            # Verify 500ms-delay hover tooltip opens UPWARD (above header, never covering rows below)
+            grade_th = page.locator("#substbl thead th").nth(5)
+            grade_th.scroll_into_view_if_needed()
+            th_box = grade_th.bounding_box()
+            page.mouse.move(th_box["x"] + th_box["width"] / 2, th_box["y"] + th_box["height"] / 2)
+            page.wait_for_timeout(150)
+            self.assertTrue(page.locator("#coltip").is_hidden(), "Tooltip should wait 500ms before appearing")
+            page.wait_for_timeout(500)
+            self.assertTrue(page.locator("#coltip").is_visible(), "Tooltip should appear after 500ms hover")
+            tip_box = page.locator("#coltip").bounding_box()
+            self.assertLessEqual(
+                tip_box["y"] + tip_box["height"], th_box["y"] + 4,
+                f"Tooltip must open ABOVE header (tip bottom={tip_box['y']+tip_box['height']}, th top={th_box['y']})"
+            )
+            page.mouse.move(5, 5)
+            page.wait_for_timeout(100)
+            self.assertTrue(page.locator("#coltip").is_hidden())
+
+            # Verify clean UI copy on dashboard (no Muse Wonder, no Department Invite Code)
+            dash_text = page.locator("body").inner_text()
+            self.assertNotIn("Muse Wonder", dash_text)
+            self.assertNotIn("Department Invite Code", dash_text)
+
+            # 2. Video Wall (/wall): verify demo videos auto-created and ZERO misleading YouTube buttons
+            page.goto(f"{self.app_url}/wall", wait_until="networkidle")
+            page.wait_for_selector("#grid .tile", timeout=10000)
+            wall_text = page.locator("#grid").inner_text()
+            self.assertNotIn("YouTube take not downloaded yet", wall_text)
+            self.assertNotIn("Download at medium resolution (480p)", wall_text)
+            if shutil.which("ffmpeg"):
+                self.assertEqual(page.locator("#grid .tile video").count(), 6, "All 6 demo cards should have <video>")
+
+            # 3. Packages page (/packages): verify teacher workflow clarity
+            page.goto(f"{self.app_url}/packages", wait_until="networkidle")
+            page.locator("#authorDrawer > summary").click()
+            page.wait_for_selector("#pkgWorkflowGuide", timeout=3000)
+            guide_text = page.locator("#pkgWorkflowGuide").inner_text()
+            self.assertIn("Homework Creation Skill", guide_text)
+            self.assertIn("favorite AI model", guide_text)
+            self.assertIn("lecture transcript", guide_text)
+            self.assertIn("Run 3-case trial", guide_text)
+            self.assertNotIn("Muse Wonder", page.locator("body").inner_text())
+
+            browser.close()
+
+        self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
+        # Filter out expected worker unreachable console noise if offline
+        real_console_errs = [e for e in console_errors if "hw-grading.example.invalid" not in e and "Failed to load resource" not in e]
+        self.assertEqual(real_console_errs, [], f"Console errors: {real_console_errs}")
+
+
+if __name__ == "__main__":
+    unittest.main()

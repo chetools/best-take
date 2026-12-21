@@ -9,7 +9,7 @@ header{background:var(--nav);color:#fff;padding:14px 20px;border-bottom:3px soli
 header h1{font-size:19px;margin:0} header p{margin:4px 0 0;font-size:13px;color:#cbd5e1}
 header a{color:#fca5a5;text-decoration:none} header a:hover{text-decoration:underline}
 header .appver{font-size:12px;font-weight:400;opacity:.75}
-main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
+main{width:96%;max-width:1280px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
 section p.mut,section details p{max-width:86ch}
 section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin:14px 0;box-shadow:0 1px 2px rgba(20,23,28,.04)}
 h2{font-size:16px;margin:0 0 10px;color:var(--ink)} h3{font-size:14px;margin:16px 0 6px}
@@ -33,7 +33,7 @@ pre.pkgtext{white-space:pre-wrap;background:var(--surface-2);border:1px solid va
 td,pre,.mut{overflow-wrap:anywhere}
 th{white-space:nowrap;font-size:12px}
 .hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}
-#spinner{display:none;color:var(--brand);font-weight:600}
+#spinner{display:none;position:fixed;top:12px;right:18px;z-index:250;pointer-events:none;background:var(--nav);color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.22)}
 .panel{border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:10px 0;background:var(--surface-2)}
 #authorSection.modal-open{position:fixed;inset:18px;z-index:200;margin:0;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.45);border:2px solid var(--nav);background:var(--surface);max-width:none;width:auto}
 #authorBackdrop{display:none;position:fixed;inset:0;background:rgba(20,21,24,.62);z-index:190}
@@ -95,7 +95,14 @@ th{white-space:nowrap;font-size:12px}
 <section id="authorSection"><div class="author-head"><h2 style="margin:0">Package Editor</h2><div><button type="button" class="secondary" id="toggleAuthorModalBtn">Expand full screen</button><button type="button" class="secondary" id="closeAuthorModalBtn" style="display:none">Exit full screen</button></div></div>
 <details id="authorDrawer">
 <summary style="cursor:pointer;font-weight:600">Edit package text</summary>
-<p class="mut">Draft and distill your lecture prompt package, load or paste the Markdown below, run the 3-case calibration trial, and publish.</p>
+<div class="panel" id="pkgWorkflowGuide" style="background:#f8fafc;border-color:#cbd5e1;margin:8px 0 12px">
+  <div style="font-weight:650;font-size:13.5px;margin-bottom:6px;color:var(--ink)">How to create a homework prompt package (3 steps)</div>
+  <ol style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-2);line-height:1.5">
+    <li><strong>Distill in your favorite AI model (Gemini, Claude, or ChatGPT):</strong> Load the <strong>Homework Creation Skill</strong> into your AI model together with your <strong>lecture transcript or notes</strong> (and your homework question). Ask your AI model to distill them into a single Markdown prompt package (<code>.md</code>) containing the homework description, relevant lecture excerpts, and grading basis.</li>
+    <li><strong>Paste or upload here &amp; run the 3-case trial:</strong> Upload the <code>.md</code> file or paste the Markdown below, enter a short package name (e.g. <code>meb-hw1-mixing</code>), and click <strong>Run 3-case trial</strong> to confirm a strong answer scores 5/5 completeness and 5/5 accuracy while weak/off-topic answers are caught.</li>
+    <li><strong>Publish &amp; share with students:</strong> Click <strong>Publish &amp; open</strong> to lock this version on the grading service, then use <strong>Student link</strong> or <strong>Post to Canvas</strong> in the table above. (Published versions never change—click <strong>New version</strong> to revise.)</li>
+  </ol>
+</div>
 <div id="draftBanner" class="panel" style="display:none"></div>
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0">
   <label style="margin:0;min-width:240px">Package name <span class="mut">(letters, numbers, -, _)</span><input type="text" id="new_pkg_name" placeholder="e.g. ponchon-savarit"></label>

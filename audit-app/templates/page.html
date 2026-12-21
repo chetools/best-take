@@ -35,7 +35,7 @@
 *,*::before,*::after{box-sizing:border-box}
 body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
 header{background:var(--nav);border-top:3px solid var(--brand);border-bottom:1px solid #2b2f38;color:#fff;padding:9px 0;position:sticky;top:0;z-index:20}
-.header-inner{width:96%;max-width:1760px;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.header-inner{width:96%;max-width:1280px;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header h1{font-size:17px;font-weight:650;letter-spacing:-.01em;margin:0;line-height:1.25}
 header .appver{font-size:12px;font-weight:400;opacity:.75}
@@ -45,7 +45,7 @@ header .appver{font-size:12px;font-weight:400;opacity:.75}
 .updatepill.avail:hover{background:#ffcf4d}
 .updatepill.uptodate{background:#1d5b4c;color:#f0faf4;border-color:#3a8f7a}
 .updatepill.uptodate:hover{background:#236e5c}
-main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px}
+main{width:96%;max-width:1280px;margin:0 auto;padding:16px 20px 60px}
 section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px 20px;margin:14px 0}
 section p.mut,section details p{max-width:80ch}
 section p.sub-status,section p#subshint,section p#ytnotice{max-width:none}
@@ -195,7 +195,22 @@ input.fin.diff{background:#fff8e6;border-color:#d4a72c}
 #zgrade.diff{background:var(--warn-bg)}
 td,pre,.mut{overflow-wrap:anywhere}
 th{white-space:nowrap;font-size:12px}
-#spinner{display:none;color:var(--accent);font-weight:600}
+#spinner{display:none;position:fixed;top:10px;right:16px;z-index:120;pointer-events:none;background:var(--nav);color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.22);margin:0}
+.col-pop-sort{display:flex;gap:5px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.col-pop-sort button{flex:1;margin:0;padding:4px 6px;min-height:26px;font-size:11.5px}
+.col-pop-sort button.active{background:#17436e;color:#fff;border-color:#17436e}
+.col-pop-search{width:100%;min-height:28px!important;padding:3px 7px!important;font-size:12px!important}
+.col-pop-list{max-height:150px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;padding:4px 6px;background:#fff}
+.col-pop-list label{display:flex!important;align-items:center;gap:6px;margin:2px 0!important;font-size:12px!important;color:var(--ink)!important;cursor:pointer}
+.col-pop-list input[type=checkbox]{width:14px!important;height:14px!important;min-height:14px!important;margin:0!important;flex:0 0 14px}
+.col-pop-quick{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink-2)}
+.col-pop-quick button{background:none;border:0;color:var(--link);padding:0 3px;margin:0;min-height:0;font-size:11.5px;font-weight:500}
+.col-pop-quick button:hover{background:none;text-decoration:underline}
+th[data-tip] .th-lbl{border-bottom:1px dotted var(--border-strong);cursor:help}
+#coltip{position:fixed;z-index:95;pointer-events:none;max-width:340px;background:#141518;color:#f8fafc;font-size:12px;line-height:1.45;padding:8px 11px;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#coltip::after{content:"";position:absolute;left:18px;top:100%;border:6px solid transparent;border-top-color:#141518}
+.course-cell-name{font-weight:600;color:var(--ink);font-size:12.5px}
+.course-cell-hw{color:var(--ink-2);font-size:12px;margin-top:2px}
 #activitylog{background:#121820;color:#d6e1ec;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;height:360px;overflow-y:auto;padding:10px 12px;border-radius:var(--radius);border:1px solid #263240;white-space:pre-wrap;overflow-wrap:anywhere}
 #activitylog .k-download{color:#8ec5fc}#activitylog .k-check{color:#ffd98a}#activitylog .k-video{color:#c9b0ff}#activitylog .k-auto{color:#7ee2a8}
 #privbtn{background:rgba(255,255,255,.1);color:#edf2f7;border:1px solid rgba(255,255,255,.22);margin:0;padding:6px 12px;font-size:12.5px;min-height:32px}
@@ -204,7 +219,7 @@ th{white-space:nowrap;font-size:12px}
 .demobox{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fafbfc}.demobox h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.demobox .demo-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
-#privbanner .pb-inner{width:96%;max-width:1760px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#privbanner .pb-inner{width:96%;max-width:1280px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 html.privacy-on #privbanner{display:block}
 html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
 html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
@@ -313,7 +328,7 @@ document.addEventListener("click",async e=>{
 <div class="flt-bar" id="fltbar">
   <input type="text" id="fstudent" list="fstudent_list" autocomplete="off" placeholder="Search student or ID…">
   <datalist id="fstudent_list"></datalist>
-  <select id="fsort" title="Sort submissions"><option value="examined">Sort: Examined</option><option value="student">Sort: Student</option><option value="date">Sort: Date</option><option value="course">Sort: Course</option><option value="hw">Sort: Homework</option><option value="grade">Sort: Grade</option><option value="marks">Sort: Marks</option></select>
+  <select id="fsort" title="Sort submissions"><option value="student">Sort: Student</option><option value="course">Sort: Course</option><option value="hw">Sort: Homework</option><option value="date">Sort: Date</option><option value="grade">Sort: Grade</option><option value="marks">Sort: Marks</option><option value="examined">Sort: Examined</option></select>
   <button class="secondary" id="fdir" title="Reverse sort direction">Asc ↑</button>
   <select id="fgroup" title="Group submissions"><option value="none">No grouping</option><option value="course">Group: Course</option><option value="hw">Group: Homework</option><option value="date">Group: Date</option><option value="examined">Group: Examined</option><option value="graded">Group: Graded</option></select>
   <select id="fattempts" title="Submission attempts"><option value="latest">Latest attempt</option><option value="previous">Include previous</option></select>
@@ -322,21 +337,11 @@ document.addEventListener("click",async e=>{
   <button class="secondary" id="freset">Reset</button>
 </div>
 <div id="colpop" class="col-pop" hidden></div>
+<div id="coltip" hidden role="tooltip"></div>
 <div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="copymarksbtn" disabled>Copy marks</button> <button class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
 <p class="mut" id="subshint"></p>
 <p class="mut" id="ytnotice" style="display:none"></p>
-<table id="substbl"><colgroup><col style="width:32px"><col><col style="width:185px"><col style="width:150px"><col style="width:155px"><col style="width:92px"><col style="width:120px"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th><span class="th-wrap">Student <button type="button" class="th-flt" id="thflt_student" data-col="student" title="Filter by course, homework, student, or marks">▾</button></span></th><th><span class="th-wrap">Submission <button type="button" class="th-flt" id="thflt_date" data-col="date" title="Filter by submission date">▾</button></span></th><th>Checks</th><th title="auto-saves · amber = differs from signed grade"><span class="th-wrap">Grade <button type="button" class="th-flt" id="thflt_grade" data-col="grade" title="Filter by graded status">▾</button></span></th><th><span class="th-wrap">Examined <button type="button" class="th-flt" id="thflt_exam" data-col="exam" title="Filter by examined status">▾</button></span></th><th>Warnings</th></tr></thead><tbody id="subs"></tbody></table>
-<details class="howitworks"><summary>How this works</summary>
-<div class="hwgrid">
-<p class="mut"><strong>Grade</strong>: one composite score out of 10 — completeness (0–5) plus accuracy (0–5); the split is in the student's submission HTML and critique, not shown here. Submissions are not re-graded: to decide a case yourself, watch it on the video wall and enter your grade there or in the Grade column; an entered grade overrides the student's.</p>
-<p class="mut"><strong>YouTube match</strong>: the acoustic cross-check, run as part of Run integrity checks once the video is downloaded: Chromaprint fingerprint similarity between the video's audio and the submitted recording (survives YouTube transcoding; duration is not used). Display only — nothing is flagged by it and no grade is held back by it. A dash means no comparison could be made; the notice above the table summarises those cases. A package in the older audio form is measured from its WAV in the same way.</p>
-<p class="mut"><strong>Warnings</strong>: what on a row needs your attention — a prompt-injection flag on the transcript, with the time of the first flagged passage; a failed check's error; or a package mismatch, where the submission was graded under a different prompt package than the one section 3 sets for the assignment. An empty cell means none of these applies.</p>
-<p class="mut"><strong>Re-checks</strong>: automatic passes skip an unchanged package, and re-run only the acoustic part when a video arrives or changes. Run integrity checks re-checks every downloaded package in full.</p>
-<p class="mut"><strong>Examined</strong>: ticked once you hover or open the student's video on the wall; you can also tick or untick it here. With the default sort, students not yet examined are listed first — they are the queue.</p>
-<p class="mut"><strong>The view</strong>: click the filter button (▾) in any column header or use the bar above the table to filter, sort, and group; the same view applies on the video wall and is kept in this browser. “Graded” means a signed grade is present, or a final grade you entered. Attempts set to “Include previous” adds a row for each earlier attempt already downloaded; use the Advanced Redownload tool above to fetch the rest.</p>
-<p class="mut"><strong>Final grade</strong>: pre-filled from the student's grade when integrity is clean; it saves by itself when you change it and leave the field. A cell shaded amber differs from the signed grade, which is shown underneath it. A flagged submission stays blank until you enter a final grade. Where an assignment's expected package is set (section 3) and a submission was graded under a different package, the cell shows no grade field: the mismatch stands in the Warnings column instead.</p>
-</div>
-</details>
+<table id="substbl"><colgroup><col style="width:32px"><col style="width:19%"><col style="width:18%"><col style="width:14%"><col style="width:13%"><col style="width:10%"><col style="width:8%"><col style="width:7%"><col style="width:9%"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th data-tip="Student name, Canvas ID, and prompt package. Click the name to open this student on the video wall. Click ▾ to search, check specific students, or sort A–Z / Z–A."><span class="th-wrap"><span class="th-lbl">Student</span> <button type="button" class="th-flt" id="thflt_student" data-col="student" aria-label="Filter or sort Student">▾</button></span></th><th data-tip="Canvas course and homework assignment. Click ▾ to filter by one or more courses, narrow to a specific homework, or sort by course."><span class="th-wrap"><span class="th-lbl">Course</span> <button type="button" class="th-flt" id="thflt_course" data-col="course" aria-label="Filter or sort Course">▾</button></span></th><th data-tip="Submission timestamp, attempt number, and whether the package ZIP is downloaded locally. Click ▾ to filter by date range or sort newest/oldest."><span class="th-wrap"><span class="th-lbl">Submission</span> <button type="button" class="th-flt" id="thflt_date" data-col="date" aria-label="Filter or sort Submission">▾</button></span></th><th data-tip="Package integrity, cryptographic grade signature, and YouTube acoustic match (Chromaprint similarity — display only, never holds back a grade). Automatic passes skip unchanged packages."><span class="th-lbl">Checks</span></th><th data-tip="Composite score out of 10 (completeness 0–5 + accuracy 0–5). Pre-filled when integrity is clean; edits auto-save when you leave the field and shade amber when differing from the signed grade."><span class="th-wrap"><span class="th-lbl">Grade</span> <button type="button" class="th-flt" id="thflt_grade" data-col="grade" aria-label="Filter or sort Grade">▾</button></span></th><th data-tip="Time-stamped notes you marked while watching on the video wall. Click a pill to jump straight to that student's marks, or use Copy/Export marks above."><span class="th-wrap"><span class="th-lbl">Marks</span> <button type="button" class="th-flt" id="thflt_marks" data-col="marks" aria-label="Filter or sort Marks">▾</button></span></th><th data-tip="Automatically ticked once you hover or open the student's video on the wall; you can also tick or untick it manually here."><span class="th-wrap"><span class="th-lbl">Examined</span> <button type="button" class="th-flt" id="thflt_exam" data-col="exam" aria-label="Filter or sort Examined">▾</button></span></th><th data-tip="Attention items: prompt-injection flags with timestamp, failed integrity checks, or package mismatches against Section 3's expected package. Empty means clean."><span class="th-lbl">Warnings</span></th></tr></thead><tbody id="subs"></tbody></table>
 </div>
 </div>
 </section>
@@ -357,7 +362,7 @@ document.addEventListener("click",async e=>{
 <p class="mut">Delete local working material, grouped by course and assignment, with sizes shown before anything is deleted.</p>
 <p><a href="/cleanup" style="color:#243b53;font-weight:600">Open the Cleanup page →</a></p>
 <h3>HW prompt packages</h3>
-<p class="mut">Prompt packages live on the grading Worker; the Packages page lists every version and shows its full text (read-only — packages are created and managed on Muse Wonder).</p>
+<p class="mut">Create, trial, publish, and manage your homework prompt packages, copy student links, or post assignments directly to Canvas.</p>
 <p><a href="/packages" style="color:#243b53;font-weight:600">Open the Packages page →</a></p>
 </section>
 </main>
@@ -764,11 +769,12 @@ function fmtT(s){ if(s==null||isNaN(s)) return ""; s=Math.round(s); return Strin
 // The same stored view drives the video wall; "graded" means a
 // grade is present (the signed grade, or a teacher final grade).
 const VIEWKEY="ta-view-v1";
-const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",marks:"all",sort:"examined",dir:1,group:"none"};
-let VIEW={...VIEWDEF,courses:[]};
+const VIEWDEF={course:"",courses:[],students:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",marks:"all",sort:"student",dir:1,group:"none"};
+let VIEW={...VIEWDEF,courses:[],students:[]};
 try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
 if(!Array.isArray(VIEW.courses)) VIEW.courses=VIEW.course?[VIEW.course]:[];
 else if(VIEW.courses.length===0 && VIEW.course) VIEW.courses=[VIEW.course];
+if(!Array.isArray(VIEW.students)) VIEW.students=[];
 let VIEWLIST=[];
 function saveView(){ try{ localStorage.setItem(VIEWKEY,JSON.stringify(VIEW)); }catch(e){} }
 // ---- Table → wall selection + attempts mode (v33) ----
@@ -868,6 +874,7 @@ function cmpSortS(a,b){
 }
 function matchesS(s){
   if(VIEW.courses && VIEW.courses.length && !VIEW.courses.includes(s.course_name||"")) return false;
+  if(VIEW.students && VIEW.students.length && !VIEW.students.includes(nameOfS(s))) return false;
   if(VIEW.hw && (s.assignment_name||"")!==VIEW.hw) return false;
   if(VIEW.student){ const q=VIEW.student.toLowerCase();
     if(!nameOfS(s).toLowerCase().includes(q)
@@ -938,9 +945,15 @@ function syncStudentListS(){
 function syncViewOptionsS(){
   syncStudentListS();
 }
+function closeColPop(){
+  const pop=$("colpop");
+  if(pop){ pop.hidden=true; pop.dataset.col=""; }
+}
 function renderFilterChipsS(){
   const box=$("fltchips"); if(!box) return;
   const chips=[];
+  if(VIEW.students && VIEW.students.length)
+    chips.push({lbl:"Student: "+(VIEW.students.length===1?VIEW.students[0]:VIEW.students.length+" selected"), clr:()=>{ VIEW.students=[]; }});
   if(VIEW.courses && VIEW.courses.length)
     chips.push({lbl:"Course: "+(VIEW.courses.length===1?VIEW.courses[0]:VIEW.courses.length+" selected"), clr:()=>{ VIEW.courses=[]; VIEW.course=""; }});
   if(VIEW.hw) chips.push({lbl:"Homework: "+VIEW.hw, clr:()=>{ VIEW.hw=""; }});
@@ -951,44 +964,122 @@ function renderFilterChipsS(){
   box.innerHTML=chips.map((c,i)=>'<span class="flt-chip">'+esc(c.lbl)+' <button type="button" data-ci="'+i+'" title="Remove filter">×</button></span>').join("");
   box.querySelectorAll("button[data-ci]").forEach(b=>b.onclick=()=>{ chips[Number(b.dataset.ci)].clr(); saveView(); renderSubs(); });
   const setA=(id,on)=>{ const el=$(id); if(el) el.classList.toggle("active", Boolean(on)); };
-  setA("thflt_student", (VIEW.courses&&VIEW.courses.length)||VIEW.hw||(VIEW.marks&&VIEW.marks!=="all"));
+  setA("thflt_student", (VIEW.students&&VIEW.students.length)||Boolean(VIEW.student));
+  setA("thflt_course", (VIEW.courses&&VIEW.courses.length)||Boolean(VIEW.hw));
   setA("thflt_date", VIEW.from||VIEW.to);
   setA("thflt_grade", VIEW.graded&&VIEW.graded!=="all");
+  setA("thflt_marks", VIEW.marks&&VIEW.marks!=="all");
   setA("thflt_exam", VIEW.exam&&VIEW.exam!=="all");
 }
 function openColFilterPop(col, btn){
   const pop=$("colpop"); if(!pop) return;
-  if(!pop.hidden && pop.dataset.col===col){ pop.hidden=true; pop.dataset.col=""; return; }
+  if(!pop.hidden && pop.dataset.col===col){ closeColPop(); return; }
+  const tip=$("coltip"); if(tip) tip.hidden=true;
   pop.dataset.col=col;
-  const courses=[...new Set([...SUBS.map(s=>s.course_name),...(VIEW.courses||[])])].filter(Boolean).sort();
-  const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name)).map(s=>s.assignment_name))].filter(Boolean).sort();
+  const sortBar=(sortKey, lblAsc, lblDesc)=>{
+    const aOn=(VIEW.sort===sortKey && VIEW.dir===1)?" active":"";
+    const dOn=(VIEW.sort===sortKey && VIEW.dir===-1)?" active":"";
+    return '<div class="col-pop-sort">'+
+      '<button type="button" class="secondary'+aOn+'" data-sortk="'+sortKey+'" data-sortd="1">'+esc(lblAsc)+'</button>'+
+      '<button type="button" class="secondary'+dOn+'" data-sortk="'+sortKey+'" data-sortd="-1">'+esc(lblDesc)+'</button>'+
+      '</div>';
+  };
   let html="";
   if(col==="student"){
-    html+='<label>Course</label><div style="max-height:130px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:4px 6px">'
-      +(courses.length?courses.map(c=>'<label style="display:flex;align-items:center;gap:6px;margin:2px 0"><input type="checkbox" class="cp-course" style="width:auto" value="'+esc(c)+'"'+((VIEW.courses||[]).includes(c)?" checked":"")+'><span>'+esc(c)+'</span></label>').join(""):'<span class="mut">No courses yet</span>')
+    const names=[...new Set([...SUBS.map(s=>nameOfS(s)),...(VIEW.students||[])])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    html+=sortBar("student","Sort A → Z","Sort Z → A");
+    html+='<input type="text" class="col-pop-search" id="cp_stu_q" placeholder="Search students…" value="'+esc(VIEW.student||"")+'">';
+    html+='<div class="col-pop-quick"><span>Students ('+names.length+')</span><span><button type="button" id="cp_stu_all">Select all</button>·<button type="button" id="cp_stu_none">Clear</button></span></div>';
+    html+='<div class="col-pop-list" id="cp_stu_list">'
+      +(names.length?names.map(n=>'<label data-txt="'+esc(n.toLowerCase())+'"><input type="checkbox" class="cp-stu" value="'+esc(n)+'"'+((VIEW.students||[]).includes(n)?" checked":"")+'><span>'+esc(n)+'</span></label>').join(""):'<span class="mut">No students yet</span>')
       +'</div>';
-    html+='<label>Homework<select id="cp_hw"><option value="">All homework</option>'+hws.map(h=>'<option value="'+esc(h)+'"'+(h===VIEW.hw?" selected":"")+'>'+esc(h)+'</option>').join("")+'</select></label>';
-    html+='<label>Time marks<select id="cp_marks"><option value="all"'+(VIEW.marks==="all"?" selected":"")+'>All</option><option value="has"'+(VIEW.marks==="has"?" selected":"")+'>Has marks</option><option value="none"'+(VIEW.marks==="none"?" selected":"")+'>No marks</option></select></label>';
+  }else if(col==="course"){
+    const courses=[...new Set([...SUBS.map(s=>s.course_name),...(VIEW.courses||[])])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name)).map(s=>s.assignment_name))].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    html+=sortBar("course","Course A → Z","Course Z → A");
+    html+='<input type="text" class="col-pop-search" id="cp_crs_q" placeholder="Search courses…">';
+    html+='<div class="col-pop-quick"><span>Courses ('+courses.length+')</span><span><button type="button" id="cp_crs_all">Select all</button>·<button type="button" id="cp_crs_none">Clear</button></span></div>';
+    html+='<div class="col-pop-list" id="cp_crs_list">'
+      +(courses.length?courses.map(c=>'<label data-txt="'+esc(c.toLowerCase())+'"><input type="checkbox" class="cp-course" value="'+esc(c)+'"'+((VIEW.courses||[]).includes(c)?" checked":"")+'><span>'+esc(c)+'</span></label>').join(""):'<span class="mut">No courses yet</span>')
+      +'</div>';
+    html+='<label>Homework<select id="cp_hw"><option value="">All homework</option>'+hws.map(hw=>'<option value="'+esc(hw)+'"'+(hw===VIEW.hw?" selected":"")+'>'+esc(hw)+'</option>').join("")+'</select></label>';
   }else if(col==="date"){
+    html+=sortBar("date","Oldest first","Newest first");
     html+='<label>Submitted from<input type="date" id="cp_from" value="'+esc(VIEW.from||"")+'"></label>';
     html+='<label>Submitted to<input type="date" id="cp_to" value="'+esc(VIEW.to||"")+'"></label>';
   }else if(col==="grade"){
+    html+=sortBar("grade","Low → High","High → Low");
     html+='<label>Graded status<select id="cp_graded"><option value="all"'+(VIEW.graded==="all"?" selected":"")+'>All</option><option value="graded"'+(VIEW.graded==="graded"?" selected":"")+'>Graded</option><option value="ungraded"'+(VIEW.graded==="ungraded"?" selected":"")+'>Not graded</option></select></label>';
+  }else if(col==="marks"){
+    html+=sortBar("marks","Least → Most","Most → Least");
+    html+='<label>Time marks<select id="cp_marks"><option value="all"'+(VIEW.marks==="all"?" selected":"")+'>All</option><option value="has"'+(VIEW.marks==="has"?" selected":"")+'>Has marks</option><option value="none"'+(VIEW.marks==="none"?" selected":"")+'>No marks</option></select></label>';
   }else if(col==="exam"){
+    html+=sortBar("examined","Unexamined first","Examined first");
     html+='<label>Examined status<select id="cp_exam"><option value="all"'+(VIEW.exam==="all"?" selected":"")+'>All</option><option value="unexamined"'+(VIEW.exam==="unexamined"?" selected":"")+'>Not examined</option><option value="examined"'+(VIEW.exam==="examined"?" selected":"")+'>Examined</option></select></label>';
   }
-  html+='<div class="col-pop-actions"><button type="button" class="secondary" id="cp_clr">Clear</button><button type="button" id="cp_done">Done</button></div>';
+  html+='<div class="col-pop-actions"><button type="button" class="secondary" id="cp_clr">Clear filter</button><button type="button" id="cp_done">Done</button></div>';
   pop.innerHTML=html;
-  const r=btn.getBoundingClientRect();
   pop.hidden=false;
-  const left=Math.min(Math.max(8, r.left), window.innerWidth-260);
-  pop.style.left=left+"px";
-  pop.style.top=(r.bottom+6)+"px";
+  const r=btn.getBoundingClientRect();
+  const pw=Math.max(240, pop.offsetWidth||260);
+  const ph=pop.offsetHeight||240;
+  const left=Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - pw - 10));
+  let top=r.bottom + 6;
+  if(top + ph > window.innerHeight - 10 && r.top - ph - 6 > 8){
+    top = r.top - ph - 6;
+  }
+  pop.style.left=Math.round(left)+"px";
+  pop.style.top=Math.round(Math.max(8, top))+"px";
+  pop.querySelectorAll("[data-sortk]").forEach(sb=>sb.onclick=()=>{
+    VIEW.sort=sb.dataset.sortk; VIEW.dir=Number(sb.dataset.sortd)||1;
+    saveView(); renderSubs(); closeColPop();
+  });
+  if($("cp_stu_q")){
+    $("cp_stu_q").oninput=e=>{
+      const q=e.target.value.trim().toLowerCase();
+      VIEW.student=e.target.value;
+      pop.querySelectorAll("#cp_stu_list label").forEach(lb=>{
+        lb.style.display=(!q || (lb.dataset.txt||"").includes(q))?"flex":"none";
+      });
+      saveView(); renderSubs();
+    };
+  }
+  pop.querySelectorAll(".cp-stu").forEach(cb=>cb.onchange=()=>{
+    VIEW.students=[...pop.querySelectorAll(".cp-stu:checked")].map(x=>x.value);
+    saveView(); renderSubs();
+  });
+  if($("cp_stu_all")) $("cp_stu_all").onclick=()=>{
+    pop.querySelectorAll(".cp-stu").forEach(cb=>{ if(cb.closest("label").style.display!=="none") cb.checked=true; });
+    VIEW.students=[...pop.querySelectorAll(".cp-stu:checked")].map(x=>x.value);
+    saveView(); renderSubs();
+  };
+  if($("cp_stu_none")) $("cp_stu_none").onclick=()=>{
+    pop.querySelectorAll(".cp-stu").forEach(cb=>cb.checked=false);
+    VIEW.students=[]; saveView(); renderSubs();
+  };
+  if($("cp_crs_q")){
+    $("cp_crs_q").oninput=e=>{
+      const q=e.target.value.trim().toLowerCase();
+      pop.querySelectorAll("#cp_crs_list label").forEach(lb=>{
+        lb.style.display=(!q || (lb.dataset.txt||"").includes(q))?"flex":"none";
+      });
+    };
+  }
   pop.querySelectorAll(".cp-course").forEach(cb=>cb.onchange=()=>{
     VIEW.courses=[...pop.querySelectorAll(".cp-course:checked")].map(x=>x.value);
     VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
     saveView(); renderSubs();
   });
+  if($("cp_crs_all")) $("cp_crs_all").onclick=()=>{
+    pop.querySelectorAll(".cp-course").forEach(cb=>{ if(cb.closest("label").style.display!=="none") cb.checked=true; });
+    VIEW.courses=[...pop.querySelectorAll(".cp-course:checked")].map(x=>x.value);
+    VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+    saveView(); renderSubs();
+  };
+  if($("cp_crs_none")) $("cp_crs_none").onclick=()=>{
+    pop.querySelectorAll(".cp-course").forEach(cb=>cb.checked=false);
+    VIEW.courses=[]; VIEW.course=""; saveView(); renderSubs();
+  };
   if($("cp_hw")) $("cp_hw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
   if($("cp_marks")) $("cp_marks").onchange=e=>{ VIEW.marks=e.target.value; saveView(); renderSubs(); };
   if($("cp_from")) $("cp_from").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
@@ -996,13 +1087,45 @@ function openColFilterPop(col, btn){
   if($("cp_graded")) $("cp_graded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); renderSubs(); };
   if($("cp_exam")) $("cp_exam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); renderSubs(); };
   $("cp_clr").onclick=()=>{
-    if(col==="student"){ VIEW.courses=[]; VIEW.course=""; VIEW.hw=""; VIEW.marks="all"; }
+    if(col==="student"){ VIEW.students=[]; VIEW.student=""; }
+    if(col==="course"){ VIEW.courses=[]; VIEW.course=""; VIEW.hw=""; }
     if(col==="date"){ VIEW.from=""; VIEW.to=""; }
     if(col==="grade"){ VIEW.graded="all"; }
+    if(col==="marks"){ VIEW.marks="all"; }
     if(col==="exam"){ VIEW.exam="all"; }
-    saveView(); pop.hidden=true; pop.dataset.col=""; renderSubs();
+    saveView(); closeColPop(); renderSubs();
   };
-  $("cp_done").onclick=()=>{ pop.hidden=true; pop.dataset.col=""; };
+  $("cp_done").onclick=()=>closeColPop();
+}
+function initColTooltips(){
+  const tip=$("coltip"); if(!tip) return;
+  let timer=null, curTh=null;
+  const hide=()=>{ clearTimeout(timer); timer=null; curTh=null; tip.hidden=true; };
+  document.querySelectorAll("#substbl thead th[data-tip]").forEach(th=>{
+    th.addEventListener("mouseenter",()=>{
+      const pop=$("colpop");
+      if(pop && !pop.hidden) return;
+      clearTimeout(timer); curTh=th;
+      timer=setTimeout(()=>{
+        if(curTh!==th) return;
+        const popNow=$("colpop");
+        if(popNow && !popNow.hidden) return;
+        tip.textContent=th.dataset.tip||"";
+        tip.hidden=false;
+        const r=th.getBoundingClientRect();
+        const tw=tip.offsetWidth||280;
+        const thH=tip.offsetHeight||60;
+        const left=Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - tw - 10));
+        const top=Math.max(8, r.top - thH - 10);
+        tip.style.left=Math.round(left)+"px";
+        tip.style.top=Math.round(top)+"px";
+      }, 500);
+    });
+    th.addEventListener("mouseleave", hide);
+    th.addEventListener("mousedown", hide);
+  });
+  window.addEventListener("scroll", hide, true);
+  window.addEventListener("resize", hide);
 }
 function paintViewControlsS(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
@@ -1043,15 +1166,21 @@ function bindViewS(){
   document.addEventListener("click", e=>{
     const pop=$("colpop");
     if(pop && !pop.hidden && !pop.contains(e.target) && !e.target.closest(".th-flt")){
-      pop.hidden=true; pop.dataset.col="";
+      closeColPop();
     }
   });
+  window.addEventListener("scroll", e=>{
+    const pop=$("colpop");
+    if(pop && !pop.hidden && !pop.contains(e.target)) closeColPop();
+  }, true);
+  window.addEventListener("resize", closeColPop);
+  document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeColPop(); });
   $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
   $("fsort").onchange=e=>{ VIEW.sort=e.target.value;
     VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade"||VIEW.sort==="marks")? -1:1; saveView(); renderSubs(); };
   $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); renderSubs(); };
   $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); renderSubs(); };
-  $("freset").onclick=()=>{ VIEW={...VIEWDEF,courses:[]}; saveView(); renderSubs(); };
+  $("freset").onclick=()=>{ VIEW={...VIEWDEF,courses:[],students:[]}; saveView(); closeColPop(); renderSubs(); };
   $("fattempts").onchange=e=>{ ATTMODE=e.target.value==="previous"? "previous":"latest";
     try{ localStorage.setItem("ta-table-attempts-v1",ATTMODE); }catch(err){}
     refreshSubs(); };
@@ -1195,12 +1324,13 @@ function renderSubs(){
   $("subs").innerHTML=VIEWLIST.map(s=>{
     const c=s.check||{};
     const fin = s.final_score ?? s.suggested_score;
-    const ctx = (s.course_name||s.assignment_name) ? '<br><span class="mut">'+esc(s.course_name||"")+(s.assignment_name? " · "+esc(s.assignment_name):"")+"</span>" : "";
     const pkgline = s.pkg ? '<br><span class="mut">package '+esc(s.pkg)+"</span>" : "";
+    const courseCell = '<td><div class="course-cell-name">'+esc(s.course_name||"—")+'</div>'
+      +(s.assignment_name? '<div class="course-cell-hw">'+esc(s.assignment_name)+'</div>' : '')+'</td>';
     let ghead="";
     if(VIEW.group!=="none"){ const g=groupLabelS(s);
       if(g!==lastGroup){ lastGroup=g;
-        ghead='<tr class="grouprow"><td colspan="7">'+esc(g)+' <span class="mut">· '+gcounts[g]+" shown</span></td></tr>"; } }
+        ghead='<tr class="grouprow"><td colspan="9">'+esc(g)+' <span class="mut">· '+gcounts[g]+" shown</span></td></tr>"; } }
     const ic = integCells(c,s.downloaded, s.pkg_mismatch? 'Package mismatch — submitted under '+esc(s.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"") : "");
     const signedTxt = s.student_score==null ? "Signed: —" : "Signed: "+s.student_score+" / 10";
     const fincell = s.pkg_mismatch
@@ -1210,15 +1340,17 @@ function renderSubs(){
         '<div class="mut finmsg" id="fm_'+s.id+'"></div></td>';
     const subMeta = [esc(s.workflow_state||""), (s.attempt!=null && s.attempt!=="") ? "attempt "+esc(s.attempt) : ""].filter(Boolean).join(" · ");
     const dlBadge = s.downloaded ? badge(true,"yes","") : '<span class="badge">no</span>';
-    const markPill = (s.marks_count>0)
-      ? '<br><a class="mark-pill'+(s.marks_fresh?' fresh':'')+'" href="/wall?focus='+encodeURIComponent(s.id)+'" title="'+esc((s.marks_preview||[]).join('\n')||'Open time marks on video wall')+'">'+esc(s.marks_count)+' mark'+(s.marks_count===1?'':'s')+(s.marks_fresh?' · new':'')+'</a>'
-      : '';
+    const marksCell = (s.marks_count>0)
+      ? '<td><a class="mark-pill'+(s.marks_fresh?' fresh':'')+'" style="margin-top:0" href="/wall?focus='+encodeURIComponent(s.id)+'" title="'+esc((s.marks_preview||[]).join('\n')||'Open time marks on video wall')+'">'+esc(s.marks_count)+' mark'+(s.marks_count===1?'':'s')+(s.marks_fresh?' · new':'')+'</a></td>'
+      : '<td><span class="mut">—</span></td>';
     let out=ghead+"<tr>"+
     '<td><input type="checkbox" class="selbox" style="width:auto" data-key="'+esc(s.id)+'"'+(SEL.has(s.id)?" checked":"")+"></td>"+
-    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+ctx+pkgline+markPill+"</td>"+
+    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+pkgline+"</td>"+
+    courseCell+
     '<td>'+fmtDateS(s.submitted_at)+(subMeta?'<br><span class="mut">'+subMeta+'</span>':'')+'<div class="subcell-dl"><span class="mut">Downloaded</span>'+dlBadge+'</div></td>'+
     '<td>'+renderChecksCell(ic)+'</td>'+
     fincell+
+    marksCell+
     '<td><input type="checkbox" style="width:auto" '+(s.examined?"checked":"")+
     ' onchange="toggleExamined(\''+s.id+'\',this.checked)">'+
     "</td>"+
@@ -1235,9 +1367,11 @@ function renderSubs(){
         const aic=integCells(a.check,true, a.pkg_mismatch? 'Package mismatch — submitted under '+esc(a.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"") : "");
         return '<tr class="attrow"><td></td>'+
         '<td class="attname">Attempt '+esc(a.attempt_no)+' · '+esc(fmtDateS(a.submitted_at))+(a.pkg? ' · package '+esc(a.pkg):"")+'</td>'+
+        '<td><span class="mut">—</span></td>'+
         '<td>'+fmtDateS(a.submitted_at)+'<br><span class="mut">attempt '+esc(a.attempt_no)+'</span><div class="subcell-dl"><span class="mut">Downloaded</span>'+badge(true,"yes","")+'</div></td>'+
         '<td>'+renderChecksCell(aic)+'</td>'+
         '<td>'+(a.score==null?'<span class="mut">—</span>':'<span class="priv">'+a.score+" / 10</span>")+'</td>'+
+        '<td><span class="mut">—</span></td>'+
         '<td><a href="/wall?focus='+encodeURIComponent(s.id)+'&attempt='+esc(a.attempt_no)+'">View →</a></td>'+
         '<td class="warncell">'+aic[3]+'</td></tr>';
       }).join("");
@@ -1255,7 +1389,7 @@ function renderSubs(){
         noteparts.push(esc(s.attempts_rejected)+
           ' previous attempt(s) with a rejected package ZIP — see the Redownload tool');
       if(noteparts.length)
-        out+='<tr class="attnote"><td></td><td colspan="6">'+
+        out+='<tr class="attnote"><td></td><td colspan="8">'+
           noteparts.join("; ")+'.</td></tr>';
     }
     return out;
@@ -1288,9 +1422,9 @@ function renderSubs(){
   const hasWarn = document.querySelectorAll("#subs td.warncell").length > 0 &&
     [...document.querySelectorAll("#subs td.warncell")].some(td=>(td.textContent||"").trim()!=="");
   try{
-    const ls=JSON.parse(localStorage.getItem("ta-dash-layout-v1")||"{}")||{};
+    const ls=JSON.parse(localStorage.getItem("ta-dash-layout-v2")||"{}")||{};
     if(!Array.isArray(ls.colPcts)){
-      const wcol=document.querySelector("#substbl colgroup col:nth-child(7)");
+      const wcol=document.querySelector("#substbl colgroup col:nth-child(9)");
       if(wcol) wcol.style.width=hasWarn? "205px":"110px";
     }
   }catch(e){}
@@ -1557,14 +1691,14 @@ function restoreSnapshots(){
     $("subshint").textContent="Showing the submissions list as it was when you last saw this page — refreshing…"; }
 }
 function initDashboardResizers(){
-  const LKEY="ta-dash-layout-v1";
+  const LKEY="ta-dash-layout-v2";
   const layout=document.querySelector(".audit-layout");
   const split=$("dashsplit");
   const tbl=$("substbl");
   const cols=tbl? [...tbl.querySelectorAll("colgroup col")] : [];
   const defaultSidebar=()=>window.innerWidth>=1600? 260 : 230;
-  const defaultCols=["32px","","180px","150px","155px","76px","120px"];
-  const minPx=[32,140,120,125,125,64,95];
+  const defaultCols=["32px","19%","18%","14%","13%","10%","8%","7%","9%"];
+  const minPx=[32,120,120,110,115,95,70,62,80];
   let saved={};
   try{ saved=JSON.parse(localStorage.getItem(LKEY)||"{}")||{}; }catch(e){}
   const persist=()=>{ try{ localStorage.setItem(LKEY,JSON.stringify(saved)); }catch(e){} };
@@ -1616,7 +1750,7 @@ function initDashboardResizers(){
     persist();
   };
   if(Array.isArray(saved.colPcts) && saved.colPcts.length===cols.length) applyColPcts(saved.colPcts);
-  if(tbl && cols.length===7){
+  if(tbl && cols.length===9){
     const ths=[...tbl.querySelectorAll("thead th")];
     for(let i=1;i<ths.length-1;i++){
       const handle=document.createElement("span");
@@ -1658,6 +1792,7 @@ function initDashboardResizers(){
 }
 initDashboardResizers();
 bindViewS();
+initColTooltips();
 $("privbtn").onclick=()=>{ PRIV=!PRIV;
   try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
   applyPrivacy(); };
@@ -1766,7 +1901,9 @@ async function _pollDemoJob(action, cid){
   const enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn"), wipeBtn=$("demowipebtn"), st=$("demostatus");
   while(true){
     await new Promise(r=>setTimeout(r, 350));
-    const j=await api("/api/demo-mode/job");
+    const resp=await fetch("/api/demo-mode/job");
+    if(!resp.ok) continue;
+    const j=await resp.json();
     const done=Number(j.done||0), tot=Number(j.total||0), rem=Number(j.remaining||0);
     if(action==="setup"){
       if(enBtn) enBtn.textContent=tot?("Enabling ("+done+"/"+tot+")…"):"Enabling…";

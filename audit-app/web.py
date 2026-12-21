@@ -1725,7 +1725,7 @@ def hw_teacher_register(cfg, invite_code, openrouter_api_key, label="", post_fn=
     openrouter_api_key = str(openrouter_api_key or "").strip()
     label = str(label or "").strip()[:80]
     if not invite_code:
-        raise ValueError("Enter the Department Invite Code first.")
+        raise ValueError("Enter your Teacher Invite Code first.")
     if not openrouter_api_key:
         raise ValueError("Enter your OpenRouter API key first.")
     base = (cfg.get("worker_base_url") or "").rstrip("/")
@@ -3867,7 +3867,7 @@ def wall_attempts(cfg, key):
             examined = False
             final = None
         return {"id": sid, "unit_key": key, "user_id": uid,
-                "name": _demo_persona_name(name, ver.get("pkg"), idx.get("course_name")),
+                "name": _demo_persona_name(name, ver.get("pkg"), idx.get("course_name"), idx.get("assignment_name")),
                 "context": context,
                 "course_name": idx.get("course_name"),
                 "assignment_name": idx.get("assignment_name"),
@@ -4111,8 +4111,39 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
             for t in prefetched_targets:
                 with _SCAN_LOCK:
                     c_subs = _SCAN["subs"].get((t["course_id"], t["assignment_id"]))
-                target_records = download_target(
-                    cfg, t, cached_subs=c_subs, quiet_unchanged=True)
+                try:
+                    target_records = download_target(
+                        cfg, t, cached_subs=c_subs, quiet_unchanged=True)
+                except urllib.error.HTTPError as he:
+                    if he.code in (404, 410):
+                        log_activity(
+                            "download",
+                            f"skipped deleted assignment (HTTP {he.code}) — "
+                            f"{t.get('course_name') or t['course_id']} / "
+                            f"{t.get('assignment_name') or t['assignment_id']}")
+                        with _SCAN_LOCK:
+                            _SCAN["subs"].pop((t["course_id"], t["assignment_id"]), None)
+                            if _SCAN.get("targets"):
+                                _SCAN["targets"] = [
+                                    x for x in _SCAN["targets"]
+                                    if not (x.get("course_id") == t["course_id"]
+                                            and x.get("assignment_id") == t["assignment_id"])
+                                ]
+                    else:
+                        outcome_counts["errors"] += 1
+                        log_activity(
+                            "download",
+                            f"assignment download failed (HTTP {he.code}) — "
+                            f"{t.get('assignment_name') or t['assignment_id']}: {he}")
+                    continue
+                except Exception as te:  # noqa: BLE001 - per-target isolated so checks/videos always run
+                    outcome_counts["errors"] += 1
+                    log_activity(
+                        "download",
+                        f"assignment download failed — "
+                        f"{t.get('assignment_name') or t['assignment_id']}: "
+                        f"{type(te).__name__}: {te}")
+                    continue
                 records.extend(target_records)
                 target_counts = _classify_download_records(
                     target_records, known_keys,
@@ -4160,7 +4191,15 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                 return 0 if ("fail" in integ) else 1
             todo_vids = []
             for st in sorted(students, key=_vid_priority):
-                if st["source"] == "demo" or not st.get("youtube"):
+                if st["source"] == "demo":
+                    continue
+                if not st.get("youtube"):
+                    if _is_demo_submission(st) and not st.get("downloaded"):
+                        _demo_vf = _ensure_demo_video_file(cfg, st)
+                        if _demo_vf and _demo_vf.exists():
+                            _record_video_format(cfg, _demo_vf)
+                            outcome["got"] += 1
+                            log_activity("video", f"demo video ready — {st['name']}")
                     continue
                 cur_vid = audit.youtube_video_id(st["youtube"]) or ""
                 if not cur_vid:
@@ -5215,15 +5254,82 @@ _DEMO_PKG_PERSONA = {
 }
 
 
-def _demo_persona_name(raw_name, pkg_name, course_name=None):
-    """Give Sandbox Test Student demo submissions distinct display names."""
+_DEMO_ASG_PERSONA = {
+    "demo meb hw1": "Maya Patel (Demo)",
+    "demo meb hw2": "Devon Brooks (Demo)",
+    "demo meb hw3": "Priya Nair (Demo)",
+    "demo thermo hw1": "Maya Patel (Demo)",
+    "demo thermo hw2": "Alex Rivera (Demo)",
+    "demo thermo hw3": "Devon Brooks (Demo)",
+}
+
+
+def _demo_persona_name(raw_name, pkg_name, course_name=None, assignment_name=None):
+    """Give Sandbox Test Student demo submissions distinct display names immediately."""
     rn = str(raw_name or "").strip()
     cn = str(course_name or "").lower()
-    if rn.lower() in ("test student", "student", "") or "sandbox" in cn:
+    is_placeholder = rn.lower() in ("test student", "student", "") or rn.lower().startswith("student ")
+    if is_placeholder or "sandbox" in cn:
         base = str(pkg_name or "").strip().split(" ")[0].lower()
-        if base in _DEMO_PKG_PERSONA and (rn.lower() == "test student" or rn.lower().startswith("student ")):
+        if base in _DEMO_PKG_PERSONA and is_placeholder:
             return _DEMO_PKG_PERSONA[base]
+        an = str(assignment_name or "").strip().lower()
+        if an and is_placeholder:
+            for prefix, persona in _DEMO_ASG_PERSONA.items():
+                if an.startswith(prefix):
+                    return persona
     return raw_name
+
+
+def _is_demo_submission(st):
+    """Return True if a wall student record represents a Sandbox Demo Mode submission."""
+    nm = str(st.get("name") or "")
+    if nm.endswith("(Demo)"):
+        return True
+    base = str(st.get("pkg") or "").strip().split(" ")[0].lower()
+    if base in _DEMO_PKG_PERSONA:
+        return True
+    an = str(st.get("assignment_name") or "").strip().lower()
+    return any(an.startswith(p) for p in _DEMO_ASG_PERSONA)
+
+
+def _ensure_demo_video_file(cfg, st):
+    """Synthesize a lightweight playable local MP4 for Demo Mode cards lacking a YouTube URL."""
+    dst = youtube_video_path(cfg, st["id"])
+    if dst.exists() and dst.stat().st_size > 1024:
+        return dst
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dur = max(6, min(35, int(round(float(st.get("duration_s") or 12)))))
+    palette = ["0x243b53", "0x2e5e4e", "0x4a3b5c", "0x5c3d2e", "0x1f4e5f", "0x3c4f3d"]
+    h = sum(ord(c) for c in str(st.get("id") or "demo"))
+    color = palette[h % len(palette)]
+    tone = 260 + (h % 6) * 45
+    tmp = dst.with_suffix(".tmp.mp4")
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", f"color=c={color}:s=640x360:r=10:d={dur}",
+        "-f", "lavfi", "-i", f"sine=frequency={tone}:duration={dur}:sample_rate=22050",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+        "-g", "10", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "48k", "-shortest",
+        str(tmp),
+    ]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=30)
+        if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 1024:
+            tmp.replace(dst)
+            return dst
+    except Exception:
+        pass
+    try:
+        if tmp.exists():
+            tmp.unlink()
+    except OSError:
+        pass
+    return None
 
 
 def _extract_any_youtube_url(html_text, ver=None):
@@ -5463,7 +5569,7 @@ def wall_students(cfg, local_only=False):
         local = youtube_video_file(cfg, key, uid)
         out.append({
             "id": key, "user_id": uid,
-            "name": _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg") or check.get("pkg"), courses.get(key)),
+            "name": _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg") or check.get("pkg"), courses.get(key), assignments.get(key)),
             "context": context.get(key) or "",
             "course_name": courses.get(key),
             "assignment_name": assignments.get(key),
@@ -6074,6 +6180,7 @@ def submissions_view(cfg, local_only=False, attempts=False):
                     s.get("user_name") or f"Student {s['user_id']}",
                     ex.get("pkg"),
                     s.get("course_name"),
+                    s.get("assignment_name"),
                 ),
                 **ex,
             })
@@ -6093,6 +6200,7 @@ def submissions_view(cfg, local_only=False, attempts=False):
                              ix.get("user_name") or f"Student {p['user_id']}",
                              ex.get("pkg"),
                              cname,
+                             t.get("assignment_name") or ix.get("assignment_name"),
                          ),
                          "workflow_state": None, "attempt": None,
                          "submitted_at": ix.get("submitted_at"),

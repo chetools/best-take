@@ -642,7 +642,7 @@ function syncIntent(v){
 // "graded" means a grade is present (the signed grade, or a
 // teacher final grade).
 const VIEWKEY="ta-view-v1";
-const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
+const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"student",dir:1,group:"none"};
 let VIEW={...VIEWDEF,courses:[]};
 try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
 if(!Array.isArray(VIEW.courses)) VIEW.courses=VIEW.course?[VIEW.course]:[];
@@ -1354,7 +1354,9 @@ function render(){
     const metaParts=[s.context||"", s.pkg? "package "+s.pkg : "", s.submitted_at? dayLabelW(s.submitted_at):""].filter(Boolean);
     return ghead+'<div class="tile" data-id="'+esc(s.id)+'">'+
     (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
-      : '<div id="novideo"><span>YouTube take not downloaded yet</span><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>')+
+      : (s.youtube
+          ? '<div id="novideo"><span>YouTube take not downloaded yet</span><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>'
+          : '<div id="novideo"><span>No YouTube link in this submission</span></div>'))+
     '<div class="tile-head"><div class="nm"><span class="priv">'+esc(s.name)+'</span></div>'+
     '<span class="badge grade-pill priv" data-gradebadge="'+esc(s.id)+'">grade '+g+fin+'</span></div>'+
     (metaParts.length? '<div class="tile-meta" title="'+esc(metaParts.join(" · "))+'">'+esc(metaParts.join(" · "))+'</div>':"")+
@@ -1394,7 +1396,9 @@ function renderAttemptTiles(){
     const gr= s.score==null? "—" : s.score+" / 10";
     return '<div class="tile" data-id="'+esc(s.id)+'">'+
     (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
-      : '<div id="novideo">YouTube take not downloaded yet<br><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>')+
+      : (s.youtube
+          ? '<div id="novideo">YouTube take not downloaded yet<br><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>'
+          : '<div id="novideo">No YouTube link in this submission</div>'))+
     '<div class="nm"><span class="priv">'+esc(s.name)+'</span></div>'+
     '<div><span class="badge '+(s.is_current?"ok":"warn")+'">'+esc(s.attempt_label)+'</span>'+
     '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
