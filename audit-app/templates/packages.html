@@ -46,13 +46,13 @@ th{white-space:nowrap;font-size:12px}
 <main>
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
-<section><h2>1-Click Account Activation &amp; Keys</h2>
-<p class="mut">Each professor gets their own isolated personal admin token and encrypted OpenRouter key on the shared grading Worker (<span id="workeraddr"></span>). Neither secret is ever shown again or returned by any API.</p>
+<section><h2>Account &amp; API Key</h2>
+<p class="mut">Each teacher has a personal API key and account on the grading service (<span id="workeraddr"></span>). Keys are stored encrypted and never displayed again.</p>
 <p class="mut">Status: <span id="admintokenstate"></span> · <span id="orkeystate"></span> · <span id="teacheridstate"></span></p>
 <details id="activateBox" open>
-  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Colleague 1-Click Activation (Invite Code + your OpenRouter key)</summary>
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Activate with Teacher Invite Code</summary>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
-    <label>Department Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Code from your department admin"></label>
+    <label>Teacher Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Invite code from your administrator"></label>
     <label>Your OpenRouter API Key<input type="password" id="reg_orkey" autocomplete="off" placeholder="sk-or-v1-..."></label>
     <label>Your Name / Label (optional)<input type="text" id="reg_label" placeholder="e.g. Prof. Smith"></label>
   </div>
@@ -92,9 +92,9 @@ th{white-space:nowrap;font-size:12px}
 </section>
 
 <div id="authorBackdrop"></div>
-<section id="authorSection"><div class="author-head"><h2 style="margin:0">Create / New Version (Full-Width Editor)</h2><div><button type="button" class="secondary" id="toggleAuthorModalBtn">Expand full screen</button><button type="button" class="secondary" id="closeAuthorModalBtn" style="display:none">Close modal ✕</button></div></div>
+<section id="authorSection"><div class="author-head"><h2 style="margin:0">Package Editor</h2><div><button type="button" class="secondary" id="toggleAuthorModalBtn">Expand full screen</button><button type="button" class="secondary" id="closeAuthorModalBtn" style="display:none">Exit full screen</button></div></div>
 <details id="authorDrawer">
-<summary style="cursor:pointer;font-weight:600">Create / New Version — authoring drawer (sized for 1-hour lecture transcripts)</summary>
+<summary style="cursor:pointer;font-weight:600">Edit package text</summary>
 <p class="mut">Draft and distill your lecture prompt package, load or paste the Markdown below, run the 3-case calibration trial, and publish.</p>
 <div id="draftBanner" class="panel" style="display:none"></div>
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0">
@@ -105,15 +105,15 @@ th{white-space:nowrap;font-size:12px}
 <label>Package Markdown text</label>
 <textarea id="new_pkg_text" rows="24" style="max-width:100%" placeholder="# Prompt package (pkg: my-hw)&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture transcript portions&#10;...&#10;&#10;## Grading basis&#10;..."></textarea>
 <p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-  <button id="runTrialBtn">Run 3-Case Haiku Trial</button>
-  <button id="publishPkgBtn" class="secondary" disabled>Upload, Record Trial &amp; Open</button>
+  <button id="runTrialBtn">Run 3-case trial</button>
+  <button id="publishPkgBtn" class="secondary" disabled>Publish &amp; open</button>
   <input type="text" id="trial_override_reason" placeholder="Override reason (only if Case 1 &lt; 5/5)" style="max-width:300px">
   <span id="trialSummary" class="mut"></span>
 </p>
 <div id="trialResults"></div>
 <details id="adminModelPanel" style="display:none;margin-top:10px">
   <summary style="cursor:pointer;font-weight:600;font-size:13.5px">Admin: Change grading model</summary>
-  <p class="mut">Master admin only. The new model is probed live on the Worker before it is saved; a failed probe changes nothing.</p>
+  <p class="mut">Master admin only. The new model is tested before saving; if the test fails, your current model stays active.</p>
   <label>Grading model<select id="adminModelSelect" style="width:100%;max-width:640px"></select></label>
   <p><button id="probeSaveModelBtn">Probe &amp; Save Model</button> <span id="modelChangeResult" class="mut"></span></p>
 </details>
@@ -226,9 +226,9 @@ function renderPkgs(){
     });
   }
   $("pkgs").innerHTML=rows.join("");
-  $("pkgcount").textContent=PKGS.length? filtered.length+" shown of "+PKGS.length+" version(s) on the Worker.":"";
+  $("pkgcount").textContent=PKGS.length? filtered.length+" shown of "+PKGS.length+" version(s) available.":"";
   $("pkgdetail").innerHTML= PKGS.length? "" :
-    '<p class="mut">No packages are listed. If no admin token is saved, save one above; otherwise the Worker holds no packages yet.</p>';
+    '<p class="mut">No packages are listed. If no admin token is saved, save one above; otherwise no packages have been created yet.</p>';
 }
 window.setPkgCourse=c=>{ PKG_COURSE=c; renderPkgs(); };
 window.togglePkgBase=b=>{ if(EXPANDED_BASES.has(b)) EXPANDED_BASES.delete(b); else EXPANDED_BASES.add(b); renderPkgs(); };
@@ -241,13 +241,13 @@ async function loadPkgs(){
 window.showPkg=async i=>{
   const drawer=$("authorDrawer");
   if(drawer && drawer.open){
-    if(DRAFT_DIRTY && !confirm("You have unsaved draft edits in the authoring drawer. Hide it to view this package?")) return;
+    if(DRAFT_DIRTY && !confirm("You have unsaved draft edits in the editor. Hide it to view this package?")) return;
     drawer.open=false;
   }
   const p=PKGS[i];
   const rec=await api("/api/hw-packages/show?pkg="+encodeURIComponent(p.pkg));
   $("pkgpanel").innerHTML="";
-  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+' — Read-only snapshot (immutable)</h3>'+
+  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+' (read-only)</h3>'+
     "<p>Status: "+statusBadge(rec.status)+
     " · Content SHA-256: <span class='hash'>"+esc(rec.content_sha256)+"</span>"+
     (rec.trial? " · Trial: "+esc(rec.trial.completeness)+"/5 completeness, "+esc(rec.trial.accuracy)+"/5 accuracy":" · No trial recorded")+

@@ -57,11 +57,27 @@ a.btn.wallcta{background:var(--wall-cta)}
 a.btn.wallcta:hover{background:var(--wall-cta-hi)}
 a.btn.hdr-wall{background:var(--wall-cta);padding:6px 12px;font-size:13px;min-height:32px}
 a.btn.hdr-wall:hover{background:var(--wall-cta-hi)}
-.audit-layout{display:grid;grid-template-columns:var(--sidebar-w,260px) 10px minmax(0,1fr);gap:0 4px;align-items:start;margin-top:12px}
-.vsplitter{align-self:stretch;cursor:col-resize;position:relative;user-select:none;touch-action:none}
-.vsplitter::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:2px;border-radius:2px;background:transparent;transition:background .12s}
-.vsplitter:hover::after,.vsplitter.dragging::after{background:var(--accent)}
-#substbl th{position:relative;overflow:hidden;text-overflow:ellipsis}
+.audit-layout{display:block;margin-top:10px}
+.vsplitter,.filter-panel{display:none}
+.flt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:7px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
+.flt-bar input[type=text]{width:220px;max-width:100%;min-height:30px;padding:4px 8px;font-size:12.5px}
+.flt-bar select{width:auto;min-height:30px;padding:4px 8px;font-size:12.5px}
+.flt-bar button{margin:0;padding:4px 9px;font-size:12px;min-height:30px}
+.flt-chips{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:1 1 200px}
+.flt-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:#e5effa;color:#17436e;font-size:11.5px;font-weight:500}
+.flt-chip button{margin:0;padding:0 2px;min-height:0;background:transparent;color:inherit;border:0;font-size:12px;line-height:1}
+#substbl th{position:relative;overflow:visible}
+.th-wrap{display:inline-flex;align-items:center;gap:5px;max-width:100%}
+.th-flt{margin:0;padding:1px 5px;min-height:20px;font-size:11px;line-height:1.1;background:#fff;color:var(--ink-2);border:1px solid var(--border-strong);border-radius:4px}
+.th-flt.active{background:#17436e;color:#fff;border-color:#17436e}
+.col-pop{position:fixed;z-index:80;min-width:220px;max-width:300px;background:#fff;border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:0 8px 24px rgba(15,23,42,.14);padding:10px;display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+.col-pop label{margin:0;font-size:11.5px;color:var(--ink-2)}
+.col-pop select,.col-pop input{width:100%;max-width:none;min-height:30px;padding:4px 7px;font-size:12.5px}
+.col-pop-actions{display:flex;justify-content:space-between;gap:6px;margin-top:2px}
+.col-pop-actions button{margin:0;padding:4px 9px;min-height:28px;font-size:12px}
+.mark-pill{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:1px 7px;border-radius:999px;background:#eef4fb;color:#17436e;border:1px solid #c6daf0;font-size:11.5px;font-weight:600;text-decoration:none}
+.mark-pill:hover{background:#dfeaf8}
+.mark-pill.fresh{background:#fef3c7;color:#78350f;border-color:#f59e0b}
 .col-resizer{position:absolute;top:0;right:0;bottom:0;width:7px;cursor:col-resize;user-select:none;touch-action:none}
 .col-resizer::after{content:"";position:absolute;top:5px;bottom:5px;right:2px;width:2px;border-radius:1px;background:transparent;transition:background .12s}
 .col-resizer:hover::after,.col-resizer.dragging::after{background:var(--accent)}
@@ -111,7 +127,7 @@ tr.attnote td{background:#f9fbfc;color:var(--ink-3);font-size:12px;padding-left:
 td .stuname{color:var(--link);font-weight:600;text-decoration:none}
 td .stuname:hover{color:var(--link-hi);text-decoration:underline}
 .gb-layout{margin-top:12px}
-#gbtargets{column-width:440px;column-gap:14px}
+#gbtargets{column-count:2;column-gap:14px}
 .gb-layout.has-preview{display:grid;grid-template-columns:minmax(480px,1.02fr) minmax(420px,.98fr);gap:18px;align-items:start}
 .gb-layout.has-preview #gbtargets{column-count:1}
 .gb-layout.has-preview .gb-course{margin-bottom:12px}
@@ -141,8 +157,8 @@ html.privacy-on #gb{top:98px;max-height:calc(100dvh - 128px)}
   .gb-layout.has-preview{grid-template-columns:1fr}
   #gb{position:static;max-height:none}
 }
-@media (max-width:640px){
-  #gbtargets{grid-template-columns:1fr}
+@media (max-width:900px){
+  #gbtargets{column-count:1}
 }
 #selbar2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
 #selbar2 button{margin:0;padding:5px 11px;font-size:12.5px;min-height:32px}
@@ -241,12 +257,12 @@ document.addEventListener("click",async e=>{
 <p class="mut" id="cfgmeta"></p>
 <div class="demobox" id="demomodebox">
   <h4>Demo Mode <span class="badge" id="demobadge">Sandbox Only</span></h4>
-  <p class="mut" style="margin:0 0 6px">Populate a Canvas <strong>Sandbox</strong> course with 8 signed demo submissions plus an empty <em>LIVE DEMO: Evaporator</em> slot. Remove Demo deletes only stamped <code>[Best Take Demo v1]</code> demo assignments and matching local keys (after <code>.pre-demo-reset.bak</code> backups); real student data and cached YouTube videos are never touched.</p>
+  <p class="mut" style="margin:0 0 6px">Populate a Canvas <strong>Sandbox</strong> course with sample student submissions and a blank live-demo assignment. Removing demo data deletes only the sample assignments and their local files; real courses and downloaded videos are never touched.</p>
   <div class="demo-row">
     <select id="democourse" style="max-width:300px"><option value="">Loading sandbox courses…</option></select>
     <button id="demoenablebtn" class="secondary" disabled>Enable Demo Mode</button>
     <button id="demoremovebtn" class="danger" disabled>Remove Demo</button>
-    <button id="demowipebtn" class="danger" disabled title="Delete EVERY assignment in the selected Sandbox course and prune all local cached state for that course">Wipe Sandbox</button>
+    <button id="demowipebtn" class="danger" disabled title="Delete all assignments in the selected Sandbox course and clear its local cache">Wipe Sandbox (0)</button>
   </div>
   <p class="mut" id="demostatus" style="margin:4px 0 0"></p>
 </div>
@@ -293,40 +309,23 @@ document.addEventListener("click",async e=>{
 <p id="rdprogress" style="margin:4px 0"></p>
 </details>
 <div class="audit-layout">
-<aside class="filter-panel" aria-label="Table filters and view">
-<div class="filter-panel-head"><h3>Filters &amp; view</h3></div>
-<div id="viewctl">
-<div class="course-ms-pop">
-  <label style="margin:0;font-size:12px;color:var(--ink-2);display:block">Course</label>
-  <button type="button" class="course-ms-btn" id="fcoursebtn" aria-expanded="false"><span id="fcourselbl">All courses</span><span>▾</span></button>
-  <div id="fcourse" class="ms-pop-menu" hidden></div>
-</div>
-<label>Homework <select id="fhw"><option value="">All homework</option></select></label>
-<label>Student <input type="text" id="fstudent" list="fstudent_list" autocomplete="off" placeholder="type to narrow students…"></label><datalist id="fstudent_list"></datalist>
-<label>Submitted from <input type="date" id="ffrom"></label>
-<label>Submitted to <input type="date" id="fto"></label>
-<div class="filter-pair">
-<label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
-<label>Graded <select id="fgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
-</div>
-<div class="filter-sort">
-<label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
-<button class="secondary" id="fdir" title="reverse the sort direction">Ascending ↑</button>
-</div>
-<div class="filter-pair">
-<label>Group by <select id="fgroup"><option value="none">No grouping</option><option value="course">Course</option><option value="hw">Homework</option><option value="date">Date submitted</option><option value="examined">Examined</option><option value="graded">Graded</option></select></label>
-<label>Attempts <select id="fattempts"><option value="latest">Latest only</option><option value="previous">Include previous</option></select></label>
-</div>
-<button class="secondary" id="freset">Reset view</button>
-<span class="mut" id="fcount"></span>
-</div>
-</aside>
-<div class="vsplitter" id="dashsplit" role="separator" aria-orientation="vertical" title="Drag to resize filter sidebar · double-click to reset"></div>
 <div class="audit-main">
-<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut">Tick students to open on the wall, or click a name to zoom directly.</span></div>
+<div class="flt-bar" id="fltbar">
+  <input type="text" id="fstudent" list="fstudent_list" autocomplete="off" placeholder="Search student or ID…">
+  <datalist id="fstudent_list"></datalist>
+  <select id="fsort" title="Sort submissions"><option value="examined">Sort: Examined</option><option value="student">Sort: Student</option><option value="date">Sort: Date</option><option value="course">Sort: Course</option><option value="hw">Sort: Homework</option><option value="grade">Sort: Grade</option><option value="marks">Sort: Marks</option></select>
+  <button class="secondary" id="fdir" title="Reverse sort direction">Asc ↑</button>
+  <select id="fgroup" title="Group submissions"><option value="none">No grouping</option><option value="course">Group: Course</option><option value="hw">Group: Homework</option><option value="date">Group: Date</option><option value="examined">Group: Examined</option><option value="graded">Group: Graded</option></select>
+  <select id="fattempts" title="Submission attempts"><option value="latest">Latest attempt</option><option value="previous">Include previous</option></select>
+  <div class="flt-chips" id="fltchips"></div>
+  <span class="mut" id="fcount" style="font-size:12px"></span>
+  <button class="secondary" id="freset">Reset</button>
+</div>
+<div id="colpop" class="col-pop" hidden></div>
+<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="copymarksbtn" disabled>Copy marks</button> <button class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
 <p class="mut" id="subshint"></p>
 <p class="mut" id="ytnotice" style="display:none"></p>
-<table id="substbl"><colgroup><col style="width:32px"><col><col style="width:180px"><col style="width:150px"><col style="width:155px"><col style="width:76px"><col style="width:120px"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th>Student</th><th>Submission</th><th>Checks</th><th title="auto-saves · amber = differs from signed grade">Grade</th><th>Examined</th><th>Warnings</th></tr></thead><tbody id="subs"></tbody></table>
+<table id="substbl"><colgroup><col style="width:32px"><col><col style="width:185px"><col style="width:150px"><col style="width:155px"><col style="width:92px"><col style="width:120px"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th><span class="th-wrap">Student <button type="button" class="th-flt" id="thflt_student" data-col="student" title="Filter by course, homework, student, or marks">▾</button></span></th><th><span class="th-wrap">Submission <button type="button" class="th-flt" id="thflt_date" data-col="date" title="Filter by submission date">▾</button></span></th><th>Checks</th><th title="auto-saves · amber = differs from signed grade"><span class="th-wrap">Grade <button type="button" class="th-flt" id="thflt_grade" data-col="grade" title="Filter by graded status">▾</button></span></th><th><span class="th-wrap">Examined <button type="button" class="th-flt" id="thflt_exam" data-col="exam" title="Filter by examined status">▾</button></span></th><th>Warnings</th></tr></thead><tbody id="subs"></tbody></table>
 <details class="howitworks"><summary>How this works</summary>
 <div class="hwgrid">
 <p class="mut"><strong>Grade</strong>: one composite score out of 10 — completeness (0–5) plus accuracy (0–5); the split is in the student's submission HTML and critique, not shown here. Submissions are not re-graded: to decide a case yourself, watch it on the video wall and enter your grade there or in the Grade column; an entered grade overrides the student's.</p>
@@ -334,7 +333,7 @@ document.addEventListener("click",async e=>{
 <p class="mut"><strong>Warnings</strong>: what on a row needs your attention — a prompt-injection flag on the transcript, with the time of the first flagged passage; a failed check's error; or a package mismatch, where the submission was graded under a different prompt package than the one section 3 sets for the assignment. An empty cell means none of these applies.</p>
 <p class="mut"><strong>Re-checks</strong>: automatic passes skip an unchanged package, and re-run only the acoustic part when a video arrives or changes. Run integrity checks re-checks every downloaded package in full.</p>
 <p class="mut"><strong>Examined</strong>: ticked once you hover or open the student's video on the wall; you can also tick or untick it here. With the default sort, students not yet examined are listed first — they are the queue.</p>
-<p class="mut"><strong>The view</strong>: select, sort, filter and group with the sidebar beside the table; the same view applies on the video wall and is kept in this browser. “Graded” means a signed grade is present, or a final grade you entered. Attempts set to “Include previous” adds a row for each earlier attempt already downloaded; use the Advanced Redownload tool above to fetch the rest.</p>
+<p class="mut"><strong>The view</strong>: click the filter button (▾) in any column header or use the bar above the table to filter, sort, and group; the same view applies on the video wall and is kept in this browser. “Graded” means a signed grade is present, or a final grade you entered. Attempts set to “Include previous” adds a row for each earlier attempt already downloaded; use the Advanced Redownload tool above to fetch the rest.</p>
 <p class="mut"><strong>Final grade</strong>: pre-filled from the student's grade when integrity is clean; it saves by itself when you change it and leave the field. A cell shaded amber differs from the signed grade, which is shown underneath it. A flagged submission stays blank until you enter a final grade. Where an assignment's expected package is set (section 3) and a submission was graded under a different package, the cell shows no grade field: the mismatch stands in the Warnings column instead.</p>
 </div>
 </details>
@@ -765,7 +764,7 @@ function fmtT(s){ if(s==null||isNaN(s)) return ""; s=Math.round(s); return Strin
 // The same stored view drives the video wall; "graded" means a
 // grade is present (the signed grade, or a teacher final grade).
 const VIEWKEY="ta-view-v1";
-const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
+const VIEWDEF={course:"",courses:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",marks:"all",sort:"examined",dir:1,group:"none"};
 let VIEW={...VIEWDEF,courses:[]};
 try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
 if(!Array.isArray(VIEW.courses)) VIEW.courses=VIEW.course?[VIEW.course]:[];
@@ -773,21 +772,40 @@ else if(VIEW.courses.length===0 && VIEW.course) VIEW.courses=[VIEW.course];
 let VIEWLIST=[];
 function saveView(){ try{ localStorage.setItem(VIEWKEY,JSON.stringify(VIEW)); }catch(e){} }
 // ---- Table → wall selection + attempts mode (v33) ----
-// Ticked unit keys are kept in this browser; "View selected on
-// wall" activates the hand-off and /wall then shows exactly the
-// ticked units until its Clear selection control is used.
 const SELKEY="ta-wall-selection-v1";
 let SEL=new Set(), SELACTIVE=false;
 try{ const v=JSON.parse(localStorage.getItem(SELKEY)||"null");
   if(v&&Array.isArray(v.keys)){ SEL=new Set(v.keys); SELACTIVE=!!v.active; } }catch(e){}
 function saveSel(){ try{ localStorage.setItem(SELKEY,JSON.stringify({keys:[...SEL],active:SELACTIVE})); }catch(e){} }
+function pruneDeadSel(){
+  if(!Array.isArray(SUBS)) return;
+  const live=new Set(SUBS.map(s=>s.id));
+  let changed=false;
+  for(const k of [...SEL]){ if(!live.has(k)){ SEL.delete(k); changed=true; } }
+  if(changed){ if(!SEL.size) SELACTIVE=false; saveSel(); }
+}
 let ATTMODE="latest";
 try{ ATTMODE=localStorage.getItem("ta-table-attempts-v1")||"latest"; }catch(e){}
 if(ATTMODE!=="previous") ATTMODE="latest";
 function renderSelBar(){
-  const n=SEL.size;
-  $("selcount").textContent= n? n+" student(s) ticked" : "No students ticked";
-  $("selview").disabled=!n; $("selclear").disabled=!n;
+  const shownIds=new Set(VIEWLIST.map(s=>s.id));
+  const vis=[...SEL].filter(k=>shownIds.has(k)).length;
+  const tot=SEL.size;
+  const hid=tot-vis;
+  $("selcount").textContent= !tot ? "No students ticked"
+    : (hid>0 ? vis+" shown ticked ("+hid+" outside filter)" : tot+" student(s) ticked");
+  $("selview").disabled=!tot;
+  $("selclear").disabled=!tot;
+  const withMarks=SUBS.filter(s=>SEL.has(s.id)&&(s.marks_count||0)>0).length;
+  const anyMarks=SUBS.some(s=>(s.marks_count||0)>0);
+  if($("copymarksbtn")){
+    $("copymarksbtn").disabled = tot ? !withMarks : !anyMarks;
+    $("copymarksbtn").textContent = tot ? "Copy marks ("+withMarks+")" : "Copy all marks";
+  }
+  if($("exportmarksbtn")){
+    $("exportmarksbtn").disabled = tot ? !withMarks : !anyMarks;
+    $("exportmarksbtn").textContent = tot ? "Export marks ("+withMarks+")" : "Export all marks (.txt)";
+  }
 }
 window.toggleSel=(key,on)=>{ if(on) SEL.add(key); else SEL.delete(key); saveSel(); renderSelBar(); syncSelAll(); };
 // Select all that appear (v34): the header tick covers exactly
@@ -839,6 +857,7 @@ function sortValS(s){
     case "examined": return s.examined?1:0;
     case "date": { const t=Date.parse(s.submitted_at||""); return isNaN(t)? null:t; }
     case "grade": return effGradeS(s);
+    case "marks": return s.marks_count||0;
   } return 0;
 }
 function cmpSortS(a,b){
@@ -861,6 +880,8 @@ function matchesS(s){
   if(VIEW.exam==="unexamined" && s.examined) return false;
   if(VIEW.graded==="graded" && !isGradedS(s)) return false;
   if(VIEW.graded==="ungraded" && isGradedS(s)) return false;
+  if(VIEW.marks==="has" && !(s.marks_count>0)) return false;
+  if(VIEW.marks==="none" && (s.marks_count>0)) return false;
   return true;
 }
 function arrangeS(list){
@@ -915,35 +936,119 @@ function syncStudentListS(){
   dl.innerHTML=names.map(n=>'<option value="'+esc(n)+'"></option>').join("");
 }
 function syncViewOptionsS(){
-  const courses=[...new Set(SUBS.map(s=>s.course_name).filter(Boolean))].sort();
-  renderCourseChecksS(courses);
-  const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length) || VIEW.courses.includes(s.course_name))
-    .map(s=>s.assignment_name).filter(Boolean))].sort();
-  VIEW.hw=setOptsS("fhw",hws,"All homework",VIEW.hw);
   syncStudentListS();
+}
+function renderFilterChipsS(){
+  const box=$("fltchips"); if(!box) return;
+  const chips=[];
+  if(VIEW.courses && VIEW.courses.length)
+    chips.push({lbl:"Course: "+(VIEW.courses.length===1?VIEW.courses[0]:VIEW.courses.length+" selected"), clr:()=>{ VIEW.courses=[]; VIEW.course=""; }});
+  if(VIEW.hw) chips.push({lbl:"Homework: "+VIEW.hw, clr:()=>{ VIEW.hw=""; }});
+  if(VIEW.marks && VIEW.marks!=="all") chips.push({lbl:"Marks: "+(VIEW.marks==="has"?"Has marks":"No marks"), clr:()=>{ VIEW.marks="all"; }});
+  if(VIEW.from || VIEW.to) chips.push({lbl:"Date: "+(VIEW.from||"…")+" – "+(VIEW.to||"…"), clr:()=>{ VIEW.from=""; VIEW.to=""; }});
+  if(VIEW.graded && VIEW.graded!=="all") chips.push({lbl:"Grade: "+VIEW.graded, clr:()=>{ VIEW.graded="all"; }});
+  if(VIEW.exam && VIEW.exam!=="all") chips.push({lbl:"Examined: "+VIEW.exam, clr:()=>{ VIEW.exam="all"; }});
+  box.innerHTML=chips.map((c,i)=>'<span class="flt-chip">'+esc(c.lbl)+' <button type="button" data-ci="'+i+'" title="Remove filter">×</button></span>').join("");
+  box.querySelectorAll("button[data-ci]").forEach(b=>b.onclick=()=>{ chips[Number(b.dataset.ci)].clr(); saveView(); renderSubs(); });
+  const setA=(id,on)=>{ const el=$(id); if(el) el.classList.toggle("active", Boolean(on)); };
+  setA("thflt_student", (VIEW.courses&&VIEW.courses.length)||VIEW.hw||(VIEW.marks&&VIEW.marks!=="all"));
+  setA("thflt_date", VIEW.from||VIEW.to);
+  setA("thflt_grade", VIEW.graded&&VIEW.graded!=="all");
+  setA("thflt_exam", VIEW.exam&&VIEW.exam!=="all");
+}
+function openColFilterPop(col, btn){
+  const pop=$("colpop"); if(!pop) return;
+  if(!pop.hidden && pop.dataset.col===col){ pop.hidden=true; pop.dataset.col=""; return; }
+  pop.dataset.col=col;
+  const courses=[...new Set([...SUBS.map(s=>s.course_name),...(VIEW.courses||[])])].filter(Boolean).sort();
+  const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name)).map(s=>s.assignment_name))].filter(Boolean).sort();
+  let html="";
+  if(col==="student"){
+    html+='<label>Course</label><div style="max-height:130px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:4px 6px">'
+      +(courses.length?courses.map(c=>'<label style="display:flex;align-items:center;gap:6px;margin:2px 0"><input type="checkbox" class="cp-course" style="width:auto" value="'+esc(c)+'"'+((VIEW.courses||[]).includes(c)?" checked":"")+'><span>'+esc(c)+'</span></label>').join(""):'<span class="mut">No courses yet</span>')
+      +'</div>';
+    html+='<label>Homework<select id="cp_hw"><option value="">All homework</option>'+hws.map(h=>'<option value="'+esc(h)+'"'+(h===VIEW.hw?" selected":"")+'>'+esc(h)+'</option>').join("")+'</select></label>';
+    html+='<label>Time marks<select id="cp_marks"><option value="all"'+(VIEW.marks==="all"?" selected":"")+'>All</option><option value="has"'+(VIEW.marks==="has"?" selected":"")+'>Has marks</option><option value="none"'+(VIEW.marks==="none"?" selected":"")+'>No marks</option></select></label>';
+  }else if(col==="date"){
+    html+='<label>Submitted from<input type="date" id="cp_from" value="'+esc(VIEW.from||"")+'"></label>';
+    html+='<label>Submitted to<input type="date" id="cp_to" value="'+esc(VIEW.to||"")+'"></label>';
+  }else if(col==="grade"){
+    html+='<label>Graded status<select id="cp_graded"><option value="all"'+(VIEW.graded==="all"?" selected":"")+'>All</option><option value="graded"'+(VIEW.graded==="graded"?" selected":"")+'>Graded</option><option value="ungraded"'+(VIEW.graded==="ungraded"?" selected":"")+'>Not graded</option></select></label>';
+  }else if(col==="exam"){
+    html+='<label>Examined status<select id="cp_exam"><option value="all"'+(VIEW.exam==="all"?" selected":"")+'>All</option><option value="unexamined"'+(VIEW.exam==="unexamined"?" selected":"")+'>Not examined</option><option value="examined"'+(VIEW.exam==="examined"?" selected":"")+'>Examined</option></select></label>';
+  }
+  html+='<div class="col-pop-actions"><button type="button" class="secondary" id="cp_clr">Clear</button><button type="button" id="cp_done">Done</button></div>';
+  pop.innerHTML=html;
+  const r=btn.getBoundingClientRect();
+  pop.hidden=false;
+  const left=Math.min(Math.max(8, r.left), window.innerWidth-260);
+  pop.style.left=left+"px";
+  pop.style.top=(r.bottom+6)+"px";
+  pop.querySelectorAll(".cp-course").forEach(cb=>cb.onchange=()=>{
+    VIEW.courses=[...pop.querySelectorAll(".cp-course:checked")].map(x=>x.value);
+    VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+    saveView(); renderSubs();
+  });
+  if($("cp_hw")) $("cp_hw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
+  if($("cp_marks")) $("cp_marks").onchange=e=>{ VIEW.marks=e.target.value; saveView(); renderSubs(); };
+  if($("cp_from")) $("cp_from").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
+  if($("cp_to")) $("cp_to").onchange=e=>{ VIEW.to=e.target.value; saveView(); renderSubs(); };
+  if($("cp_graded")) $("cp_graded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); renderSubs(); };
+  if($("cp_exam")) $("cp_exam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); renderSubs(); };
+  $("cp_clr").onclick=()=>{
+    if(col==="student"){ VIEW.courses=[]; VIEW.course=""; VIEW.hw=""; VIEW.marks="all"; }
+    if(col==="date"){ VIEW.from=""; VIEW.to=""; }
+    if(col==="grade"){ VIEW.graded="all"; }
+    if(col==="exam"){ VIEW.exam="all"; }
+    saveView(); pop.hidden=true; pop.dataset.col=""; renderSubs();
+  };
+  $("cp_done").onclick=()=>{ pop.hidden=true; pop.dataset.col=""; };
 }
 function paintViewControlsS(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
-  set("fhw",VIEW.hw); set("fstudent",VIEW.student);
-  set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
-  set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
-  const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
+  set("fstudent",VIEW.student);
+  set("fsort",VIEW.sort); set("fgroup",VIEW.group);
+  const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Asc ↑":"Desc ↓";
   const fa=$("fattempts"); if(fa) fa.value=ATTMODE;
+  renderFilterChipsS();
+}
+async function doMarksExport(download){
+  const keys=SEL.size ? [...SEL] : null;
+  const msg=$("marksmsg");
+  try{
+    const r=await api("/api/marks/export",{keys});
+    const txt=r.text||"";
+    if(!txt.trim()){ if(msg) msg.textContent="No marks in selection."; return; }
+    if(download){
+      const blob=new Blob([txt],{type:"text/plain;charset=utf-8"});
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(blob);
+      a.download="best-take-marks.txt";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+      if(msg) msg.textContent="Exported marks for "+r.count+" student(s).";
+    }else{
+      await navigator.clipboard.writeText(txt);
+      if(msg) msg.textContent="Copied marks for "+r.count+" student(s).";
+    }
+    await refreshSubs(true);
+  }catch(e){
+    if(msg) msg.textContent="Marks export failed: "+(e.message||e);
+  }
 }
 function bindViewS(){
-  const cbtn=$("fcoursebtn"), cbox=$("fcourse");
-  if(cbtn && cbox){
-    cbtn.onclick=e=>{ e.stopPropagation(); const open=cbox.hidden; cbox.hidden=!open; cbtn.setAttribute("aria-expanded", open?"true":"false"); };
-    document.addEventListener("click", e=>{ if(!cbox.hidden && !cbox.contains(e.target) && !cbtn.contains(e.target)){ cbox.hidden=true; cbtn.setAttribute("aria-expanded","false"); } });
-  }
-  $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
+  document.querySelectorAll(".th-flt").forEach(b=>{
+    b.onclick=e=>{ e.stopPropagation(); openColFilterPop(b.dataset.col, b); };
+  });
+  document.addEventListener("click", e=>{
+    const pop=$("colpop");
+    if(pop && !pop.hidden && !pop.contains(e.target) && !e.target.closest(".th-flt")){
+      pop.hidden=true; pop.dataset.col="";
+    }
+  });
   $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
-  $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
-  $("fto").onchange=e=>{ VIEW.to=e.target.value; saveView(); renderSubs(); };
-  $("fexam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); renderSubs(); };
-  $("fgraded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); renderSubs(); };
   $("fsort").onchange=e=>{ VIEW.sort=e.target.value;
-    VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade")? -1:1; saveView(); renderSubs(); };
+    VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade"||VIEW.sort==="marks")? -1:1; saveView(); renderSubs(); };
   $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); renderSubs(); };
   $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); renderSubs(); };
   $("freset").onclick=()=>{ VIEW={...VIEWDEF,courses:[]}; saveView(); renderSubs(); };
@@ -954,6 +1059,8 @@ function bindViewS(){
     window.location="/wall?sel=1"; };
   $("selclear").onclick=()=>{ SEL=new Set(); SELACTIVE=false; saveSel(); renderSubs(); };
   $("selall").onchange=e=>toggleSelAll(e.target.checked);
+  if($("copymarksbtn")) $("copymarksbtn").onclick=()=>doMarksExport(false);
+  if($("exportmarksbtn")) $("exportmarksbtn").onclick=()=>doMarksExport(true);
 }
 // The four check cells of a submissions-table row (v63; the
 // construction is shared by the canonical row and the
@@ -1079,6 +1186,7 @@ function renderChecksCell(ic){
     '</div>';
 }
 function renderSubs(){
+  pruneDeadSel();
   syncViewOptionsS(); paintViewControlsS();
   VIEWLIST=arrangeS(SUBS);
   const gcounts={};
@@ -1102,9 +1210,12 @@ function renderSubs(){
         '<div class="mut finmsg" id="fm_'+s.id+'"></div></td>';
     const subMeta = [esc(s.workflow_state||""), (s.attempt!=null && s.attempt!=="") ? "attempt "+esc(s.attempt) : ""].filter(Boolean).join(" · ");
     const dlBadge = s.downloaded ? badge(true,"yes","") : '<span class="badge">no</span>';
+    const markPill = (s.marks_count>0)
+      ? '<br><a class="mark-pill'+(s.marks_fresh?' fresh':'')+'" href="/wall?focus='+encodeURIComponent(s.id)+'" title="'+esc((s.marks_preview||[]).join('\n')||'Open time marks on video wall')+'">'+esc(s.marks_count)+' mark'+(s.marks_count===1?'':'s')+(s.marks_fresh?' · new':'')+'</a>'
+      : '';
     let out=ghead+"<tr>"+
     '<td><input type="checkbox" class="selbox" style="width:auto" data-key="'+esc(s.id)+'"'+(SEL.has(s.id)?" checked":"")+"></td>"+
-    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+ctx+pkgline+"</td>"+
+    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+ctx+pkgline+markPill+"</td>"+
     '<td>'+fmtDateS(s.submitted_at)+(subMeta?'<br><span class="mut">'+subMeta+'</span>':'')+'<div class="subcell-dl"><span class="mut">Downloaded</span>'+dlBadge+'</div></td>'+
     '<td>'+renderChecksCell(ic)+'</td>'+
     fincell+
@@ -1606,8 +1717,13 @@ refreshUpdateStatus(true);
 refreshSubs(true).catch(()=>{});
 loadStatus().then(()=>{ refreshSubs(); pollActivity(); }).catch(()=>{});
 
-// ---- 1-Click Demo Mode (Sandbox Only, v90) ----
+// ---- Demo Mode (Sandbox Only) ----
 let _DEMO_LAST_STATUS=null;
+function _fmtSandboxLabel(c){
+  const n=String(c.name||"").trim(), code=String(c.course_code||"").trim();
+  if(!code || code.toLowerCase()===n.toLowerCase()) return n || code;
+  return n+" ("+code+")";
+}
 async function refreshDemoMode(cid, keepStatus){
   const sel=$("democourse"), badge=$("demobadge"), st=$("demostatus"),
         enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn"), wipeBtn=$("demowipebtn");
@@ -1620,30 +1736,54 @@ async function refreshDemoMode(cid, keepStatus){
     if(!list.length){
       sel.innerHTML='<option value="">No Sandbox courses found</option>';
       badge.textContent="No Sandbox"; badge.className="badge";
-      if(!keepStatus) st.textContent=d.reason || "Create or enroll in a Canvas course with 'sandbox' in its name or code to use Demo Mode.";
+      if(!keepStatus) st.textContent=d.reason || "Create or enroll in a Canvas course with 'sandbox' in its name to use Demo Mode.";
       enBtn.disabled=true; rmBtn.disabled=true;
-      if(wipeBtn){ wipeBtn.disabled=true; wipeBtn.textContent="Wipe Sandbox"; }
+      if(wipeBtn){ wipeBtn.disabled=true; wipeBtn.textContent="Wipe Sandbox (0)"; }
       return;
     }
-    sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.selected_course_id?" selected":"")+'>'+esc(c.name)+(c.course_code?" ("+esc(c.course_code)+")":"")+'</option>').join("");
+    sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.selected_course_id?" selected":"")+'>'+esc(_fmtSandboxLabel(c))+'</option>').join("");
     const totalAsgs=Number(d.total_assignments||0);
     enBtn.disabled=Boolean(d.active);
     rmBtn.disabled=!d.active;
     if(wipeBtn){
-      wipeBtn.disabled=false;
+      wipeBtn.disabled=(totalAsgs<=0);
       wipeBtn.textContent="Wipe Sandbox ("+totalAsgs+")";
     }
     if(d.active){
       badge.textContent="Active ("+(d.demo_assignments||[]).length+" assignments)";
       badge.className="badge ok";
-      if(!keepStatus) st.textContent="Bundled signed ZIPs: "+(d.bundled_zips||0)+" · Active demo assignments in selected sandbox: "+(d.demo_assignments||[]).length+" · Total assignments in sandbox: "+totalAsgs;
+      if(!keepStatus) st.textContent="Active demo assignments: "+(d.demo_assignments||[]).length+" · Total assignments in sandbox: "+totalAsgs;
     }else{
       badge.textContent="Off · Sandbox Locked";
       badge.className="badge";
-      if(!keepStatus) st.textContent="Ready ("+(d.bundled_zips||0)+" signed demo ZIPs bundled · "+totalAsgs+" assignment(s) currently in sandbox). Click Enable Demo Mode to populate this Sandbox course.";
+      if(!keepStatus) st.textContent="Ready ("+totalAsgs+" assignment"+(totalAsgs===1?"":"s")+" currently in sandbox). Click Enable Demo Mode to populate this course.";
     }
   }catch(e){
     if(st && !keepStatus) st.textContent="Demo Mode status unavailable: "+(e.message||e);
+  }
+}
+async function _pollDemoJob(action, cid){
+  const enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn"), wipeBtn=$("demowipebtn"), st=$("demostatus");
+  while(true){
+    await new Promise(r=>setTimeout(r, 350));
+    const j=await api("/api/demo-mode/job");
+    const done=Number(j.done||0), tot=Number(j.total||0), rem=Number(j.remaining||0);
+    if(action==="setup"){
+      if(enBtn) enBtn.textContent=tot?("Enabling ("+done+"/"+tot+")…"):"Enabling…";
+      if(st && j.label) st.textContent=j.label+(tot?" ("+done+"/"+tot+")":"");
+    }else if(action==="remove"){
+      if(rmBtn) rmBtn.textContent=tot?("Removing ("+rem+")…"):"Removing…";
+      if(st && j.label) st.textContent=j.label+(tot?" ("+rem+" remaining)":"");
+    }else if(action==="wipe"){
+      if(wipeBtn) wipeBtn.textContent="Wipe Sandbox ("+rem+")";
+      if(st && j.label) st.textContent=j.label+(tot?" ("+rem+" remaining)":"");
+    }
+    if(!j.running){
+      if(enBtn) enBtn.textContent="Enable Demo Mode";
+      if(rmBtn) rmBtn.textContent="Remove Demo";
+      if(j.error) throw new Error(j.error);
+      return j.result||{};
+    }
   }
 }
 if($("democourse")){
@@ -1658,8 +1798,9 @@ if($("democourse")){
     _setDemoBusy(true);
     $("demostatus").textContent="Setting up Demo Mode in Sandbox course…";
     try{
-      const r=await api("/api/demo-mode/setup",{course_id:Number(cid)});
-      const msg="Demo Mode enabled: "+r.submitted_count+" signed ZIP(s) submitted, "+r.total_demo_assignments+" demo assignment(s) ready (LIVE DEMO: Evaporator left empty)."+(r.submit_errors&&r.submit_errors.length?" Errors: "+r.submit_errors.join("; "):"");
+      await api("/api/demo-mode/setup",{course_id:Number(cid), async:true});
+      const r=await _pollDemoJob("setup", cid);
+      const msg="Demo Mode enabled: "+(r.submitted_count||0)+" sample submission(s) uploaded, "+(r.total_demo_assignments||0)+" demo assignment(s) ready."+(r.submit_errors&&r.submit_errors.length?" Errors: "+r.submit_errors.join("; "):"");
       $("demostatus").textContent=msg;
       await refreshDemoMode(cid, true); await refreshSubs();
     }catch(e){
@@ -1670,12 +1811,11 @@ if($("democourse")){
   $("demoremovebtn").onclick=async ()=>{
     const cid=$("democourse").value; if(!cid) return;
     _setDemoBusy(true);
-    $("demostatus").textContent="Removing stamped demo assignments and pruning matching local state…";
+    $("demostatus").textContent="Removing demo assignments…";
     try{
-      const r=await api("/api/demo-mode/remove",{course_id:Number(cid)});
-      const lp=r.local_prune||{};
-      const msg="Removed "+r.deleted_count+" demo assignment(s), pruned "+(lp.pruned_keys||0)+" local key(s) & "+(lp.pruned_folders||0)+" folder(s) (backed up "+(lp.backed_up||[]).length+" file(s)). Real student data untouched.";
-      $("demostatus").textContent=msg;
+      await api("/api/demo-mode/remove",{course_id:Number(cid), async:true});
+      const r=await _pollDemoJob("remove", cid);
+      $("demostatus").textContent="Removed "+(r.deleted_count||0)+" demo assignment(s). Real courses untouched.";
       await refreshDemoMode(cid, true); await refreshSubs();
     }catch(e){
       $("demostatus").textContent="Remove Demo failed: "+(e.message||e);
@@ -1685,21 +1825,21 @@ if($("democourse")){
   if($("demowipebtn")){
     $("demowipebtn").onclick=async ()=>{
       const sel=$("democourse"), cid=sel.value; if(!cid) return;
-      const cname=sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].textContent:("Course "+cid);
       const totalAsgs=Number((_DEMO_LAST_STATUS&&_DEMO_LAST_STATUS.total_assignments)||0);
+      if(totalAsgs<=0) return;
+      const cname=sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].textContent:("Course "+cid);
       const ok=window.confirm(
-        "Wipe Sandbox: delete ALL "+totalAsgs+" assignment(s) (and their submissions) in '" + cname + "' plus all local cached data for this Sandbox course?\n\n"
-        +"Backups (.pre-demo-reset.bak) are created first. Real courses, config.json, and cached YouTube videos are never touched."
+        "Wipe Sandbox: delete all "+totalAsgs+" assignment(s) and submissions in \'" + cname + "\'?\n\n"
+        +"Real courses and downloaded YouTube videos are never touched."
       );
       if(!ok) return;
       _setDemoBusy(true);
-      $("demostatus").textContent="Wiping all assignments and local cached state for Sandbox course…";
+      $("demostatus").textContent="Wiping Sandbox course…";
       try{
-        const r=await api("/api/demo-mode/wipe-sandbox",{course_id:Number(cid)});
-        const lp=r.local_prune||{};
+        await api("/api/demo-mode/wipe-sandbox",{course_id:Number(cid), async:true});
+        const r=await _pollDemoJob("wipe", cid);
         const errs=(r.errors&&r.errors.length)?(" Errors: "+r.errors.join("; ")):"";
-        const msg="Wiped "+r.deleted_count+" assignment(s) from "+r.course_name+", pruned "+(lp.pruned_keys||0)+" local key(s) & "+(lp.pruned_folders||0)+" folder(s) (backed up "+(lp.backed_up||[]).length+" file(s)). Real courses untouched."+errs;
-        $("demostatus").textContent=msg;
+        $("demostatus").textContent="Wiped "+(r.deleted_count||0)+" assignment(s) from "+(r.course_name||cname)+". Real courses untouched."+errs;
         await refreshDemoMode(cid, true); await refreshSubs();
       }catch(e){
         $("demostatus").textContent="Wipe Sandbox failed: "+(e.message||e);

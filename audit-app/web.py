@@ -2361,6 +2361,11 @@ from state import (  # noqa: E402,F401
     set_examined, marks_store, save_marks, _mmss, marks_text,
     archived_assignments_store, set_assignment_archived,
     pruned_videos_store, record_pruned_videos,
+    add_mark_entry, update_mark_note, delete_mark_entry,
+    stamp_marks_exported, marks_export_text,
+    failed_videos_store, record_video_failure, clear_video_failure,
+    is_video_failure_suppressed,
+    course_auto_sync_store, set_course_auto_sync,
 )
 
 def downloaded_packages(cfg):
@@ -3224,7 +3229,8 @@ def _check_canvas_line(counts):
             f"{counts['errors']} errors.")
 
 
-def download_target(cfg, target, force=False):
+def download_target(cfg, target, force=False, cached_subs=None,
+                    quiet_unchanged=False):
     """Download the packages of one scanned assignment into its own
     nested folder, watermarked under its own key prefix. Records are
     annotated with the assignment label for the Activity log."""
@@ -3232,16 +3238,20 @@ def download_target(cfg, target, force=False):
     label = f"{target.get('course_name')} / {target.get('assignment_name')}"
 
     agg = _DownloadLogSummary(label)
-    subs = fetch_submissions_for(cfg, cid, aid)
-    with _SCAN_LOCK:
-        _SCAN["subs"][(cid, aid)] = subs
+    if cached_subs is not None:
+        subs = cached_subs
+    else:
+        subs = fetch_submissions_for(cfg, cid, aid)
+        with _SCAN_LOCK:
+            _SCAN["subs"][(cid, aid)] = subs
     records = audit.download_packages(
         cfg,
         fetch_submissions_fn=lambda c: subs,
         fetch_bytes_fn=fetch_bytes_web, force=force,
         progress_fn=agg.record, subdir=f"{cid}/{aid}",
         key_prefix=f"{cid}:{aid}")
-    agg.flush()
+    if not quiet_unchanged:
+        agg.flush()
     return records
 
 
@@ -3955,7 +3965,7 @@ def fetch_unit_attempts(cfg, key):
 
 
 
-def pending_work(cfg):
+def pending_work(cfg, targets=None):
     """What a pass still owes: submissions with no complete package
     on disk, downloaded packages with no finished integrity check
     (a failed one, or one whose inputs have moved since it was
@@ -3968,7 +3978,7 @@ def pending_work(cfg):
     local = downloaded_packages(cfg)
     local_keys = {p["key"] for p in local}
     n_dl = 0
-    for s in canvas_submission_index(cfg):
+    for s in canvas_submission_index(cfg, targets=targets):
         if s.get("complete") and s["key"] not in local_keys:
             n_dl += 1
     checks = results_store(cfg)
@@ -4062,7 +4072,18 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
     AUTO_STATE["running"] = True
     summary = ""
     try:
-        pend = pending_work(cfg)
+        # Single-pass Canvas scan: fetch targets and submissions ONCE in parallel,
+        # then reuse the cached submissions for both pending_work() and download_target().
+        prefetched_targets = None
+        if download_fn is None:
+            all_targets = scan_targets(cfg, force=True)
+            auto_sync_map = course_auto_sync_store(cfg)
+            prefetched_targets = [
+                t for t in all_targets
+                if auto_sync_map.get(str(t["course_id"]), True)
+            ]
+            prefetch_submissions(cfg, prefetched_targets)
+        pend = pending_work(cfg, targets=prefetched_targets)
         if any(pend.values()):
             log_activity(
                 "auto",
@@ -4085,14 +4106,29 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
             outcome_counts = {"new": 0, "changed": 0,
                               "unchanged": 0, "errors": 0}
             known_keys = _download_state_keys(cfg)
-            for t in scan_targets(cfg, force=True):
-                target_records = download_target(cfg, t)
+            unchanged_targets = 0
+            unchanged_subs = 0
+            for t in prefetched_targets:
+                with _SCAN_LOCK:
+                    c_subs = _SCAN["subs"].get((t["course_id"], t["assignment_id"]))
+                target_records = download_target(
+                    cfg, t, cached_subs=c_subs, quiet_unchanged=True)
                 records.extend(target_records)
                 target_counts = _classify_download_records(
                     target_records, known_keys,
                     f"{t['course_id']}:{t['assignment_id']}")
+                if target_counts["unchanged"] and not (
+                        target_counts["new"] or target_counts["changed"]
+                        or target_counts["errors"]):
+                    unchanged_targets += 1
+                    unchanged_subs += target_counts["unchanged"]
                 for kind in outcome_counts:
                     outcome_counts[kind] += target_counts[kind]
+            if unchanged_targets:
+                log_activity(
+                    "download",
+                    f"{unchanged_targets} assignment(s) checked — "
+                    f"{unchanged_subs} submission(s) unchanged, 0 bytes downloaded")
         video_fn = video_fn or download_youtube_medium
         outcome = {"got": 0, "failed": 0}
 
@@ -4135,6 +4171,8 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                 p_rec = pruned_map.get(str(st["id"]))
                 if p_rec and p_rec.get("video_id") == cur_vid:
                     continue
+                if is_video_failure_suppressed(cfg, cur_vid):
+                    continue
                 if st.get("downloaded") and not _refresh_stale_video(
                         cfg, youtube_video_file(cfg, st["id"],
                                                 st["user_id"]),
@@ -4142,7 +4180,12 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                     continue
                 todo_vids.append(st)
             _vid_state_lock = threading.Lock()
+            seen_failed_vids = set()
             def _dl_one_vid(st):
+                cur_vid = audit.youtube_video_id(st["youtube"]) or ""
+                with _vid_state_lock:
+                    if cur_vid and cur_vid in seen_failed_vids:
+                        return
                 log_activity("video", "video download started — "
                                       f"{st['name']}")
                 try:
@@ -4152,13 +4195,17 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                         if _dl_file.exists():
                             _record_video_format(cfg, _dl_file)
                             _record_video_source(
-                                cfg, _dl_file,
-                                audit.youtube_video_id(st["youtube"]))
+                                cfg, _dl_file, cur_vid)
+                        if cur_vid:
+                            clear_video_failure(cfg, cur_vid)
                         outcome["got"] += 1
                     log_activity("video", "video downloaded — "
                                           f"{st['name']}")
                 except Exception as e:  # noqa: BLE001 - counted, continues
                     with _vid_state_lock:
+                        if cur_vid:
+                            seen_failed_vids.add(cur_vid)
+                            record_video_failure(cfg, cur_vid, str(e))
                         outcome["failed"] += 1
                     log_activity("video", "video download failed — "
                                           f"{st['name']}: {e}")
@@ -4185,6 +4232,10 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
             for r in att_rows:
                 if not r.get("youtube"):
                     continue
+                att_vid = audit.youtube_video_id(r["youtube"]) or ""
+                if att_vid and (att_vid in seen_failed_vids
+                                or is_video_failure_suppressed(cfg, att_vid)):
+                    continue
                 if r.get("downloaded") and not _refresh_stale_video(
                         cfg, attempt_video_path(cfg, r["unit_key"],
                                                 r["attempt_no"]),
@@ -4200,13 +4251,17 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                     if _dl_file.exists():
                         _record_video_format(cfg, _dl_file)
                         _record_video_source(
-                            cfg, _dl_file,
-                            audit.youtube_video_id(r["youtube"]))
+                            cfg, _dl_file, att_vid)
+                    if att_vid:
+                        clear_video_failure(cfg, att_vid)
                     outcome["got"] += 1
                     log_activity("video", "video downloaded — "
                                           f"{r['name']} "
                                           f"(attempt {r['attempt_no']})")
                 except Exception as e:  # noqa: BLE001 - counted, continues
+                    if att_vid:
+                        seen_failed_vids.add(att_vid)
+                        record_video_failure(cfg, att_vid, str(e))
                     outcome["failed"] += 1
                     log_activity("video", "video download failed — "
                                           f"{r['name']} "
@@ -4299,16 +4354,27 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
              "summary": summary})
         log_activity("auto", f"pass finished — {summary}")
         _AUTO_LOCK.release()
+        global _AUTO_PENDING_KICK
+        if _AUTO_PENDING_KICK:
+            _AUTO_PENDING_KICK = False
+            threading.Thread(
+                target=lambda: auto_pipeline(load_web_config()),
+                daemon=True).start()
     return dict(AUTO_STATE)
 
 
+_AUTO_PENDING_KICK = False
+
+
 def kick_auto(reason):
-    """Start an automatic pass now, in a background thread. Called
-    the moment a Canvas token becomes available (saved in Setup),
-    so the teacher does not wait for the next 10-minute pass. A
-    no-op in effect when a pass is already running (auto_pipeline
-    declines under its lock)."""
+    """Start an automatic pass now, in a background thread. If a pass is
+    already running under _AUTO_LOCK, queue one follow-up pass so events
+    like Enable Demo Mode are never silently dropped."""
+    global _AUTO_PENDING_KICK
     log_activity("auto", f"automatic work triggered — {reason}")
+    if _AUTO_LOCK.locked():
+        _AUTO_PENDING_KICK = True
+        return
     threading.Thread(
         target=lambda: auto_pipeline(load_web_config()),
         daemon=True).start()
@@ -5212,6 +5278,117 @@ def demo_mode_wipe_sandbox(cfg, course_id):
     return res
 
 
+DEMO_JOB_LOCK = threading.Lock()
+DEMO_JOB = {
+    "running": False,
+    "action": None,
+    "course_id": None,
+    "done": 0,
+    "total": 0,
+    "remaining": 0,
+    "label": "",
+    "result": None,
+    "error": None,
+}
+
+
+def demo_job_status():
+    with DEMO_JOB_LOCK:
+        return dict(DEMO_JOB)
+
+
+def start_demo_job(cfg, action, course_id):
+    """Run setup / remove / wipe in a background thread with live numeric progress."""
+    if action not in ("setup", "remove", "wipe"):
+        raise ValueError(f"unknown demo action: {action}")
+    with DEMO_JOB_LOCK:
+        if DEMO_JOB["running"]:
+            return {"started": False, "already_running": True, "job": dict(DEMO_JOB)}
+        DEMO_JOB.update({
+            "running": True,
+            "action": action,
+            "course_id": int(course_id),
+            "done": 0,
+            "total": 0,
+            "remaining": 0,
+            "label": "Starting...",
+            "result": None,
+            "error": None,
+        })
+
+    def _progress(done, total, label=""):
+        with DEMO_JOB_LOCK:
+            DEMO_JOB["done"] = int(done)
+            DEMO_JOB["total"] = int(total)
+            DEMO_JOB["remaining"] = max(0, int(total) - int(done))
+            DEMO_JOB["label"] = str(label or "")
+
+    def _run():
+        import demo_mode
+        try:
+            if action == "setup":
+                res = demo_mode.demo_mode_setup(
+                    cfg, course_id=course_id, progress_cb=_progress)
+                invalidate_scan_cache()
+                kick_auto("Demo Mode enabled")
+            elif action == "remove":
+                res = demo_mode.demo_mode_remove(
+                    cfg, course_id=course_id, progress_cb=_progress)
+                invalidate_scan_cache()
+            else:
+                res = demo_mode.demo_mode_wipe_sandbox(
+                    cfg, course_id=course_id, progress_cb=_progress)
+                invalidate_scan_cache()
+            with DEMO_JOB_LOCK:
+                DEMO_JOB["result"] = res
+                DEMO_JOB["remaining"] = 0
+                DEMO_JOB["label"] = "Done"
+        except Exception as e:  # noqa: BLE001
+            with DEMO_JOB_LOCK:
+                DEMO_JOB["error"] = str(e)
+        finally:
+            with DEMO_JOB_LOCK:
+                DEMO_JOB["running"] = False
+
+    threading.Thread(target=_run, daemon=True).start()
+    return {"started": True, "job": demo_job_status()}
+
+
+def export_marks_selective(cfg, keys=None):
+    """Build selective email-ready marks export with Course, Homework, Email, and YouTube ?t= links."""
+    idx = package_index(cfg)
+    meta = {}
+    for p in downloaded_packages(cfg):
+        k = str(p["key"])
+        info = dict(idx.get(k) or {})
+        try:
+            parsed = audit.parse_package(
+                Path(p["html_path"]).read_text(encoding="utf-8"))
+            yt = (parsed.get("verification") or {}).get("youtube_link")
+            vid = audit.youtube_video_id(yt) if yt else ""
+            if vid:
+                info["youtube_id"] = vid
+        except Exception:  # noqa: BLE001
+            pass
+        meta[k] = info
+    for k, info in idx.items():
+        meta.setdefault(str(k), dict(info))
+    text = marks_export_text(cfg, keys=keys, meta_by_key=meta)
+    store = marks_store(cfg)
+    exported_keys = [
+        str(k) for k, g in store.items()
+        if (keys is None or str(k) in {str(x) for x in keys}) and (g.get("marks") or [])
+    ]
+    exported_at = stamp_marks_exported(cfg, exported_keys) if exported_keys else None
+    return {
+        "text": text,
+        "count": len(exported_keys),
+        "exported_keys": exported_keys,
+        "exported_at": exported_at,
+        "marks": marks_store(cfg),
+    }
+
+
 def wall_students(cfg, local_only=False):
     """Students for the video wall: real downloaded packages first
     (video = the locally downloaded YouTube file when present), then
@@ -5719,7 +5896,7 @@ SETUP_PAGE = SETUP_PAGE.replace("@@APP_VERSION@@", APP_VERSION)
 from server import CLIENT_GONE, QuietServer, Handler  # noqa: E402,F401
 
 
-def canvas_submission_index(cfg):
+def canvas_submission_index(cfg, targets=None):
     """Lightweight submission list (names and states) across every
     scanned course/assignment, for the views; empty when Canvas
     cannot be reached or is not configured. Each row carries its
@@ -5727,7 +5904,8 @@ def canvas_submission_index(cfg):
     if not cfg.get("canvas_token"):
         return []
     out = []
-    targets = scan_targets(cfg)
+    if targets is None:
+        targets = scan_targets(cfg)
     prefetch_submissions(cfg, targets)
     for t in targets:
         try:
@@ -5812,6 +5990,7 @@ def submissions_view(cfg, local_only=False, attempts=False):
     checks = results_store(cfg)
     finals = finals_store(cfg)
     examined = examined_store(cfg)
+    marks_all = marks_store(cfg)
     local = {p["key"]: p for p in downloaded_packages(cfg)}
     pkg_grades = {}
     pkg_names = {}
@@ -5851,6 +6030,15 @@ def submissions_view(cfg, local_only=False, attempts=False):
                                           _split[1])[0] \
             if _split else None
         _pkg = (check or {}).get("pkg") or pkg_of(key)
+        mgroup = marks_all.get(str(key)) or marks_all.get(str(uid)) or {}
+        mlist = list(mgroup.get("marks") or [])
+        m_last = mgroup.get("last_modified") or ""
+        m_exp = mgroup.get("exported_at") or ""
+        m_fresh = bool(mlist) and (not m_exp or (m_last and m_last > m_exp))
+        m_preview = [
+            f"{_mmss(m.get('t', 0))} {(m.get('note') or '').strip()}".strip()
+            for m in mlist[:4]
+        ]
         return {"check": check,
                 "pkg": _pkg,
                 "expected_pkg": _exp,
@@ -5858,7 +6046,12 @@ def submissions_view(cfg, local_only=False, attempts=False):
                 "student_score": student,
                 "examined": store_has(examined, key, uid),
                 "final_score": final_score(store_get(finals, key, uid)),
-                "suggested_score": suggested_score(check)}
+                "suggested_score": suggested_score(check),
+                "marks_count": len(mlist),
+                "marks_fresh": m_fresh,
+                "marks_last_modified": m_last or None,
+                "marks_exported_at": m_exp or None,
+                "marks_preview": m_preview}
 
     rows = []
     seen = set()

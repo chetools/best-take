@@ -216,7 +216,7 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
         pkg_html = (HERE / "templates/packages.html").read_text(encoding="utf-8")
 
         # Multi-course checkbox filter in BOTH page.html and wall.html
-        self.assertIn('id="fcourse"', page_html)
+        self.assertIn('id="thflt_student"', page_html)
         self.assertIn('id="fcourseall"', page_html)
         self.assertIn("VIEW.courses", page_html)
         self.assertIn('id="fcourse"', wall_html)
@@ -235,10 +235,10 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
         self.assertIn("meta/muse-ember-1.1", pkg_html)
         self.assertIn("0.7x", pkg_html)
         # v90 rev2 UI fixes: dropdown checklist, student datalist, masonry brick wall, demo personas
-        self.assertIn('id="fcoursebtn"', page_html)
+        self.assertIn('id="colpop"', page_html)
         self.assertIn('id="fstudent_list"', page_html)
         self.assertIn('id="fstudent_list"', wall_html)
-        self.assertIn("column-width:440px", page_html)
+        self.assertIn("column-count:2", page_html)
         self.assertEqual(web._demo_persona_name("Test Student", "meb-hw1-mixing v1", "Sandbox 001"), "Maya Patel (Demo)")
         self.assertEqual(web._demo_persona_name("Real Student", "meb-hw1-mixing v1", "CHE 3025"), "Real Student")
 

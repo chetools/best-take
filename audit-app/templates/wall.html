@@ -2516,18 +2516,19 @@ function renderMarks(){
   const box=$("zmarks"); if(!box||!zoomId) return;
   const ms=(MARKS[zoomId]||{}).marks||[];
   if($("zmarks-title")) $("zmarks-title").textContent=ms.length? "Time marks ("+ms.length+")" : "Time marks";
-  box.innerHTML= ms.length? ms.map(m=>'<div class="chunk"><span class="t" data-seek="'+m.t+'" title="jump to this time">'+fmt(m.t)+'</span><span data-note="'+m.t+'" title="click to edit the note" style="cursor:text">'+esc(m.note||"")+'</span><span class="mut" data-edit="'+m.t+'" title="edit note" style="cursor:pointer"> ✎</span> <a href="#" data-del="'+m.t+'" style="color:#ff9d9d;float:right">✕</a></div>').join("") : '<p class="mut">No marks yet for this student.</p>';
+  box.innerHTML= ms.length? ms.map((m,idx)=>{ const mid=esc(m.mark_id||("idx-"+idx)); return '<div class="chunk"><span class="t" data-seek="'+m.t+'" title="jump to this time">'+fmt(m.t)+'</span><span data-note="'+m.t+'" data-mid="'+mid+'" title="click to edit the note" style="cursor:text">'+esc(m.note||"")+'</span><span class="mut" data-edit="'+m.t+'" data-mid="'+mid+'" title="edit note" style="cursor:pointer"> ✎</span> <a href="#" data-del="'+m.t+'" data-mid="'+mid+'" style="color:#ff9d9d;float:right">✕</a></div>'; }).join("") : '<p class="mut">No marks yet for this student.</p>';
   box.querySelectorAll("[data-seek]").forEach(el=>el.onclick=()=>{ $("zv").currentTime=parseFloat(el.dataset.seek); });
   const editNote=async el=>{
-    const t=parseFloat(el.dataset.note||el.dataset.edit); const m=ms.find(x=>Math.abs(x.t-t)<0.01); if(!m) return;
-    const span=box.querySelector('[data-note="'+t+'"]');
+    const t=parseFloat(el.dataset.note||el.dataset.edit); const mid=el.dataset.mid||"";
+    const m=ms.find(x=>(mid && x.mark_id===mid)) || ms.find(x=>Math.abs(x.t-t)<0.01); if(!m) return;
+    const span=box.querySelector('[data-note][data-mid="'+mid+'"]') || box.querySelector('[data-note="'+t+'"]');
     const inp=document.createElement("input"); inp.value=m.note||"";
     inp.style.cssText="background:#39424e;color:#fff;border:1px solid #55606c;border-radius:5px;padding:4px;width:55%";
     span.replaceWith(inp); inp.focus(); inp.select();
     let done=false;
     const save=async ok=>{
       if(done) return; done=true;
-      if(ok){ const r=await fetch("/api/marks/note",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:t,note:inp.value})});
+      if(ok){ const r=await fetch("/api/marks/note",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:t,mark_id:m.mark_id||undefined,note:inp.value})});
         if(r.ok) MARKS=await r.json(); }
       renderMarks();
     };
@@ -2537,7 +2538,9 @@ function renderMarks(){
   box.querySelectorAll("[data-note],[data-edit]").forEach(el=>el.onclick=()=>editNote(el));
   box.querySelectorAll("[data-del]").forEach(a=>a.onclick=async e=>{
     e.preventDefault(); e.stopPropagation();
-    const r=await fetch("/api/marks/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:parseFloat(a.dataset.del)})});
+    const mid=a.dataset.mid||"";
+    const m=ms.find(x=>mid && x.mark_id===mid);
+    const r=await fetch("/api/marks/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:parseFloat(a.dataset.del),mark_id:m?m.mark_id:undefined})});
     if(r.ok){ MARKS=await r.json(); renderMarks(); updateMarkCount(); } });
   layoutPanels();
 }

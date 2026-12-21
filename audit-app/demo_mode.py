@@ -21,6 +21,8 @@ import re
 import shutil
 import urllib.error
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
 import urllib.request
 import uuid
 from pathlib import Path
@@ -315,8 +317,24 @@ def _upload_and_submit_zip(cfg: dict, course_id: int, assignment_id: int,
     return req("POST", sub_path, sub_payload)
 
 
+
+_DEMO_NAME_MAP = {
+    "maya": "Maya Patel (Demo)",
+    "devon": "Devon Brooks (Demo)",
+    "priya": "Priya Nair (Demo)",
+    "alex": "Alex Rivera (Demo)",
+}
+
+
+def _demo_display_name(sub_spec: dict) -> str:
+    label = str(sub_spec.get("student_label") or "").strip()
+    first = label.split()[0].lower() if label else ""
+    return _DEMO_NAME_MAP.get(first, label or "Demo Student")
+
+
 def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
-                    _req_fn=None, _fetch_fn=None, _upload_fn=None) -> dict:
+                    _req_fn=None, _fetch_fn=None, _upload_fn=None,
+                    progress_cb=None) -> dict:
     """Populate a Sandbox course with stamped demo assignments + 8 signed ZIPs + empty LIVE DEMO slot."""
     cid = int(course_id)
     course = _verify_sandbox_course(cfg, cid, _req_fn=_req_fn)
@@ -382,12 +400,20 @@ def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
         asg_by_name[live_name] = aid
         created_assignments.append({"id": aid, "name": live_name})
 
+    subs_list = list(manifest.get("submissions", []))
+    total_steps = len(subs_list)
+    if progress_cb:
+        progress_cb(0, total_steps, "Creating demo assignments...")
     submitted = []
     submit_errors = []
-    for sub in manifest.get("submissions", []):
+    seed_rows = []
+    cname = str(course.get("name") or "")
+    for idx, sub in enumerate(subs_list, 1):
         zp = zdir / sub["file"]
         if not zp.exists():
             submit_errors.append(f"{sub['file']}: bundled ZIP missing")
+            if progress_cb:
+                progress_cb(idx, total_steps, sub["assignment_name"])
             continue
         aid = asg_by_name[sub["assignment_name"]]
         try:
@@ -395,8 +421,25 @@ def demo_mode_setup(cfg: dict, course_id, zips_dir: Path | None = None,
                 cfg, cid, aid, zp, ts_id, _req_fn=req, _upload_fn=_upload_fn
             )
             submitted.append({"file": sub["file"], "assignment_id": aid})
+            if ts_id is not None:
+                seed_rows.append({
+                    "key": f"{cid}_{aid}_{ts_id}",
+                    "user_name": _demo_display_name(sub),
+                    "course_id": cid,
+                    "course_name": cname,
+                    "assignment_id": aid,
+                    "assignment_name": sub["assignment_name"],
+                })
         except Exception as e:  # noqa: BLE001
             submit_errors.append(f"{sub['file']}: {e}")
+        if progress_cb:
+            progress_cb(idx, total_steps, sub["assignment_name"])
+    if seed_rows:
+        try:
+            import state as _state
+            _state.update_package_index(cfg, seed_rows)
+        except Exception:  # noqa: BLE001
+            pass
 
     return {
         "ok": True,
@@ -486,7 +529,54 @@ def _prune_local_demo_state(cfg: dict, course_id: int, demo_aids: set[int]) -> d
     }
 
 
-def demo_mode_remove(cfg: dict, course_id, _req_fn=None, _fetch_fn=None) -> dict:
+def _parallel_delete_assignments(req, cid: int, items: list[dict], progress_cb=None):
+    total = len(items)
+    deleted = []
+    errors = []
+    done_count = 0
+    lock = threading.Lock()
+    if progress_cb:
+        progress_cb(0, total, "Starting removal...")
+
+    def _del_one(a):
+        aid = int(a["id"])
+        aname = str(a.get("name") or f"Assignment {aid}")
+        req("DELETE", f"/api/v1/courses/{cid}/assignments/{aid}")
+        return {"id": aid, "name": aname}
+
+    if total <= 1:
+        for a in items:
+            try:
+                res = _del_one(a)
+                deleted.append(res)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{a.get('name')} ({a.get('id')}): {e}")
+            done_count += 1
+            if progress_cb:
+                progress_cb(done_count, total, str(a.get("name") or ""))
+        return deleted, errors
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(_del_one, a): a for a in items}
+        for fut in as_completed(futs):
+            a = futs[fut]
+            try:
+                res = fut.result()
+                with lock:
+                    deleted.append(res)
+            except Exception as e:  # noqa: BLE001
+                with lock:
+                    errors.append(f"{a.get('name')} ({a.get('id')}): {e}")
+            with lock:
+                done_count += 1
+                cur = done_count
+            if progress_cb:
+                progress_cb(cur, total, str(a.get("name") or ""))
+    return deleted, errors
+
+
+def demo_mode_remove(cfg: dict, course_id, _req_fn=None, _fetch_fn=None,
+                     progress_cb=None) -> dict:
     """Delete ONLY <!-- besttake-demo:v1 --> assignments in Sandbox course and prune ONLY matching local state."""
     cid = int(course_id)
     course = _verify_sandbox_course(cfg, cid, _req_fn=_req_fn)
@@ -494,14 +584,7 @@ def demo_mode_remove(cfg: dict, course_id, _req_fn=None, _fetch_fn=None) -> dict
     fetch = _fetch_fn or (lambda p: _canvas_get_all(cfg, p))
 
     demo_asgs = list_demo_assignments(cfg, cid, _fetch_fn=fetch)
-    deleted = []
-    errors = []
-    for a in demo_asgs:
-        try:
-            req("DELETE", f"/api/v1/courses/{cid}/assignments/{a['id']}")
-            deleted.append({"id": a["id"], "name": a["name"]})
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"{a['name']} ({a['id']}): {e}")
+    deleted, errors = _parallel_delete_assignments(req, cid, demo_asgs, progress_cb=progress_cb)
 
     deleted_ids = {d["id"] for d in deleted}
     local_prune = _prune_local_demo_state(cfg, cid, deleted_ids)
@@ -580,26 +663,16 @@ def _prune_all_local_course_state(cfg: dict, course_id: int) -> dict:
     }
 
 
-def demo_mode_wipe_sandbox(cfg: dict, course_id, _req_fn=None, _fetch_fn=None) -> dict:
+def demo_mode_wipe_sandbox(cfg: dict, course_id, _req_fn=None, _fetch_fn=None,
+                           progress_cb=None) -> dict:
     """Delete EVERY assignment in a verified Sandbox course and prune ALL local state for that course_id."""
     cid = int(course_id)
     course = _verify_sandbox_course(cfg, cid, _req_fn=_req_fn)
     req = _req_fn or (lambda m, p, payload=None: _canvas_request(cfg, m, p, payload))
     fetch = _fetch_fn or (lambda p: _canvas_get_all(cfg, p))
 
-    all_asgs = fetch(f"/api/v1/courses/{cid}/assignments") or []
-    deleted = []
-    errors = []
-    for a in all_asgs:
-        aid = a.get("id")
-        if aid is None:
-            continue
-        aname = str(a.get("name") or f"Assignment {aid}")
-        try:
-            req("DELETE", f"/api/v1/courses/{cid}/assignments/{int(aid)}")
-            deleted.append({"id": int(aid), "name": aname})
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"{aname} ({aid}): {e}")
+    all_asgs = [a for a in (fetch(f"/api/v1/courses/{cid}/assignments") or []) if a.get("id") is not None]
+    deleted, errors = _parallel_delete_assignments(req, cid, all_asgs, progress_cb=progress_cb)
 
     local_prune = _prune_all_local_course_state(cfg, cid)
     return {
