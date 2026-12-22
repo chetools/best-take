@@ -166,8 +166,29 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
         # Seed a time mark on Maya's submission so the dedicated Marks column is exercised
         web.add_mark_entry(cls.cfg, "9001_5001_4642940", name="Maya Patel (Demo)", email="test@demo.example", t=12.5, note="Clear mass balance setup")
 
-        # Run auto_pipeline ONCE before opening browser: verifies 404 resilience + demo MP4 creation
-        cls.auto_res = web.auto_pipeline(cls.cfg)
+        # Run auto_pipeline ONCE before opening browser with offline video_fn mock:
+        # verifies 404 resilience + real BestTake Demo YouTube playlist URLs (PLKJlUIE6ohKI)
+        cls.downloaded_youtube_urls = []
+        def _mock_video_fn(cfg, unit_id, yt_url):
+            cls.downloaded_youtube_urls.append((unit_id, yt_url))
+            dst = web.youtube_video_path(cfg, unit_id)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            ff = shutil.which("ffmpeg")
+            if ff:
+                import subprocess
+                subprocess.run(
+                    [ff, "-y", "-hide_banner", "-loglevel", "error",
+                     "-f", "lavfi", "-i", "color=c=0x1e293b:s=320x180:r=5:d=2",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(dst)],
+                    capture_output=True, timeout=15,
+                )
+            else:
+                dst.write_bytes(b"\x00" * 2048)
+            vid = web.audit.youtube_video_id(yt_url)
+            if vid:
+                web._record_video_source(cfg, dst, vid)
+            return dst
+        cls.auto_res = web.auto_pipeline(cls.cfg, video_fn=_mock_video_fn)
 
         cls.app_srv = server.QuietServer(("127.0.0.1", 0), server.Handler)
         cls.app_url = f"http://127.0.0.1:{cls.app_srv.server_address[1]}"
@@ -278,12 +299,69 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             page.wait_for_timeout(100)
             self.assertTrue(page.locator("#coltip").is_hidden())
 
+            # Verify fixed 3-column Demo Mode button placement (all 3 buttons share the same y row)
+            demo_btns = page.locator("#demobtns button")
+            self.assertEqual(demo_btns.count(), 3)
+            ys = [round(demo_btns.nth(i).bounding_box()["y"]) for i in range(3)]
+            self.assertLessEqual(max(ys) - min(ys), 2, f"Demo Mode buttons must stay on one fixed row, got ys={ys}")
+
+            # Verify column-header Group by Course checkbox + Invert selection in popover + Invert ticks in #selbar2
+            page.locator("#thflt_course").click()
+            page.wait_for_selector("#colpop:not([hidden])", timeout=3000)
+            page.locator('#colpop .cp-grp[data-grp="course"]').check()
+            page.wait_for_timeout(100)
+            self.assertGreaterEqual(page.locator("#subs tr.grouprow").count(), 1, "Group by course should render group headers")
+            self.assertIn("Grouped by: Course", page.locator("#fltchips").inner_text())
+            self.assertTrue(page.locator("#thgrp_course").is_visible())
+            page.locator("#cp_crs_inv").click()
+            page.wait_for_timeout(100)
+            page.locator("#cp_clr").click()
+            page.wait_for_timeout(100)
+            self.assertEqual(page.locator("#subs tr.grouprow").count(), 0)
+
+            # Verify Invert ticks flips row checkboxes
+            page.locator("#subs .selbox").first.check()
+            page.wait_for_timeout(50)
+            self.assertIn("1 student(s) ticked", page.locator("#selcount").inner_text())
+            page.locator("#selinvert").click()
+            page.wait_for_timeout(50)
+            self.assertIn("5 student(s) ticked", page.locator("#selcount").inner_text())
+            page.locator("#selclear").click()
+
+            # Verify clicking a Marks pill opens /wall?focus=...&open=marks with marks visible AND Time marks expanded
+            marks_pills = page.locator("#subs td:nth-child(7) a.mark-pill")
+            self.assertIn("open=marks", marks_pills.first.get_attribute("href") or "")
+            marks_pills.first.click()
+            page.wait_for_selector("#zoom", state="visible", timeout=10000)
+            page.wait_for_timeout(400)
+            self.assertEqual(
+                page.locator('#zoominfo .panel[data-panel="marks"]').get_attribute("data-state"),
+                "normal",
+                "Clicking marks pill must auto-expand Time marks panel"
+            )
+            zmarks_txt = page.locator("#zmarks").inner_text()
+            self.assertNotIn("No marks yet for this student.", zmarks_txt, "Seeded marks must render on /wall focus deep link")
+
+            # Return to dashboard to check clean UI copy
+            page.goto(f"{self.app_url}/", wait_until="networkidle")
+            page.wait_for_selector("#subs tr", timeout=10000)
+
             # Verify clean UI copy on dashboard (no Muse Wonder, no Department Invite Code)
             dash_text = page.locator("body").inner_text()
             self.assertNotIn("Muse Wonder", dash_text)
             self.assertNotIn("Department Invite Code", dash_text)
 
-            # 2. Video Wall (/wall): verify demo videos auto-created and ZERO misleading YouTube buttons
+            # 2. Video Wall (/wall): verify all 6 demo cards resolve real PLKJlUIE6ohKI YouTube URLs
+            expected_yt = {
+                "https://www.youtube.com/watch?v=O0vdIFx9XHY",
+                "https://www.youtube.com/watch?v=hjLyG_KKsHM",
+                "https://www.youtube.com/watch?v=Z4WVVyQNxGY",
+                "https://www.youtube.com/watch?v=cWBTjbVzLkM",
+                "https://www.youtube.com/watch?v=Kt0OF-IXr_k",
+                "https://www.youtube.com/watch?v=2SH-OijtBVA",
+            }
+            got_yt = {u for _, u in self.downloaded_youtube_urls}
+            self.assertEqual(got_yt, expected_yt, f"Demo cards must queue real playlist URLs: {got_yt}")
             page.goto(f"{self.app_url}/wall", wait_until="networkidle")
             page.wait_for_selector("#grid .tile", timeout=10000)
             wall_text = page.locator("#grid").inner_text()

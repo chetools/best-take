@@ -3886,7 +3886,7 @@ def wall_attempts(cfg, key):
                 "video_keyframes": mp4_keyframes(local) if local.exists() else [],
                 "video_proxy_keyframes": _proxy_keyframes_for(local)
                                          if local.exists() else [],
-                "youtube": _extract_any_youtube_url(html_text, ver),
+                "youtube": (_extract_any_youtube_url(html_text, ver) or _demo_youtube_url(ver.get("pkg") or (acheck or {}).get("pkg"), None, attempt_no)),
                 "downloaded": local.exists(),
                 "duration_s": ver.get("duration_s"),
                 "completeness": grades.get("completeness"),
@@ -4194,12 +4194,6 @@ def auto_pipeline(cfg, download_fn=None, checks_fn=None, video_fn=None):
                 if st["source"] == "demo":
                     continue
                 if not st.get("youtube"):
-                    if _is_demo_submission(st) and not st.get("downloaded"):
-                        _demo_vf = _ensure_demo_video_file(cfg, st)
-                        if _demo_vf and _demo_vf.exists():
-                            _record_video_format(cfg, _demo_vf)
-                            outcome["got"] += 1
-                            log_activity("video", f"demo video ready — {st['name']}")
                     continue
                 cur_vid = audit.youtube_video_id(st["youtube"]) or ""
                 if not cur_vid:
@@ -5211,7 +5205,7 @@ def load_demo_students(cfg, finals=None, examined=None):
                         "video_keyframes": mp4_keyframes(d / st["video_file"]),
                         "video_proxy_keyframes": _proxy_keyframes_for(
                             d / st["video_file"]),
-                        "youtube": None, "downloaded": True,
+                        "youtube": None, "downloaded": True, "is_demo": True,
                         "score": grades_total(st),
                         # View fields (v29): test examples belong to
                         # no course or homework and carry no date,
@@ -5293,43 +5287,50 @@ def _is_demo_submission(st):
     return any(an.startswith(p) for p in _DEMO_ASG_PERSONA)
 
 
-def _ensure_demo_video_file(cfg, st):
-    """Synthesize a lightweight playable local MP4 for Demo Mode cards lacking a YouTube URL."""
-    dst = youtube_video_path(cfg, st["id"])
-    if dst.exists() and dst.stat().st_size > 1024:
-        return dst
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
+_DEMO_PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLKJlUIE6ohKI"
+
+# Real student YouTube videos from the BestTake Demo playlist (PLKJlUIE6ohKI).
+# Tuple format: (take_1_url, latest_or_take_2_url).
+_DEMO_YOUTUBE_BY_PKG = {
+    "meb-hw1-mixing": ("https://www.youtube.com/watch?v=O0vdIFx9XHY", "https://www.youtube.com/watch?v=O0vdIFx9XHY"),
+    "meb-hw2-heater": ("https://www.youtube.com/watch?v=hjLyG_KKsHM", "https://www.youtube.com/watch?v=hjLyG_KKsHM"),
+    "meb-hw3-splitter": ("https://www.youtube.com/watch?v=aU2n5D0hydk", "https://www.youtube.com/watch?v=Z4WVVyQNxGY"),
+    "thermo-hw1-firstlaw": ("https://www.youtube.com/watch?v=cWBTjbVzLkM", "https://www.youtube.com/watch?v=cWBTjbVzLkM"),
+    "thermo-hw2-isothermal": ("https://www.youtube.com/watch?v=CuXriIS1JKU", "https://www.youtube.com/watch?v=Kt0OF-IXr_k"),
+    "thermo-hw3-carnot": ("https://www.youtube.com/watch?v=2SH-OijtBVA", "https://www.youtube.com/watch?v=2SH-OijtBVA"),
+}
+
+_DEMO_YOUTUBE_BY_ASG = {
+    "demo meb hw1": _DEMO_YOUTUBE_BY_PKG["meb-hw1-mixing"],
+    "demo meb hw2": _DEMO_YOUTUBE_BY_PKG["meb-hw2-heater"],
+    "demo meb hw3": _DEMO_YOUTUBE_BY_PKG["meb-hw3-splitter"],
+    "demo thermo hw1": _DEMO_YOUTUBE_BY_PKG["thermo-hw1-firstlaw"],
+    "demo thermo hw2": _DEMO_YOUTUBE_BY_PKG["thermo-hw2-isothermal"],
+    "demo thermo hw3": _DEMO_YOUTUBE_BY_PKG["thermo-hw3-carnot"],
+}
+
+
+def _demo_youtube_url(pkg_name, assignment_name=None, attempt=None):
+    """Return the real BestTake Demo playlist YouTube URL for a Demo Mode submission."""
+    pair = None
+    base = str(pkg_name or "").strip().split(" ")[0].lower()
+    if base in _DEMO_YOUTUBE_BY_PKG:
+        pair = _DEMO_YOUTUBE_BY_PKG[base]
+    else:
+        an = str(assignment_name or "").strip().lower()
+        for prefix, urls in _DEMO_YOUTUBE_BY_ASG.items():
+            if an.startswith(prefix):
+                pair = urls
+                break
+    if not pair:
         return None
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dur = max(6, min(35, int(round(float(st.get("duration_s") or 12)))))
-    palette = ["0x243b53", "0x2e5e4e", "0x4a3b5c", "0x5c3d2e", "0x1f4e5f", "0x3c4f3d"]
-    h = sum(ord(c) for c in str(st.get("id") or "demo"))
-    color = palette[h % len(palette)]
-    tone = 260 + (h % 6) * 45
-    tmp = dst.with_suffix(".tmp.mp4")
-    cmd = [
-        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-f", "lavfi", "-i", f"color=c={color}:s=640x360:r=10:d={dur}",
-        "-f", "lavfi", "-i", f"sine=frequency={tone}:duration={dur}:sample_rate=22050",
-        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-        "-g", "10", "-movflags", "+faststart",
-        "-c:a", "aac", "-b:a", "48k", "-shortest",
-        str(tmp),
-    ]
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=30)
-        if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 1024:
-            tmp.replace(dst)
-            return dst
-    except Exception:
-        pass
-    try:
-        if tmp.exists():
-            tmp.unlink()
-    except OSError:
-        pass
-    return None
+        att_no = int(attempt) if attempt is not None else None
+    except (TypeError, ValueError):
+        att_no = None
+    if att_no == 1:
+        return pair[0]
+    return pair[1]
 
 
 def _extract_any_youtube_url(html_text, ver=None):
@@ -5567,9 +5568,14 @@ def wall_students(cfg, local_only=False):
         _split = _split_unit_key(key)
         exp = _exp_for(_split)
         local = youtube_video_file(cfg, key, uid)
+        _row_name = _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg") or check.get("pkg"), courses.get(key), assignments.get(key))
+        _row_pkg = ver.get("pkg") or check.get("pkg")
+        _row_asg = assignments.get(key)
+        _row_is_demo = _is_demo_submission({"name": _row_name, "pkg": _row_pkg, "assignment_name": _row_asg})
         out.append({
             "id": key, "user_id": uid,
-            "name": _demo_persona_name(names.get(key) or f"Student {uid}", ver.get("pkg") or check.get("pkg"), courses.get(key), assignments.get(key)),
+            "name": _row_name,
+            "is_demo": _row_is_demo,
             "context": context.get(key) or "",
             "course_name": courses.get(key),
             "assignment_name": assignments.get(key),
@@ -5585,7 +5591,7 @@ def wall_students(cfg, local_only=False):
             "video_keyframes": mp4_keyframes(local) if local.exists() else [],
             "video_proxy_keyframes": _proxy_keyframes_for(local)
             if local.exists() else [],
-            "youtube": _extract_any_youtube_url(html_text, ver),
+            "youtube": (_extract_any_youtube_url(html_text, ver) or _demo_youtube_url(ver.get("pkg") or check.get("pkg"), assignments.get(key), attempts.get(key))),
             "downloaded": local.exists(),
             "duration_s": ver.get("duration_s"),
             "completeness": grades.get("completeness"),

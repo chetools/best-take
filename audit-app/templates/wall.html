@@ -1113,14 +1113,14 @@ function renderHoverPanel(){
     (d.pkg_mismatch? '<div style="margin:4px 0"><span class="badge bad">package mismatch</span> <span class="mut">submitted under '+esc(d.pkg||"")+" · expects "+esc(d.expected_pkg||"")+'</span></div>':"")+
     (d.submitted_at? '<div class="mut" style="margin:2px 0">Submitted '+esc(dayLabelW(d.submitted_at))+(d.attempt!=null && !d.attempt_label? ' · attempt '+esc(d.attempt):'')+'</div>':"")+
     (d.attempt_label? '<div class="mut" style="margin:2px 0">'+esc(d.attempt_label)+'</div>':"")+
-    '<div class="hp-badges"><span class="badge '+(d.source==="demo"?"demo":"")+'">'+esc(d.source==="demo"?"DEMO":d.source)+'</span>'+
+    '<div class="hp-badges"><span class="badge '+(d.source==="demo"?"demo":"")+'">'+esc(d.source==="demo"?"DEMO":d.source)+'</span>'+(d.is_demo&&d.source!=="demo"?'<span class="badge demo">demo</span>':'')+
     '<span class="badge '+(d.integrity==="clean"?"ok":d.integrity==="not checked"?"":"bad")+'">'+esc(d.integrity)+'</span>'+
     (d.examined? '<span class="badge ok">examined ✓</span>':"")+
     (d.youtube? '<a href="'+esc(d.youtube)+'" target="_blank" rel="noopener" style="font-size:12px;margin-left:4px">YouTube ↗</a>':"")+
     '<button type="button" class="secondary hp-open-btn" id="hpopenzoom">Open &amp; grade →</button></div>';
   const hpz=$("hpopenzoom");
   if(hpz) hpz.onclick=()=>openZoom(d.id);
-  const marks=(MARKS[d.id]&&MARKS[d.id].marks)||[];
+  const marks=marksListFor(d);
   if($("hpmarks-title")) $("hpmarks-title").textContent=marks.length? "Time marks ("+marks.length+")" : "Time marks";
   if(hpMarksManualId!==d.id){
     if(marks.length>0) HPCOLLAPSED.delete("marks");
@@ -1361,7 +1361,7 @@ function render(){
     '<span class="badge grade-pill priv" data-gradebadge="'+esc(s.id)+'">grade '+g+fin+'</span></div>'+
     (metaParts.length? '<div class="tile-meta" title="'+esc(metaParts.join(" · "))+'">'+esc(metaParts.join(" · "))+'</div>':"")+
     '<div class="tile-foot"><div class="tile-badges">'+
-    '<span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+
+    '<span class="badge '+(s.source==="demo"?"demo":"")+'">'+esc(s.source==="demo"?"DEMO":s.source)+'</span>'+(s.is_demo&&s.source!=="demo"?'<span class="badge demo">demo</span>':'')+
     '<span class="badge '+(s.integrity==="clean"?"ok":s.integrity==="not checked"?"":"bad")+'">'+esc(s.integrity)+'</span>'+
     (s.pkg_mismatch? '<span class="badge bad">package mismatch</span>':"")+
     '<span data-exam="'+esc(s.id)+'">'+(s.examined? '<span class="badge ok">examined ✓</span>' : '')+'</span>'+
@@ -1381,7 +1381,7 @@ function render(){
   if(WALLSTATE.frac>0 && !ATT.on)
     vids().forEach(v=>seekFrac(v,WALLSTATE.frac));
   $("pageinfo").textContent="Screen "+(page+1)+" of "+pages();
-  $("wallcount").textContent=VIEWLIST.length+" of "+STUDENTS.length+" students shown ("+VIEWLIST.filter(s=>s.source==="demo").length+" demo shown)"+(SELMODE? " · selection from the table — the view filters are overridden":"");
+  $("wallcount").textContent=VIEWLIST.length+" of "+STUDENTS.length+" students shown ("+VIEWLIST.filter(s=>s.source==="demo"||s.is_demo).length+" demo shown)"+(SELMODE? " · selection from the table — the view filters are overridden":"");
   $("fcount").textContent=VIEWLIST.length? "" : (STUDENTS.length? "No takes match the current view — change the selections above, or Reset view." : "");
   $("prevp").disabled=page<=0; $("nextp").disabled=page>=pages()-1;
   setSpeed(); updateMaster();
@@ -2398,13 +2398,7 @@ function openZoom(id, opts){
     (s.transcript||[]).map((c,i)=>'<div class="chunk" data-i="'+i+'" data-t="'+c.t+'"><span class="t">'+fmt(c.t)+'</span>'+transcriptHtml(c.text)+"</div>").join("");
   document.querySelectorAll("#ztrans .chunk").forEach(ch=>ch.onclick=()=>{
     $("zv").currentTime=parseFloat(ch.dataset.t); $("zv").play(); });
-  const zms=(MARKS[s.id]&&MARKS[s.id].marks)||[];
-  const mp=document.querySelector('#zoominfo .panel[data-panel="marks"]');
-  if(mp){
-    mp.dataset.state=zms.length>0? "normal":"collapsed";
-    const mb=mp.querySelector("[data-collapse]");
-    if(mb) mb.textContent=mp.dataset.state==="collapsed"? "▸":"▾";
-  }
+  syncZoomMarksPanel(Boolean(opts && opts.openMarks));
   renderMarks();
   requestAnimationFrame(layoutPanels);
 }
@@ -2516,9 +2510,35 @@ function measureFps(){
   };
   zv.requestVideoFrameCallback(cb);
 }
+function marksEntryFor(s){
+  if(!s) return null;
+  if(MARKS[s.id] && Array.isArray(MARKS[s.id].marks) && MARKS[s.id].marks.length) return {key:s.id, rec:MARKS[s.id]};
+  const uid=s.user_id!=null? String(s.user_id):"";
+  if(uid && MARKS[uid] && Array.isArray(MARKS[uid].marks) && MARKS[uid].marks.length) return {key:uid, rec:MARKS[uid]};
+  if(MARKS[s.id]) return {key:s.id, rec:MARKS[s.id]};
+  if(uid && MARKS[uid]) return {key:uid, rec:MARKS[uid]};
+  return {key:s.id, rec:null};
+}
+function marksListFor(s){
+  const e=marksEntryFor(s);
+  return (e && e.rec && Array.isArray(e.rec.marks))? e.rec.marks : [];
+}
+function syncZoomMarksPanel(forceOpen){
+  const mp=document.querySelector('#zoominfo .panel[data-panel="marks"]');
+  if(!mp || !zoomId) return;
+  const s=STUDENTS.find(x=>x.id===zoomId);
+  const zms=marksListFor(s||{id:zoomId});
+  const wantOpen=Boolean(forceOpen || zms.length>0 || FOCUSQ.get("open")==="marks");
+  mp.dataset.state=wantOpen? "normal":"collapsed";
+  const mb=mp.querySelector("[data-collapse]");
+  if(mb) mb.textContent=mp.dataset.state==="collapsed"? "▸":"▾";
+}
 function renderMarks(){
   const box=$("zmarks"); if(!box||!zoomId) return;
-  const ms=(MARKS[zoomId]||{}).marks||[];
+  const _curS=STUDENTS.find(x=>x.id===zoomId) || {id:zoomId};
+  const _me=marksEntryFor(_curS);
+  const _mkey=_me? _me.key : zoomId;
+  const ms=(_me && _me.rec && Array.isArray(_me.rec.marks))? _me.rec.marks : [];
   if($("zmarks-title")) $("zmarks-title").textContent=ms.length? "Time marks ("+ms.length+")" : "Time marks";
   box.innerHTML= ms.length? ms.map((m,idx)=>{ const mid=esc(m.mark_id||("idx-"+idx)); return '<div class="chunk"><span class="t" data-seek="'+m.t+'" title="jump to this time">'+fmt(m.t)+'</span><span data-note="'+m.t+'" data-mid="'+mid+'" title="click to edit the note" style="cursor:text">'+esc(m.note||"")+'</span><span class="mut" data-edit="'+m.t+'" data-mid="'+mid+'" title="edit note" style="cursor:pointer"> ✎</span> <a href="#" data-del="'+m.t+'" data-mid="'+mid+'" style="color:#ff9d9d;float:right">✕</a></div>'; }).join("") : '<p class="mut">No marks yet for this student.</p>';
   box.querySelectorAll("[data-seek]").forEach(el=>el.onclick=()=>{ $("zv").currentTime=parseFloat(el.dataset.seek); });
@@ -2532,7 +2552,7 @@ function renderMarks(){
     let done=false;
     const save=async ok=>{
       if(done) return; done=true;
-      if(ok){ const r=await fetch("/api/marks/note",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:t,mark_id:m.mark_id||undefined,note:inp.value})});
+      if(ok){ const r=await fetch("/api/marks/note",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:_mkey,t:t,mark_id:m.mark_id||undefined,note:inp.value})});
         if(r.ok) MARKS=await r.json(); }
       renderMarks();
     };
@@ -2544,7 +2564,7 @@ function renderMarks(){
     e.preventDefault(); e.stopPropagation();
     const mid=a.dataset.mid||"";
     const m=ms.find(x=>mid && x.mark_id===mid);
-    const r=await fetch("/api/marks/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:zoomId,t:parseFloat(a.dataset.del),mark_id:m?m.mark_id:undefined})});
+    const r=await fetch("/api/marks/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:_mkey,t:parseFloat(a.dataset.del),mark_id:m?m.mark_id:undefined})});
     if(r.ok){ MARKS=await r.json(); renderMarks(); updateMarkCount(); } });
   layoutPanels();
 }
@@ -2841,9 +2861,10 @@ async function maybeFocus(){
     await openAttempts(key);
     const row=ATT.rows.find(r=>String(r.attempt_no)===String(att))
       || ATT.rows.find(r=>r.is_current);
-    if(row) openZoom(row.id);
+    const _om=FOCUSQ.get("open")==="marks";
+    if(row) openZoom(row.id, {openMarks:_om});
   } else {
-    openZoom(key);
+    openZoom(key, {openMarks:FOCUSQ.get("open")==="marks"});
   }
 }
 let _browserNoted=false;
@@ -2860,8 +2881,11 @@ async function load(){
   // Disk-only prefill first (v31): the downloaded takes paint
   // at once, with no Canvas call; the full load that follows
   // replaces the data (and leaves an open zoom view alone).
+  const _marksP=fetch("/api/marks").then(r=>r.ok?r.json():null).catch(()=>null);
   try{
     const r0=await fetch("/api/wall?local=1"); const j0=await r0.json();
+    const m0=await _marksP;
+    if(m0){ MARKS=m0; updateMarkCount(); }
     if(r0.ok && !STUDENTS.length){ STUDENTS=j0.students; render();
       if(STUDENTS.length) $("wallcount").textContent+=" — refreshing from Canvas…"; }
   }catch(e){ /* the full load below reports any real failure */ }
@@ -2872,7 +2896,15 @@ async function load(){
   if(zoomId) WALLDIRTY=true;
   if(!zoomId) render();
   const mr=await fetch("/api/marks");
-  if(mr.ok){ MARKS=await mr.json(); updateMarkCount(); }
+  if(mr.ok){
+    MARKS=await mr.json();
+    updateMarkCount();
+    if(zoomId){ syncZoomMarksPanel(); renderMarks(); }
+    else if(typeof HOVER!=="undefined" && HOVER.id){
+      const hs=STUDENTS.find(x=>x.id===HOVER.id);
+      if(hs && typeof showHover==="function") showHover(hs);
+    }
+  }
   renderHoverPanel();
   maybeFocus();
 }

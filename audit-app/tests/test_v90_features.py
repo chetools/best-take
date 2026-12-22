@@ -594,6 +594,19 @@ class WipeSandboxTests(unittest.TestCase):
         self.assertIn('/api/demo-mode/wipe-sandbox', page_html)
 
 
+    def test_demo_youtube_playlist_urls_and_no_synthetic_video_generator(self):
+        """Item 5: Demo submissions must resolve real PLKJlUIE6ohKI YouTube URLs; synthetic ffmpeg fallback is deleted."""
+        self.assertFalse(hasattr(web, "_ensure_demo_video_file"), "_ensure_demo_video_file must be deleted")
+        self.assertEqual(web._demo_youtube_url("meb-hw1-mixing v1"), "https://www.youtube.com/watch?v=O0vdIFx9XHY")
+        self.assertEqual(web._demo_youtube_url("meb-hw2-heater v1"), "https://www.youtube.com/watch?v=hjLyG_KKsHM")
+        self.assertEqual(web._demo_youtube_url("meb-hw3-splitter v1", attempt=1), "https://www.youtube.com/watch?v=aU2n5D0hydk")
+        self.assertEqual(web._demo_youtube_url("meb-hw3-splitter v1", attempt=2), "https://www.youtube.com/watch?v=Z4WVVyQNxGY")
+        self.assertEqual(web._demo_youtube_url("thermo-hw1-firstlaw v1"), "https://www.youtube.com/watch?v=cWBTjbVzLkM")
+        self.assertEqual(web._demo_youtube_url("thermo-hw2-isothermal v1", attempt=1), "https://www.youtube.com/watch?v=CuXriIS1JKU")
+        self.assertEqual(web._demo_youtube_url("thermo-hw2-isothermal v1", attempt=2), "https://www.youtube.com/watch?v=Kt0OF-IXr_k")
+        self.assertEqual(web._demo_youtube_url("thermo-hw3-carnot v1"), "https://www.youtube.com/watch?v=2SH-OijtBVA")
+        self.assertIsNone(web._demo_youtube_url("ponchon-savarit v2", "HW5", 1))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -675,6 +688,9 @@ class TestV90TeacherUXAndAutoVideoFixes(unittest.TestCase):
 
         # Wall never shows misleading YouTube button when s.youtube is absent
         self.assertIn("No YouTube link in this submission", wall_html)
+        # Wall counts Sandbox Demo Mode submissions via is_demo
+        self.assertIn('s.source==="demo"||s.is_demo', wall_html)
+        self.assertTrue(web._is_demo_submission({"name": "Priya Nair (Demo)", "pkg": "meb-hw3-splitter v1"}))
 
         # Packages teacher workflow guide
         self.assertIn("Homework Creation Skill", pkg_html)

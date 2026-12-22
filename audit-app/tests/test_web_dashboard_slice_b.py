@@ -45,8 +45,8 @@ class Helpers(unittest.TestCase):
             self.assertLess(page.index(f'id="{bid}"'), adv, bid)
         drawer = page[adv:adv_end]
         self.assertIn('id="rddo"', drawer)
-        self.assertNotIn('id="viewctl"', drawer)
-        self.assertGreater(page.index('id="viewctl"'), adv_end)
+        self.assertNotIn('id="fltbar"', drawer)
+        self.assertGreater(page.index('id="fltbar"'), adv_end)
         self.assertIn("badgepop", page)
         self.assertIn("/api/badge-help?key=", page)
 
