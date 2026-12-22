@@ -34,55 +34,57 @@ recording. The demo playlist holds 13 videos; beyond the 8
 seeded submissions the extras are an opening demo video, a
 DiffEq trio (09 to 11), and 12 SEMINAR LIVE Evaporator Maya.
 
-## Held-out cartoon: identification gap
+## Held-out cartoon and package state
 
-No file in this repository names a held-out cartoon video, and
-no evaporator or DiffEq homework text, package name, or video
-identifier for the extras is in the repository. The best
-supported candidate is 12 SEMINAR LIVE Evaporator Maya,
-because it pairs with the empty LIVE DEMO: Evaporator slot,
-but the DiffEq trio is equally held out. The teacher must name
-which extra video is the held-out cartoon before the package
-is frozen. No video identifier has been invented here.
+The held-out cartoon video is locked: 12 SEMINAR LIVE
+Evaporator Maya, paired with the empty LIVE DEMO: Evaporator
+slot. The teacher approved the homework text in
+`tryit-evaporator.md` as-is on 2026-12-22, and that file is
+frozen: the lecture portions are a concise demo reference
+passage on the solute balance, the overall mass balance,
+condensing steam as the latent-heat source, and the
+single-effect economy limit, and the standing grading rules
+stand word for word from
+`skills/local-prompt-package-builder/SKILL.md`.
 
-`tryit-evaporator.md` in this folder is therefore a marked
-draft: a single-effect evaporator homework authored for the
-demo, in the fixed prompt-package format, with lecture
-portions marked to be confirmed. Confirm the homework text
-against the named video, insert the approved lecture excerpts,
-and restore the standing grading rules word for word from
-`skills/local-prompt-package-builder/SKILL.md` before upload.
+The demo teacher account is registered with an OpenRouter key
+capped at 5 dollars, so grading for this package bills that
+capped key, fail-closed, with no fallback to the shared key.
+The package itself is not yet created on the Worker: creation,
+the 3-case calibration trial, opening, and the student link
+remain, run under the demo teacher account (Teacher Audit,
+HW Packages, `/packages`), never with the master admin token,
+which would bill the shared OpenRouter key.
 
 ## Exact hookup, in order
 
-1. Provision the dedicated demo key: create an OpenRouter key
-   with a 5 dollar cap for the demo. Register one demo teacher
-   with that key, either in Teacher Audit under /packages with
-   Activate My Account (department invite code plus the capped
-   key) or by POST /teachers/register. This is the one manual
-   key step. Packages created with that teacher personal token
-   carry its owner_id, and grading bills that capped key,
-   fail-closed, with no fallback to the shared key. Creating
-   the package with the master admin token instead would bill
-   the shared OpenRouter key, which is not a dedicated cap.
-2. On the host, put the returned personal token in the
-   `adminToken` field of the prompt-package-builder skill
-   `config.json` (fields: worker, adminToken). Never commit
-   that file.
-3. Freeze the draft as described above, run the 3-case
-   calibration trial, then create, trial, open, and link:
+1. Done 2026-12-22: the demo teacher is registered with the
+   5-dollar-capped OpenRouter key. Packages created with that
+   teacher personal token carry its owner_id and bill the
+   capped key. Creating the package with the master admin
+   token instead would bill the shared OpenRouter key, which
+   is not a dedicated cap, so the master token is not used.
+2. Drop the frozen `tryit-evaporator.md` into Teacher Audit,
+   HW Packages (`/packages`), signed in as the demo teacher,
+   run the 3-case calibration trial, then upload, record the
+   trial, open the package, and copy the student link. The
+   CLI alternative puts the demo teacher personal token in
+   the `adminToken` field of the prompt-package-builder skill
+   `config.json` (fields: worker, adminToken; never commit
+   that file) and runs:
 
    ```text
+   node skills/local-prompt-package-builder/scripts/trial_package.mjs docs/tryit/tryit-evaporator.md
    node skills/local-prompt-package-builder/scripts/pkg_admin.mjs create docs/tryit/tryit-evaporator.md
-   node skills/local-prompt-package-builder/scripts/pkg_admin.mjs trial tryit-evaporator <completeness> <accuracy>
+   node skills/local-prompt-package-builder/scripts/pkg_admin.mjs trial tryit-evaporator 5 5
    node skills/local-prompt-package-builder/scripts/pkg_admin.mjs open tryit-evaporator
-   node skills/local-prompt-package-builder/scripts/pkg_admin.mjs link tryit-evaporator <course> <assignment> https://besttake.stemunleashed.org/
+   node skills/local-prompt-package-builder/scripts/pkg_admin.mjs link tryit-evaporator DEMO LIVE-DEMO-Evaporator https://besttake.stemunleashed.org/
    ```
 
    The link form is the page base plus query parameters
    w, pkg, ph, course, and asg; the tool round-trip verifies
    it. That link is the public Try-It link.
-4. Guardrails already live: the 300 per day per-package cap
+3. Guardrails already live: the 300 per day per-package cap
    bounds volume, and the 5 dollar key cap bounds spend.
    Watch the first day of public use and lower the key cap or
    close the package if traffic is not faculty traffic.
