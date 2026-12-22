@@ -204,7 +204,7 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
             )
 
     def test_openrouter_model_catalog_includes_muse_ember_and_cost_badges(self):
-        self.assertEqual(web.APP_VERSION, "v90")
+        self.assertEqual(web.APP_VERSION, "v91")
         self.assertIn("meta/muse-ember-1.1", web._OPENROUTER_ALLOWED_MODELS)
         self.assertEqual(web._OPENROUTER_MODEL_META["meta/muse-ember-1.1"]["cost_badge"], "0.7x")
         self.assertEqual(web._OPENROUTER_MODEL_META["anthropic/claude-haiku-5.5"]["cost_badge"], "1x")

@@ -1538,7 +1538,7 @@ window.toggleExamined=async (uid,on)=>{
   await refreshSubs();
 };
 function renderDemoState(){
-  // Legacy Section 4 Test examples removed in v90 (replaced by 1-click Demo Mode in Setup).
+  // Legacy Section 4 Test examples removed in v91 (replaced by 1-click Demo Mode in Setup).
 }
 $("checkcanvas").onclick=async ()=>{ const r=await api("/api/download",{}); $("dlresult").textContent=r.outcome||""; await loadStatus(); await refreshSubs(); };
 $("checkall").onclick=async ()=>{ const r=await api("/api/check-all",{}); $("dlresult").textContent="Integrity checks: "+r.checked+" OK"+(r.errors?(", "+r.errors+" failed (see the row)"):"")+" of "+r.total+" downloaded submission(s)"+(r.attempt_total?(", plus "+r.attempt_checked+" previous-attempt check(s)"+(r.attempt_errors?(", "+r.attempt_errors+" failed"):"")):"")+"."; await refreshSubs(); };
