@@ -1,0 +1,31 @@
+# BestTake App Suite State
+
+Last updated: 2026-12-22 | Parent: [BestTake Program State](https://docs.google.com/document/d/1omWCj6wgWRiz3MybYJParO8jIz4s-qTnopfgoEWEOSs/edit) | Schema: Project State Sync (Child Spoke, Git SSoT, <800 words)
+
+## Goal & Scope
+Own the engineering state for the BestTake application suite in `chetools/best-take`: Student Submission (`webapp/`), BestTake Record (`clickrec/`), Grading Worker + D1 (`worker/`), and Teacher Audit (`audit-app/`). Cross-surface contracts, canonical metrics, and presentation status live in the Parent Hub.
+
+## Active Artifacts (Pointers)
+- Student Submission & Record: `https://best-take.pages.dev/` and `https://best-take.pages.dev/record/` (live, COOP/COEP credentialless)
+- Grading Worker + D1: `hw-grading.carloscomail.workers.dev` (live `v2.20.0`, `main @ 10b3ba85b7db`, pure OpenRouter API grader with colleague onboarding, `revoked_at` migrated on `hw-grading` and `hw-grading-2027sp`, `test_openrouter.mjs` 9/9)
+- Teacher Audit CDN: `best-take-audit-updates.pages.dev/manifest.json` (live Ed25519-signed `v91`, tag `audit-v91`, `main @ e394e058ea4b`; `v92` candidate queued on `main`)
+- Playwright E2E Suite: `audit-app/tests/test_playwright_teacher_e2e.py` (desktop/laptop viewports `768x900` through `1920x1080`, verified on `nvidia4060` venv `~/.cache/besttake-pw-e2e/venv`)
+
+## Locked State (Verified Today)
+1. **Clean UI Copy Rule:** Plain, audience-facing labels everywhere across student and teacher surfaces; never expose internal ticket IDs, developer jargon, or hardcoded model/size notes.
+2. **Colleague Onboarding (`hw-grading v2.20.0`):** Fail-closed colleague billing, primary `env.DB` `teachers` table (with semester-DB fallback), OpenRouter `/api/v1/key` validation, `revoked_at` column, and master-only `/admin/teachers` list/revoke.
+3. **Teacher Audit v91 + Queued v92 Changes on `main`:**
+   - T1 (`8a9299d`): P1 Demo Mode `<=1024px` 2-col layout, P2 plain Homework Packages copy, P3 full-height flex Activity log `>=768px`.
+   - T2 (`e71f3a5`): P4 Marks dropdown, P5 browser heartbeat on dashboard/wall/Cleanup, P7 plain `Muse Ember 1.1` OpenRouter model option.
+   - T3 (`9f59ff1`, `[x]`): P8 Video Wall sprite-sheet filmstrip scrub preview + WSL headless Chromium rAF Playwright fix (`5 passed, 1 skipped` in `73.85s`).
+4. **Playwright on WSL2 Headless Chromium:** Throttled `requestAnimationFrame` stalls default actionability/rAF waits; use deterministic DOM clicks and `wait_for_function(..., polling=100)`.
+5. **Security Invariant:** Never rotate `SIGNING_SECRET` (binds historical student receipts across prior-semester Teacher Audits).
+
+## Explicitly Rejected
+- Testing Teacher Audit on mobile/phone viewports (`390x844`); Teacher Audit is desktop/laptop-only (`>=768px`).
+- Socratic-only AI critiques (superseded by BT-3 hybrid critique).
+- Per-teacher Cloudflare Worker/D1 deployments for colleague onboarding.
+
+## Next Action
+- Verify P10 (icon-only Copy buttons on Time Marks, Critique, Transcript in Video Wall + single-student view) and run P6 Playwright live-browser audit on `nvidia4060` before cutting Teacher Audit CDN `v92`.
+- After `v92` is live, build the P9 Playwright 1080p MP4 demo director on `nvidia4060` for the Teacher Presentation refresh.
