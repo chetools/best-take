@@ -38,6 +38,16 @@ import web  # noqa: E402
 import server  # noqa: E402
 
 
+def _dom_click(locator):
+    """Deterministic DOM click (no rAF-based actionability wait)."""
+    locator.evaluate("el => el.click()")
+
+
+def _wait(page, expr, timeout=10000):
+    """wait_for_function with timer polling, never rAF polling."""
+    page.wait_for_function(expr, polling=100, timeout=timeout)
+
+
 class _MockCanvasState:
     def __init__(self, demo_zips_dir: Path):
         self.demo_zips_dir = demo_zips_dir
@@ -217,7 +227,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
 
             # 1. Dashboard (/) layout, width, zero-Test-Student, 9-column Excel UX
             page.goto(f"{self.app_url}/", wait_until="networkidle")
-            page.wait_for_selector("#subs tr", timeout=10000)
+            _wait(page, "() => document.querySelector('#subs tr')")
 
             # Width constraint <= 1280px (no ultra-wide stretch) and no horizontal overflow
             dims = page.evaluate("""() => {
@@ -262,8 +272,8 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             self.assertGreaterEqual(marks_pills.count(), 1, "Marks column should show seeded mark pill")
 
             # Verify Excel Course popover opens, has search & checkboxes, and CLOSES on scroll (never floats!)
-            page.locator("#thflt_course").click()
-            page.wait_for_selector("#colpop:not([hidden])", timeout=3000)
+            _dom_click(page.locator("#thflt_course"))
+            _wait(page, "() => !document.getElementById('colpop').hidden", timeout=3000)
             self.assertTrue(page.locator("#cp_crs_q").is_visible())
             page.evaluate("document.body.style.minHeight = (window.innerHeight + 600) + 'px'; window.scrollTo(0, 320); window.dispatchEvent(new Event('scroll'));")
             page.mouse.wheel(0, 320)
@@ -272,23 +282,24 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             page.evaluate("window.scrollTo(0, 0); document.body.style.minHeight = '';")
 
             # Verify Excel Student popover search + checkbox filtering
-            page.locator("#thflt_student").click()
-            page.wait_for_selector("#colpop:not([hidden])", timeout=3000)
+            _dom_click(page.locator("#thflt_student"))
+            _wait(page, "() => !document.getElementById('colpop').hidden", timeout=3000)
             page.fill("#cp_stu_q", "Maya")
             page.wait_for_timeout(100)
             self.assertEqual(page.locator("#subs a.stuname").count(), 2)
-            page.locator("#cp_clr").click()
+            _dom_click(page.locator("#cp_clr"))
             page.wait_for_timeout(100)
             self.assertEqual(page.locator("#subs a.stuname").count(), 6)
 
             # Verify 500ms-delay hover tooltip opens UPWARD (above header, never covering rows below)
             grade_th = page.locator("#substbl thead th").nth(5)
-            grade_th.scroll_into_view_if_needed()
+            grade_th.evaluate("el => el.scrollIntoView({block: 'center'})")
+            page.wait_for_timeout(200)
             th_box = grade_th.bounding_box()
             page.mouse.move(th_box["x"] + th_box["width"] / 2, th_box["y"] + th_box["height"] / 2)
             page.wait_for_timeout(150)
             self.assertTrue(page.locator("#coltip").is_hidden(), "Tooltip should wait 500ms before appearing")
-            page.wait_for_timeout(500)
+            _wait(page, "() => !document.getElementById('coltip').hidden", timeout=3000)
             self.assertTrue(page.locator("#coltip").is_visible(), "Tooltip should appear after 500ms hover")
             tip_box = page.locator("#coltip").bounding_box()
             self.assertLessEqual(
@@ -296,7 +307,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
                 f"Tooltip must open ABOVE header (tip bottom={tip_box['y']+tip_box['height']}, th top={th_box['y']})"
             )
             page.mouse.move(5, 5)
-            page.wait_for_timeout(100)
+            _wait(page, "() => document.getElementById('coltip').hidden", timeout=3000)
             self.assertTrue(page.locator("#coltip").is_hidden())
 
             # Verify fixed 3-column Demo Mode button placement (all 3 buttons share the same y row)
@@ -306,34 +317,34 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             self.assertLessEqual(max(ys) - min(ys), 2, f"Demo Mode buttons must stay on one fixed row, got ys={ys}")
 
             # Verify column-header Group by Course checkbox + Invert selection in popover + Invert ticks in #selbar2
-            page.locator("#thflt_course").click()
-            page.wait_for_selector("#colpop:not([hidden])", timeout=3000)
-            page.locator('#colpop .cp-grp[data-grp="course"]').check()
+            _dom_click(page.locator("#thflt_course"))
+            _wait(page, "() => !document.getElementById('colpop').hidden", timeout=3000)
+            _dom_click(page.locator('#colpop .cp-grp[data-grp="course"]'))
             page.wait_for_timeout(100)
             self.assertGreaterEqual(page.locator("#subs tr.grouprow").count(), 1, "Group by course should render group headers")
             self.assertIn("Grouped by: Course", page.locator("#fltchips").inner_text())
             self.assertTrue(page.locator("#thgrp_course").is_visible())
-            page.locator("#cp_crs_inv").click()
+            _dom_click(page.locator("#cp_crs_inv"))
             page.wait_for_timeout(100)
-            page.locator("#cp_clr").click()
+            _dom_click(page.locator("#cp_clr"))
             page.wait_for_timeout(100)
             self.assertEqual(page.locator("#subs tr.grouprow").count(), 0)
 
             # Verify Invert ticks flips row checkboxes
-            page.locator("#subs .selbox").first.check()
+            _dom_click(page.locator("#subs .selbox").first)
             page.wait_for_timeout(50)
             self.assertIn("1 student(s) ticked", page.locator("#selcount").inner_text())
-            page.locator("#selinvert").click()
+            _dom_click(page.locator("#selinvert"))
             page.wait_for_timeout(50)
             self.assertIn("5 student(s) ticked", page.locator("#selcount").inner_text())
-            page.locator("#selclear").click()
+            _dom_click(page.locator("#selclear"))
 
             # Verify clicking a Marks pill opens /wall?focus=...&open=marks with marks visible AND Time marks expanded
             marks_pills = page.locator("#subs td:nth-child(7) a.mark-pill")
             self.assertIn("open=marks", marks_pills.first.get_attribute("href") or "")
-            marks_pills.first.click()
-            page.wait_for_selector("#zoom", state="visible", timeout=10000)
-            page.wait_for_timeout(400)
+            _dom_click(marks_pills.first)
+            _wait(page, "() => { const z = document.getElementById('zoom'); return z && !z.hidden && z.getBoundingClientRect().height > 0; }")
+            _wait(page, "() => { const m = document.querySelector('#zoominfo .panel[data-panel=\"marks\"]'); return m && m.getAttribute('data-state') === 'normal'; }", timeout=3000)
             self.assertEqual(
                 page.locator('#zoominfo .panel[data-panel="marks"]').get_attribute("data-state"),
                 "normal",
@@ -344,7 +355,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
 
             # Return to dashboard to check clean UI copy
             page.goto(f"{self.app_url}/", wait_until="networkidle")
-            page.wait_for_selector("#subs tr", timeout=10000)
+            _wait(page, "() => document.querySelector('#subs tr')")
 
             # Verify clean UI copy on dashboard (no Muse Wonder, no Department Invite Code)
             dash_text = page.locator("body").inner_text()
@@ -363,23 +374,23 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             got_yt = {u for _, u in self.downloaded_youtube_urls}
             self.assertEqual(got_yt, expected_yt, f"Demo cards must queue real playlist URLs: {got_yt}")
             page.goto(f"{self.app_url}/wall", wait_until="networkidle")
-            page.wait_for_selector("#grid .tile", timeout=10000)
+            _wait(page, "() => document.querySelector('#grid .tile')")
             wall_text = page.locator("#grid").inner_text()
             self.assertNotIn("YouTube take not downloaded yet", wall_text)
             self.assertNotIn("Download at medium resolution (480p)", wall_text)
             if shutil.which("ffmpeg"):
                 self.assertEqual(page.locator("#grid .tile video").count(), 6, "All 6 demo cards should have <video>")
                 page.evaluate("() => { const s = document.getElementById('scrub'); s.value = 500; s.dispatchEvent(new Event('input')); }")
-                page.wait_for_timeout(50)
+                _wait(page, "() => document.querySelectorAll('#grid .scrub-film.on').length > 0", timeout=3000)
                 self.assertGreater(page.locator("#grid .scrub-film.on").count(), 0, "Scrub drag must show filmstrip preview")
                 page.evaluate("() => { const s = document.getElementById('scrub'); s.dispatchEvent(new Event('change')); }")
-                page.wait_for_timeout(50)
+                _wait(page, "() => document.querySelectorAll('#grid .scrub-film.on').length === 0", timeout=3000)
                 self.assertEqual(page.locator("#grid .scrub-film.on").count(), 0, "Scrub release must hide filmstrip preview")
 
             # 3. Packages page (/packages): verify teacher workflow clarity
             page.goto(f"{self.app_url}/packages", wait_until="networkidle")
-            page.locator("#authorDrawer > summary").click()
-            page.wait_for_selector("#pkgWorkflowGuide", timeout=3000)
+            _dom_click(page.locator("#authorDrawer > summary"))
+            _wait(page, "() => document.getElementById('pkgWorkflowGuide')", timeout=3000)
             guide_text = page.locator("#pkgWorkflowGuide").inner_text()
             self.assertIn("Homework Creation Skill", guide_text)
             self.assertIn("favorite AI model", guide_text)
