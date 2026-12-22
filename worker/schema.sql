@@ -194,6 +194,7 @@ CREATE TABLE IF NOT EXISTS teachers (
   label TEXT,
   token_sha256 TEXT UNIQUE NOT NULL,
   openrouter_key_enc TEXT,
+  revoked_at TEXT,
   created_at TEXT,
   updated_at TEXT
 );

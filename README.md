@@ -50,9 +50,20 @@ The grading guide is written to keep the grading focused on content: the guide i
 
 Resubmission follows from the critique. A student whose explanation misses a step or states a relation incorrectly records a new take and sends the new take for grading in the same way. Takes continue until the student is satisfied or the assignment closes. For final submission, the video is uploaded as an unlisted YouTube link, visible to a person who holds the link, and the link is pasted into the web application. Only then does the web application assemble the final package, and the package is submitted on Canvas. The take submitted on Canvas is the student's best take.
 
-## For teachers: set up your own Best Take (1-click)
+## For teachers: join an existing Best Take (onboarding)
 
-New instructors: use the **Setup Wizard**. It runs only on your computer, signs you in to your own Cloudflare account, builds and secures your grading server, and writes the two Muse config files for you, with no manual secret handling. Details: [OPERATIONS.md](OPERATIONS.md).
+New instructors joining an existing Best Take deployment do not need a Cloudflare account or a server of their own. Onboarding takes two things from the host instructor: an invite code, and your own OpenRouter API key (from [openrouter.ai](https://openrouter.ai)), which pays only for grading of your own packages.
+
+1. Open **Teacher Audit** on your computer.
+2. Go to **Packages** and choose the invite-code registration.
+3. Enter the **Invite Code** the host instructor gave you and your **OpenRouter key**. The key is checked against OpenRouter when you register, stored encrypted on the grading server, and never shown again; grading of your packages is billed only to your key, never to the host's shared key.
+4. Create, trial, and open your homework packages under **Packages** in Teacher Audit, as described in the next section.
+
+To replace your OpenRouter key later, use the OpenRouter key update in Teacher Audit with the same registration. The host instructor (master admin) can revoke a colleague's access from the teacher administration list; a revoked account can no longer sign in or grade.
+
+### Optional: set up your own Best Take (self-host)
+
+Only instructors who want to run a private deployment of their own need the **Setup Wizard**. It runs only on your computer, signs you in to your own Cloudflare account, builds and secures your grading server, and writes the two Muse config files for you, with no manual secret handling. Details: [OPERATIONS.md](OPERATIONS.md).
 
 **Before you start** (no Git knowledge needed):
 

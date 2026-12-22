@@ -262,13 +262,13 @@ function check(name, fn) {
 const realFetch = globalThis.fetch;
 
 try {
-  // 1. Health check reports version 2.19.1 and last_grader_seen_s: 0 in openrouter mode
-  await check("root reports 2.19.1 and last_grader_seen_s=0 in openrouter mode", async () => {
+  // 1. Health check reports version 2.20.0 and last_grader_seen_s: 0 in openrouter mode
+  await check("root reports 2.20.0 and last_grader_seen_s=0 in openrouter mode", async () => {
     const db = createDb();
     const env = makeEnv(db);
     const { status, data } = await req(env, "GET", "/");
     assert.equal(status, 200);
-    assert.equal(data.version, "2.19.1");
+    assert.equal(data.version, "2.20.0");
     assert.equal(data.active_openrouter_model, "anthropic/claude-sonnet-5.5");
     assert.equal(data.last_grader_seen_s, 0);
   });
@@ -515,6 +515,13 @@ try {
   await check("multi-professor: register, ciphertext-at-rest, isolation, per-teacher key routing, invite rotation", async () => {
     const db = createDb();
     const env = makeEnv(db);
+    // 2.20.0: registration validates the key against OpenRouter /key.
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/api/v1/key")) {
+        return new Response(JSON.stringify({ data: { label: "test" } }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error("unexpected fetch in registration: " + url);
+    };
 
     // Bad invite code rejected
     const badReg = await req(env, "POST", "/teachers/register", {
@@ -624,7 +631,7 @@ try {
     assert.equal(listAAfter.data.length, 1);
   });
 
-  // 7. Admin model config (2.19.0, preserved in 2.19.1): GET/POST /admin/model, probe gate, grade pickup
+  // 7. Admin model config (2.19.0, preserved in 2.20.0): GET/POST /admin/model, probe gate, grade pickup
   await check("admin model: GET roles, POST auth/allowlist/probe gates, save + grade pickup", async () => {
     const validGrade = () => new Response(
       JSON.stringify({
@@ -730,7 +737,7 @@ try {
   });
 
 
-  // 8. Single-row /jobs/status (2.19.1): no table-wide sweep on status polls
+  // 8. Single-row /jobs/status (2.19.1, preserved in 2.20.0): no table-wide sweep on status polls
   await check("status poll executes 0 UPDATEs for live jobs and 1 single-row UPDATE on expiry", async () => {
     const db = createDb();
     seedOpenPkg(db);
@@ -819,6 +826,133 @@ try {
     assert.equal(row.status, "expired");
     assert.equal(row.transcript, null);
     assert.equal(row.result_json, null);
+  });
+
+
+  // 9. v2.20.0 onboarding hardening: (a) fail-closed billing, (b) teachers in
+  // primary DB with semester fallback, (c) key validation + revocation.
+  await check("2.20.0: key validation, primary-DB teachers, revocation, fail-closed billing", async () => {
+    const gradeResponse = () => new Response(
+      JSON.stringify({
+        model: "anthropic/claude-sonnet-5.5",
+        choices: [{ message: { content: JSON.stringify({
+          completeness: 5, accuracy: 5, points: [], not_penalised: [], how_i_read_it: [], injection_flags: [],
+        }) } }],
+        usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.0001 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+    let chatCalls = [];
+    const installFetch = () => {
+      globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.includes("/api/v1/key")) {
+          const auth = (init.headers && (init.headers.Authorization || init.headers.authorization)) || "";
+          if (String(auth).includes("sk-or-bad-key")) {
+            return new Response(JSON.stringify({ error: "invalid key" }), { status: 401 });
+          }
+          return new Response(JSON.stringify({ data: { label: "ok" } }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (u.includes("/chat/completions")) { chatCalls.push(init); return gradeResponse(); }
+        throw new Error("unexpected fetch: " + u);
+      };
+    };
+    installFetch();
+
+    // (c) a key OpenRouter rejects is refused at registration.
+    {
+      const db = createDb(); const env = makeEnv(db);
+      const bad = await req(env, "POST", "/teachers/register", {
+        invite_code: "uc-invite-secret-v1", openrouter_api_key: "sk-or-bad-key", label: "Bad",
+      });
+      assert.equal(bad.status, 400);
+      assert.equal(db._tables.teachers.length, 0);
+    }
+
+    // (b) registration writes to the primary DB even when the current
+    // semester binding points elsewhere, and the token still resolves
+    // after the pointer moves back.
+    const primary = createDb(); const semester = createDb();
+    primary._tables.db_meta.push({ key: "current_binding", value: "DB_2027SP" });
+    const envB = makeEnv(primary, { DB_2027SP: semester });
+    const reg = await req(envB, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", openrouter_api_key: "sk-or-semester-key", label: "Prof S",
+    });
+    assert.equal(reg.status, 200);
+    assert.equal(primary._tables.teachers.length, 1, "teacher must be stored in primary DB");
+    assert.equal(semester._tables.teachers.length, 0);
+    primary._tables.db_meta[0].value = "DB";
+    const listAfter = await req(envB, "GET", "/admin/packages", undefined, { "x-admin-token": reg.data.admin_token });
+    assert.equal(listAfter.status, 200, "teacher token must resolve after binding rollover");
+
+    // (b fallback) a pre-2.20.0 row living only in the semester DB still resolves.
+    semester._tables.teachers.push({
+      teacher_id: "t_legacy", label: "Legacy",
+      token_sha256: sha256("legacy-token-123"),
+      openrouter_key_enc: "v1:unused:unused", revoked_at: null,
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    });
+    primary._tables.db_meta[0].value = "DB_2027SP";
+    const legacyList = await req(envB, "GET", "/admin/packages", undefined, { "x-admin-token": "legacy-token-123" });
+    assert.equal(legacyList.status, 200, "legacy semester-DB teacher must resolve via fallback");
+
+    // (c) update-key validates, admin list is master-only, revoke blocks auth.
+    {
+      const db = createDb(); const env = makeEnv(db); installFetch();
+      const r = await req(env, "POST", "/teachers/register", {
+        invite_code: "uc-invite-secret-v1", openrouter_api_key: "sk-or-revoke-key", label: "Prof R",
+      });
+      assert.equal(r.status, 200);
+      const hdrT = { "x-admin-token": r.data.admin_token };
+      const hdrM = { "x-admin-token": env.ADMIN_TOKEN };
+      const badUpd = await req(env, "POST", "/teachers/openrouter-key", { openrouter_api_key: "sk-or-bad-key" }, hdrT);
+      assert.equal(badUpd.status, 400);
+      const goodUpd = await req(env, "POST", "/teachers/openrouter-key", { openrouter_api_key: "sk-or-new-good-key" }, hdrT);
+      assert.equal(goodUpd.status, 200);
+      const listT = await req(env, "GET", "/admin/teachers", undefined, hdrT);
+      assert.equal(listT.status, 403);
+      const listM = await req(env, "GET", "/admin/teachers", undefined, hdrM);
+      assert.equal(listM.status, 200);
+      assert.equal(listM.data.length, 1);
+      assert.equal(listM.data[0].teacher_id, r.data.teacher_id);
+      const rev = await req(env, "POST", `/admin/teachers/${r.data.teacher_id}/revoke`, {}, hdrM);
+      assert.equal(rev.status, 200);
+      assert.ok(db._tables.teachers[0].revoked_at);
+      const after = await req(env, "GET", "/admin/packages", undefined, hdrT);
+      assert.equal(after.status, 401, "revoked teacher token must be rejected");
+    }
+
+    // (a) fail-closed billing: owned package with missing or revoked teacher
+    // row must fail grading without ever calling OpenRouter with any key.
+    for (const mode of ["missing", "revoked"]) {
+      const db = createDb(); const env = makeEnv(db); installFetch(); chatCalls = [];
+      const r = await req(env, "POST", "/teachers/register", {
+        invite_code: "uc-invite-secret-v1", openrouter_api_key: "sk-or-owner-key", label: "Prof O",
+      });
+      assert.equal(r.status, 200);
+      const hdr = { "x-admin-token": r.data.admin_token };
+      const c = await req(env, "POST", "/admin/packages", { pkg_name: "owned-hw1", text: PKG_TEXT }, hdr);
+      assert.equal(c.status, 200);
+      await req(env, "POST", `/admin/packages/${encodeURIComponent(c.data.pkg)}/status`, { status: "trialled", trial: { completeness: 5, accuracy: 5 } }, hdr);
+      const opened = await req(env, "POST", `/admin/packages/${encodeURIComponent(c.data.pkg)}/status`, { status: "open" }, hdr);
+      assert.equal(opened.status, 200);
+      if (mode === "missing") {
+        db._tables.teachers = db._tables.teachers.filter((t) => t.teacher_id !== r.data.teacher_id);
+      } else {
+        db._tables.teachers[0].revoked_at = new Date().toISOString();
+      }
+      const tr = "Steady state mixing tee balance with two aqueous salt streams entering the system.";
+      const job = await req(env, "POST", "/jobs", {
+        pkg: c.data.pkg, pkg_content_sha256: c.data.content_sha256, transcript: tr,
+        transcript_sha256: sha256(tr), audio_sha256: (mode === "missing" ? "1" : "2").repeat(64),
+        retrieval_code: mode === "missing" ? "MISSINGKEY12" : "REVOKEDKEY12", run_id: "run-" + mode,
+        versions: { webapp: "1", model: "parakeet", glossary: "v1" },
+      });
+      assert.equal(job.status, 200);
+      await Promise.all(job.pending);
+      assert.equal(chatCalls.length, 0, mode + ": OpenRouter must not be called (no shared-key fallback)");
+      assert.equal(db._tables.jobs[0].status, "failed", mode + ": job must fail closed");
+    }
   });
 
   console.log(`\nALL ${passed} OPENROUTER TESTS PASSED`);

@@ -314,7 +314,7 @@
 // primary database (binding DB). Other semester databases are not
 // queried.
 
-const SERVICE_VERSION = "2.19.1";
+const SERVICE_VERSION = "2.20.0";
 const FORMAT_V = "2";
 const CLAIM_MINUTES = 15;
 // Proof of work (2.9.0, replaced in 2.10.0). The 2.9.0 form was
@@ -1713,19 +1713,21 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
   };
 
   let apiKey = String(env.OPENROUTER_API_KEY || "").trim();
-  if (pkgRow && pkgRow.owner_id && env.KEY_ENCRYPTION_SECRET) {
-    try {
-      const tRow = await db.prepare(
-        "SELECT openrouter_key_enc FROM teachers WHERE teacher_id = ?",
-      )
-        .bind(pkgRow.owner_id)
-        .first();
-      if (tRow && tRow.openrouter_key_enc) {
-        apiKey = await decryptSecret(env.KEY_ENCRYPTION_SECRET, tRow.openrouter_key_enc);
+  if (pkgRow && pkgRow.owner_id) {
+    // 2.20.0 fail-closed billing: a package with an owner must be billed
+    // only to that teacher's stored key. Clear the shared key first so a
+    // missing, revoked or empty teacher row never falls back to it.
+    apiKey = "";
+    if (env.KEY_ENCRYPTION_SECRET) {
+      try {
+        const tRow = await findTeacherById(env, db, pkgRow.owner_id);
+        if (tRow && !tRow.revoked_at && tRow.openrouter_key_enc) {
+          apiKey = await decryptSecret(env.KEY_ENCRYPTION_SECRET, tRow.openrouter_key_enc);
+        }
+      } catch (err) {
+        console.error("teacher key decrypt failed:", pkgRow.owner_id, err?.message || err);
+        apiKey = "";
       }
-    } catch (err) {
-      console.error("teacher key decrypt failed:", pkgRow.owner_id, err?.message || err);
-      apiKey = "";
     }
   }
   if (!apiKey) {
@@ -3265,6 +3267,59 @@ function extractAdminToken(request) {
   return request.headers.get("x-admin-token") || "";
 }
 
+// 2.20.0: teachers live in the primary database (env.DB) so a semester
+// rollover (db_meta.current_binding in the primary database pointing at a
+// new semester database) never locks out colleagues. Reads fall back to
+// the current-semester database (the `db` argument, cur.db) for rows
+// written before 2.20.0.
+function teacherDbCandidates(env, fallbackDb) {
+  const out = [];
+  if (env && env.DB && typeof env.DB.prepare === "function") out.push(env.DB);
+  if (fallbackDb && typeof fallbackDb.prepare === "function" && !out.includes(fallbackDb)) out.push(fallbackDb);
+  return out;
+}
+
+async function findTeacherById(env, fallbackDb, teacherId) {
+  for (const cand of teacherDbCandidates(env, fallbackDb)) {
+    try {
+      const row = await cand.prepare(
+        "SELECT teacher_id, label, openrouter_key_enc, revoked_at FROM teachers WHERE teacher_id = ?",
+      ).bind(teacherId).first();
+      if (row) return row;
+    } catch { /* no teachers table in this database: try the next one */ }
+  }
+  return null;
+}
+
+async function findTeacherByTokenSha(env, fallbackDb, tokenSha) {
+  for (const cand of teacherDbCandidates(env, fallbackDb)) {
+    try {
+      const row = await cand.prepare(
+        "SELECT teacher_id, label, revoked_at FROM teachers WHERE token_sha256 = ?",
+      ).bind(tokenSha).first();
+      if (row) return row;
+    } catch { /* no teachers table in this database: try the next one */ }
+  }
+  return null;
+}
+
+// 2.20.0: validate a colleague's OpenRouter key against OpenRouter itself
+// before storing it. Injectable fetch: env.__fetch when a function (the
+// pattern probeOpenRouterModel uses), otherwise the global fetch.
+async function validateOpenRouterKey(apiKey, env) {
+  const fetchFn = (env && typeof env.__fetch === "function") ? env.__fetch : globalThis.fetch;
+  if (typeof fetchFn !== "function") return false;
+  try {
+    const res = await fetchFn("https://openrouter.ai/api/v1/key", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    return !!(res && (res.ok === true || res.status === 200));
+  } catch {
+    return false;
+  }
+}
+
 async function resolveAdminCaller(request, env, db) {
   if (!env.ADMIN_TOKEN) {
     return { error: json({ error: "admin_token not configured" }, 500) };
@@ -3277,13 +3332,12 @@ async function resolveAdminCaller(request, env, db) {
   if (db) {
     try {
       const tokenSha = await sha256Hex(token);
-      const row = await db.prepare(
-        "SELECT teacher_id, label FROM teachers WHERE token_sha256 = ?",
-      )
-        .bind(tokenSha)
-        .first();
-      if (row) {
+      const row = await findTeacherByTokenSha(env, db, tokenSha);
+      if (row && !row.revoked_at) {
         return { role: "teacher", teacher_id: row.teacher_id, label: row.label || "" };
+      }
+      if (row && row.revoked_at) {
+        return { error: json({ error: "teacher revoked" }, 401) };
       }
     } catch {
       // Pre-2.18.0 database without teachers table: fall through to 401.
@@ -3363,6 +3417,9 @@ async function handleTeacherRegister(request, env) {
   if (!orKey || orKey.length > 256) {
     return json({ error: "valid openrouter_api_key is required" }, 400);
   }
+  if (!(await validateOpenRouterKey(orKey, env))) {
+    return json({ error: "openrouter_api_key rejected by OpenRouter" }, 400);
+  }
   const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) : "";
   const cur = await currentDb(env);
   if (!cur) return json({ error: "database not configured" }, 500);
@@ -3374,7 +3431,7 @@ async function handleTeacherRegister(request, env) {
   const keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
   const nowIso = new Date().toISOString();
 
-  await cur.db.prepare(
+  await env.DB.prepare(
     "INSERT INTO teachers (teacher_id, label, token_sha256, openrouter_key_enc, created_at, updated_at) " +
       "VALUES (?, ?, ?, ?, ?, ?)",
   )
@@ -3404,14 +3461,70 @@ async function handleTeacherUpdateKey(request, env) {
   if (!orKey || orKey.length > 256) {
     return json({ error: "valid openrouter_api_key is required" }, 400);
   }
+  if (!(await validateOpenRouterKey(orKey, env))) {
+    return json({ error: "openrouter_api_key rejected by OpenRouter" }, 400);
+  }
   const keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
   const nowIso = new Date().toISOString();
-  await cur.db.prepare(
-    "UPDATE teachers SET openrouter_key_enc = ?, updated_at = ? WHERE teacher_id = ?",
-  )
-    .bind(keyEnc, nowIso, caller.teacher_id)
-    .run();
+  // 2.20.0: the primary database is the teachers home; update it first,
+  // and fall back to the current-semester database when the row lives
+  // only there (a pre-2.20.0 row).
+  let updated = 0;
+  if (env.DB && typeof env.DB.prepare === "function") {
+    const r = await env.DB.prepare(
+      "UPDATE teachers SET openrouter_key_enc = ?, updated_at = ? WHERE teacher_id = ?",
+    ).bind(keyEnc, nowIso, caller.teacher_id).run();
+    updated = (r && r.meta && r.meta.changes) || 0;
+  }
+  if (!updated && cur.db !== env.DB) {
+    await cur.db.prepare(
+      "UPDATE teachers SET openrouter_key_enc = ?, updated_at = ? WHERE teacher_id = ?",
+    ).bind(keyEnc, nowIso, caller.teacher_id).run();
+  }
   return json({ ok: true, teacher_id: caller.teacher_id });
+}
+
+// 2.20.0: master-only teacher administration.
+async function handleAdminTeachersList(request, env) {
+  const cur = await currentDb(env);
+  const caller = await resolveAdminCaller(request, env, cur ? cur.db : env.DB);
+  if (caller.error) return caller.error;
+  if (caller.role !== "master") {
+    return json({ error: "only master admin can list teachers" }, 403);
+  }
+  const seen = new Map();
+  for (const cand of teacherDbCandidates(env, cur ? cur.db : null)) {
+    try {
+      const res = await cand.prepare(
+        "SELECT teacher_id, label, revoked_at, created_at, updated_at FROM teachers",
+      ).all();
+      for (const row of (res.results || [])) {
+        if (!seen.has(row.teacher_id)) seen.set(row.teacher_id, row);
+      }
+    } catch { /* no teachers table in this database */ }
+  }
+  return json([...seen.values()]);
+}
+
+async function handleAdminTeacherRevoke(request, env, teacherId) {
+  const cur = await currentDb(env);
+  const caller = await resolveAdminCaller(request, env, cur ? cur.db : env.DB);
+  if (caller.error) return caller.error;
+  if (caller.role !== "master") {
+    return json({ error: "only master admin can revoke teachers" }, 403);
+  }
+  const nowIso = new Date().toISOString();
+  let changed = 0;
+  for (const cand of teacherDbCandidates(env, cur ? cur.db : null)) {
+    try {
+      const r = await cand.prepare(
+        "UPDATE teachers SET revoked_at = ?, updated_at = ? WHERE teacher_id = ?",
+      ).bind(nowIso, nowIso, teacherId).run();
+      if (r && r.meta && r.meta.changes) changed += r.meta.changes;
+    } catch { /* no teachers table / no revoked_at column in this database */ }
+  }
+  if (!changed) return json({ error: "teacher not found" }, 404);
+  return json({ ok: true, teacher_id: teacherId, revoked_at: nowIso });
 }
 
 async function handlePackageCreate(request, env) {
@@ -3782,6 +3895,14 @@ export default {
     }
     if (request.method === "POST" && path === "/teachers/openrouter-key") {
       return handleTeacherUpdateKey(request, env);
+    }
+    if (request.method === "GET" && path === "/admin/teachers") {
+      return handleAdminTeachersList(request, env);
+    }
+    if (request.method === "POST" && path.startsWith("/admin/teachers/") && path.endsWith("/revoke")) {
+      let tid;
+      try { tid = decodeURIComponent(path.slice("/admin/teachers/".length, -"/revoke".length)); } catch { return json({ error: "malformed teacher id" }, 400); }
+      return handleAdminTeacherRevoke(request, env, tid);
     }
     if (request.method === "GET" && path === "/admin/model") {
       return handleAdminModelGet(request, env);
