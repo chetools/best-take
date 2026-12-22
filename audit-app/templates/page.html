@@ -218,6 +218,8 @@ th[data-tip] .th-lbl{border-bottom:1px dotted var(--border-strong);cursor:help}
 #privbtn:hover{background:rgba(255,255,255,.18)}
 .course-ms-pop{position:relative;margin:0}#viewctl .course-ms-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:var(--radius);padding:5px 8px;font-size:13px;min-height:32px;margin-top:3px;font-weight:400;cursor:pointer}.ms-pop-menu{position:absolute;top:100%;left:0;right:0;min-width:240px;margin-top:4px;z-index:80;max-height:260px;overflow-y:auto;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:8px;display:flex;flex-direction:column;gap:5px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:5px;margin-bottom:2px;font-size:12px}.ms-pop-head button{background:none;border:0;color:var(--link);font-size:11.5px;padding:0 4px;margin:0;cursor:pointer;min-height:auto}#viewctl label.ms-pop-item{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:8px;font-size:12.5px;color:var(--ink);cursor:pointer;margin:0;padding:2px 0;line-height:1.3}#viewctl label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
 .demobox{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fafbfc}.demobox h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.demobox .demo-row{display:block;margin:6px 0}.demobox .demo-row select{width:100%;max-width:none}.demobox .demo-btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0}.demobox .demo-btns button{margin:0;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;padding:6px 8px;font-size:12.5px}.th-sort{background:none;border:0;padding:0;margin:0;min-height:0;color:inherit;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:3px}.th-sort:hover{color:var(--accent);text-decoration:underline}.th-sort .sort-arrow{font-size:11px;color:var(--accent);font-weight:700}.th-grp-badge{display:inline-flex;align-items:center;font-size:10px;padding:0 4px;border-radius:4px;background:#e6f0fa;color:#17436e;border:1px solid #b8d2ee;font-weight:600;line-height:1.4}.col-pop-grp{display:flex;flex-direction:column;gap:4px;padding:5px 0 6px;border-bottom:1px solid var(--border)}.col-pop-grp label{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--ink);cursor:pointer;font-weight:500}.col-pop-grp input[type=checkbox]{width:14px!important;height:14px!important;min-height:14px!important;margin:0!important;flex:0 0 14px}
+@media (min-width:768px){.setup-row{align-items:stretch}.activity-col{display:flex;flex-direction:column;min-height:0}.activity-col>h3{margin-top:0;flex:0 0 auto}.activity-col>p.mut,.activity-col>details.howitworks{flex:0 0 auto}.activity-col>details.howitworks{margin-bottom:0}#activitylog{flex:1 1 0;min-height:0;height:auto}}
+@media (max-width:1024px){.demobox .demo-btns{grid-template-columns:repeat(2,minmax(0,1fr))}.demobox #demoenablebtn{grid-column:1/-1}}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
 #privbanner .pb-inner{width:96%;max-width:1280px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -254,7 +256,7 @@ document.addEventListener("click",async e=>{
 </script><p id="globalerr" class="err"></p>
 
 <section><h2>1. Setup</h2>
-<div class="row"><div class="col">
+<div class="row setup-row"><div class="col setup-col">
 <label>Canvas address</label><input type="text" id="canvas_base_url">
 <label>Canvas token <span class="mut" id="tokenstate"></span> (stored only in the local config file; leave blank to keep the saved token)</label>
 <input type="password" id="canvas_token" autocomplete="off">
@@ -284,7 +286,7 @@ document.addEventListener("click",async e=>{
   </div>
   <p class="mut" id="demostatus" style="margin:4px 0 0"></p>
 </div>
-</div><div class="col">
+</div><div class="col activity-col">
 <h3>Activity</h3>
 <div id="activitylog" aria-live="off"></div>
 <p class="mut">Background work is logged here; automatic passes start once a Canvas token is saved, then repeat every 10 minutes.</p>
@@ -360,9 +362,9 @@ document.addEventListener("click",async e=>{
 <h3>Cleanup</h3>
 <p class="mut">Delete local working material, grouped by course and assignment, with sizes shown before anything is deleted.</p>
 <p><a href="/cleanup" style="color:#243b53;font-weight:600">Open the Cleanup page →</a></p>
-<h3>HW prompt packages</h3>
-<p class="mut">Create, trial, publish, and manage your homework prompt packages, copy student links, or post assignments directly to Canvas.</p>
-<p><a href="/packages" style="color:#243b53;font-weight:600">Open the Packages page →</a></p>
+<h3>Homework packages</h3>
+<p class="mut">Create, test, publish, and manage homework packages. Copy student links or post assignments to Canvas.</p>
+<p><a href="/packages" style="color:#243b53;font-weight:600">Open Homework Packages →</a></p>
 </section>
 </main>
 <script>

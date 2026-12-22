@@ -228,12 +228,16 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
         self.assertIn('id="demoenablebtn"', page_html)
         self.assertIn('id="demoremovebtn"', page_html)
 
-        # /packages UC crimson/black + full-width modal + Muse Ember 1.1 cost badges
+        # /packages UC crimson/black + full-width modal; plain copy,
+        # no hardcoded model or price notes, no em dashes
         self.assertIn("--brand:#e00122", pkg_html)
         self.assertIn("--nav:#141518", pkg_html)
         self.assertIn("openAuthorModal", pkg_html)
-        self.assertIn("meta/muse-ember-1.1", pkg_html)
-        self.assertIn("0.7x", pkg_html)
+        self.assertIn("Homework Packages", pkg_html)
+        self.assertNotIn("MODEL_COST_HINTS", pkg_html)
+        self.assertNotIn("0.7x", pkg_html)
+        self.assertNotIn("Haiku via", pkg_html)
+        self.assertNotIn("\u2014", pkg_html)
         # v90 rev2 UI fixes: dropdown checklist, student datalist, masonry brick wall, demo personas
         self.assertIn('id="colpop"', page_html)
         self.assertIn('id="fstudent_list"', page_html)
