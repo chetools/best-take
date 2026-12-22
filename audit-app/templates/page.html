@@ -35,7 +35,7 @@
 *,*::before,*::after{box-sizing:border-box}
 body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
 header{background:var(--nav);border-top:3px solid var(--brand);border-bottom:1px solid #2b2f38;color:#fff;padding:9px 0;position:sticky;top:0;z-index:20}
-.header-inner{width:96%;max-width:1760px;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.header-inner{width:96%;max-width:1280px;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header h1{font-size:17px;font-weight:650;letter-spacing:-.01em;margin:0;line-height:1.25}
 header .appver{font-size:12px;font-weight:400;opacity:.75}
@@ -45,7 +45,7 @@ header .appver{font-size:12px;font-weight:400;opacity:.75}
 .updatepill.avail:hover{background:#ffcf4d}
 .updatepill.uptodate{background:#1d5b4c;color:#f0faf4;border-color:#3a8f7a}
 .updatepill.uptodate:hover{background:#236e5c}
-main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px}
+main{width:96%;max-width:1280px;margin:0 auto;padding:16px 20px 60px}
 section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px 20px;margin:14px 0}
 section p.mut,section details p{max-width:80ch}
 section p.sub-status,section p#subshint,section p#ytnotice{max-width:none}
@@ -57,11 +57,27 @@ a.btn.wallcta{background:var(--wall-cta)}
 a.btn.wallcta:hover{background:var(--wall-cta-hi)}
 a.btn.hdr-wall{background:var(--wall-cta);padding:6px 12px;font-size:13px;min-height:32px}
 a.btn.hdr-wall:hover{background:var(--wall-cta-hi)}
-.audit-layout{display:grid;grid-template-columns:var(--sidebar-w,260px) 10px minmax(0,1fr);gap:0 4px;align-items:start;margin-top:12px}
-.vsplitter{align-self:stretch;cursor:col-resize;position:relative;user-select:none;touch-action:none}
-.vsplitter::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:2px;border-radius:2px;background:transparent;transition:background .12s}
-.vsplitter:hover::after,.vsplitter.dragging::after{background:var(--accent)}
-#substbl th{position:relative;overflow:hidden;text-overflow:ellipsis}
+.audit-layout{display:block;margin-top:10px}
+.vsplitter,.filter-panel{display:none}
+.flt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:7px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
+.flt-bar input[type=text]{width:220px;max-width:100%;min-height:30px;padding:4px 8px;font-size:12.5px}
+.flt-bar select{width:auto;min-height:30px;padding:4px 8px;font-size:12.5px}
+.flt-bar button{margin:0;padding:4px 9px;font-size:12px;min-height:30px}
+.flt-chips{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:1 1 200px}
+.flt-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:#e5effa;color:#17436e;font-size:11.5px;font-weight:500}
+.flt-chip button{margin:0;padding:0 2px;min-height:0;background:transparent;color:inherit;border:0;font-size:12px;line-height:1}
+#substbl th{position:relative;overflow:visible}
+.th-wrap{display:inline-flex;align-items:center;gap:5px;max-width:100%}
+.th-flt{margin:0;padding:1px 5px;min-height:20px;font-size:11px;line-height:1.1;background:#fff;color:var(--ink-2);border:1px solid var(--border-strong);border-radius:4px}
+.th-flt.active{background:#17436e;color:#fff;border-color:#17436e}
+.col-pop{position:fixed;z-index:80;min-width:220px;max-width:300px;background:#fff;border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:0 8px 24px rgba(15,23,42,.14);padding:10px;display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+.col-pop label{margin:0;font-size:11.5px;color:var(--ink-2)}
+.col-pop select,.col-pop input{width:100%;max-width:none;min-height:30px;padding:4px 7px;font-size:12.5px}
+.col-pop-actions{display:flex;justify-content:space-between;gap:6px;margin-top:2px}
+.col-pop-actions button{margin:0;padding:4px 9px;min-height:28px;font-size:12px}
+.mark-pill{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:1px 7px;border-radius:999px;background:#eef4fb;color:#17436e;border:1px solid #c6daf0;font-size:11.5px;font-weight:600;text-decoration:none}
+.mark-pill:hover{background:#dfeaf8}
+.mark-pill.fresh{background:#fef3c7;color:#78350f;border-color:#f59e0b}
 .col-resizer{position:absolute;top:0;right:0;bottom:0;width:7px;cursor:col-resize;user-select:none;touch-action:none}
 .col-resizer::after{content:"";position:absolute;top:5px;bottom:5px;right:2px;width:2px;border-radius:1px;background:transparent;transition:background .12s}
 .col-resizer:hover::after,.col-resizer.dragging::after{background:var(--accent)}
@@ -111,11 +127,11 @@ tr.attnote td{background:#f9fbfc;color:var(--ink-3);font-size:12px;padding-left:
 td .stuname{color:var(--link);font-weight:600;text-decoration:none}
 td .stuname:hover{color:var(--link-hi);text-decoration:underline}
 .gb-layout{margin-top:12px}
-#gbtargets{display:grid;grid-template-columns:repeat(auto-fit,minmax(520px,1fr));gap:14px;align-items:start}
+#gbtargets{column-count:2;column-gap:14px}
 .gb-layout.has-preview{display:grid;grid-template-columns:minmax(480px,1.02fr) minmax(420px,.98fr);gap:18px;align-items:start}
-.gb-layout.has-preview #gbtargets{display:block}
+.gb-layout.has-preview #gbtargets{column-count:1}
 .gb-layout.has-preview .gb-course{margin-bottom:12px}
-.gb-course{border:1px solid var(--border);border-radius:var(--radius);margin:0;overflow:hidden;background:var(--surface)}
+.gb-course{border:1px solid var(--border);border-radius:var(--radius);margin:0 0 14px;overflow:hidden;background:var(--surface);break-inside:avoid;-webkit-column-break-inside:avoid;page-break-inside:avoid}
 .gb-course:last-child{margin-bottom:0}
 .gb-course-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--border)}
 .gb-course-head h3{margin:0;font-size:14px;font-weight:650;color:var(--ink)}
@@ -141,8 +157,8 @@ html.privacy-on #gb{top:98px;max-height:calc(100dvh - 128px)}
   .gb-layout.has-preview{grid-template-columns:1fr}
   #gb{position:static;max-height:none}
 }
-@media (max-width:640px){
-  #gbtargets{grid-template-columns:1fr}
+@media (max-width:900px){
+  #gbtargets{column-count:1}
 }
 #selbar2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
 #selbar2 button{margin:0;padding:5px 11px;font-size:12.5px;min-height:32px}
@@ -179,14 +195,32 @@ input.fin.diff{background:#fff8e6;border-color:#d4a72c}
 #zgrade.diff{background:var(--warn-bg)}
 td,pre,.mut{overflow-wrap:anywhere}
 th{white-space:nowrap;font-size:12px}
-#spinner{display:none;color:var(--accent);font-weight:600}
+#spinner{display:none;position:fixed;top:10px;right:16px;z-index:120;pointer-events:none;background:var(--nav);color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.22);margin:0}
+.col-pop[hidden],#coltip[hidden]{display:none!important}
+.col-pop-sort{display:flex;gap:5px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.col-pop-sort button{flex:1;margin:0;padding:4px 6px;min-height:26px;font-size:11.5px}
+.col-pop-sort button.active{background:#17436e;color:#fff;border-color:#17436e}
+.col-pop-search{width:100%;min-height:28px!important;padding:3px 7px!important;font-size:12px!important}
+.col-pop-list{max-height:150px;overflow-y:auto;border:1px solid var(--border);border-radius:4px;padding:4px 6px;background:#fff}
+.col-pop-list label{display:flex!important;align-items:center;gap:6px;margin:2px 0!important;font-size:12px!important;color:var(--ink)!important;cursor:pointer}
+.col-pop-list input[type=checkbox]{width:14px!important;height:14px!important;min-height:14px!important;margin:0!important;flex:0 0 14px}
+.col-pop-quick{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink-2)}
+.col-pop-quick button{background:none;border:0;color:var(--link);padding:0 3px;margin:0;min-height:0;font-size:11.5px;font-weight:500}
+.col-pop-quick button:hover{background:none;text-decoration:underline}
+th[data-tip] .th-lbl{border-bottom:1px dotted var(--border-strong);cursor:help}
+#coltip{position:fixed;z-index:95;pointer-events:none;max-width:340px;background:#141518;color:#f8fafc;font-size:12px;line-height:1.45;padding:8px 11px;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#coltip::after{content:"";position:absolute;left:18px;top:100%;border:6px solid transparent;border-top-color:#141518}
+.course-cell-name{font-weight:600;color:var(--ink);font-size:12.5px}
+.course-cell-hw{color:var(--ink-2);font-size:12px;margin-top:2px}
 #activitylog{background:#121820;color:#d6e1ec;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;height:360px;overflow-y:auto;padding:10px 12px;border-radius:var(--radius);border:1px solid #263240;white-space:pre-wrap;overflow-wrap:anywhere}
 #activitylog .k-download{color:#8ec5fc}#activitylog .k-check{color:#ffd98a}#activitylog .k-video{color:#c9b0ff}#activitylog .k-auto{color:#7ee2a8}
 #privbtn{background:rgba(255,255,255,.1);color:#edf2f7;border:1px solid rgba(255,255,255,.22);margin:0;padding:6px 12px;font-size:12.5px;min-height:32px}
 #privbtn:hover{background:rgba(255,255,255,.18)}
+.course-ms-pop{position:relative;margin:0}#viewctl .course-ms-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:var(--radius);padding:5px 8px;font-size:13px;min-height:32px;margin-top:3px;font-weight:400;cursor:pointer}.ms-pop-menu{position:absolute;top:100%;left:0;right:0;min-width:240px;margin-top:4px;z-index:80;max-height:260px;overflow-y:auto;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:8px;display:flex;flex-direction:column;gap:5px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:5px;margin-bottom:2px;font-size:12px}.ms-pop-head button{background:none;border:0;color:var(--link);font-size:11.5px;padding:0 4px;margin:0;cursor:pointer;min-height:auto}#viewctl label.ms-pop-item{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:8px;font-size:12.5px;color:var(--ink);cursor:pointer;margin:0;padding:2px 0;line-height:1.3}#viewctl label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
+.demobox{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fafbfc}.demobox h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.demobox .demo-row{display:block;margin:6px 0}.demobox .demo-row select{width:100%;max-width:none}.demobox .demo-btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0}.demobox .demo-btns button{margin:0;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;padding:6px 8px;font-size:12.5px}.th-sort{background:none;border:0;padding:0;margin:0;min-height:0;color:inherit;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:3px}.th-sort:hover{color:var(--accent);text-decoration:underline}.th-sort .sort-arrow{font-size:11px;color:var(--accent);font-weight:700}.th-grp-badge{display:inline-flex;align-items:center;font-size:10px;padding:0 4px;border-radius:4px;background:#e6f0fa;color:#17436e;border:1px solid #b8d2ee;font-weight:600;line-height:1.4}.col-pop-grp{display:flex;flex-direction:column;gap:4px;padding:5px 0 6px;border-bottom:1px solid var(--border)}.col-pop-grp label{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--ink);cursor:pointer;font-weight:500}.col-pop-grp input[type=checkbox]{width:14px!important;height:14px!important;min-height:14px!important;margin:0!important;flex:0 0 14px}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
-#privbanner .pb-inner{width:96%;max-width:1760px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#privbanner .pb-inner{width:96%;max-width:1280px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 html.privacy-on #privbanner{display:block}
 html.privacy-on .priv{color:transparent!important;background:#8b939b!important;border-radius:3px;user-select:none!important;-webkit-user-select:none!important;text-shadow:none!important}
 html.privacy-on .priv *{color:transparent!important;background:transparent!important;text-shadow:none!important}
@@ -224,7 +258,10 @@ document.addEventListener("click",async e=>{
 <label>Canvas address</label><input type="text" id="canvas_base_url">
 <label>Canvas token <span class="mut" id="tokenstate"></span> (stored only in the local config file; leave blank to keep the saved token)</label>
 <input type="password" id="canvas_token" autocomplete="off">
+<details class="howitworks" style="margin:6px 0"><summary>Shared Grading Worker (advanced)</summary>
+<p class="mut" style="margin:4px 0">All faculty share the department Worker via 1-Click Invite Code + personal OpenRouter key on the <a href="/packages">Packages page</a> (no personal Cloudflare account or self-hosted Worker needed).</p>
 <label>Grading Worker address</label><input type="text" id="worker_base_url">
+</details>
 <p><button id="savecfg">Save settings</button>
 <button class="secondary" id="testconn">Test Canvas connection</button>
 <span id="connresult"></span></p>
@@ -234,6 +271,19 @@ document.addEventListener("click",async e=>{
 <p><button class="secondary" id="coursesauto" style="display:none">Reset course ticks to automatic</button></p>
 </details>
 <p class="mut" id="cfgmeta"></p>
+<div class="demobox" id="demomodebox">
+  <h4>Demo Mode <span class="badge" id="demobadge">Sandbox Only</span></h4>
+  <p class="mut" style="margin:0 0 6px">Populate a Canvas <strong>Sandbox</strong> course with sample student submissions and a blank live-demo assignment. Removing demo data deletes only the sample assignments and their local files; real courses and downloaded videos are never touched.</p>
+  <div class="demo-row">
+    <select id="democourse"><option value="">Loading sandbox courses…</option></select>
+  </div>
+  <div class="demo-btns" id="demobtns">
+    <button id="demoenablebtn" class="secondary" disabled>Enable Demo Mode</button>
+    <button id="demoremovebtn" class="danger" disabled>Remove Demo</button>
+    <button id="demowipebtn" class="danger" disabled title="Delete all assignments in the selected Sandbox course and clear its local cache">Wipe Sandbox (0)</button>
+  </div>
+  <p class="mut" id="demostatus" style="margin:4px 0 0"></p>
+</div>
 </div><div class="col">
 <h3>Activity</h3>
 <div id="activitylog" aria-live="off"></div>
@@ -277,47 +327,20 @@ document.addEventListener("click",async e=>{
 <p id="rdprogress" style="margin:4px 0"></p>
 </details>
 <div class="audit-layout">
-<aside class="filter-panel" aria-label="Table filters and view">
-<div class="filter-panel-head"><h3>Filters &amp; view</h3></div>
-<div id="viewctl">
-<label>Course <select id="fcourse"><option value="">All courses</option></select></label>
-<label>Homework <select id="fhw"><option value="">All homework</option></select></label>
-<label>Student <input type="text" id="fstudent" placeholder="name or ID contains…"></label>
-<label>Submitted from <input type="date" id="ffrom"></label>
-<label>Submitted to <input type="date" id="fto"></label>
-<div class="filter-pair">
-<label>Examined <select id="fexam"><option value="all">All</option><option value="unexamined">Not examined</option><option value="examined">Examined</option></select></label>
-<label>Graded <select id="fgraded"><option value="all">All</option><option value="graded">Graded</option><option value="ungraded">Not graded</option></select></label>
-</div>
-<div class="filter-sort">
-<label>Sort by <select id="fsort"><option value="examined">Examined</option><option value="student">Student</option><option value="date">Date submitted</option><option value="course">Course</option><option value="hw">Homework</option><option value="grade">Grade</option></select></label>
-<button class="secondary" id="fdir" title="reverse the sort direction">Ascending ↑</button>
-</div>
-<div class="filter-pair">
-<label>Group by <select id="fgroup"><option value="none">No grouping</option><option value="course">Course</option><option value="hw">Homework</option><option value="date">Date submitted</option><option value="examined">Examined</option><option value="graded">Graded</option></select></label>
-<label>Attempts <select id="fattempts"><option value="latest">Latest only</option><option value="previous">Include previous</option></select></label>
-</div>
-<button class="secondary" id="freset">Reset view</button>
-<span class="mut" id="fcount"></span>
-</div>
-</aside>
-<div class="vsplitter" id="dashsplit" role="separator" aria-orientation="vertical" title="Drag to resize filter sidebar · double-click to reset"></div>
 <div class="audit-main">
-<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut">Tick students to open on the wall, or click a name to zoom directly.</span></div>
+<div class="flt-bar" id="fltbar">
+  <datalist id="fstudent_list"></datalist>
+  <select id="fattempts" title="Submission attempts"><option value="latest">Latest attempt</option><option value="previous">Include previous</option></select>
+  <div class="flt-chips" id="fltchips"></div>
+  <span class="mut" id="fcount" style="font-size:12px;margin-left:auto"></span>
+  <button class="secondary" id="freset">Reset</button>
+</div>
+<div id="colpop" class="col-pop" hidden></div>
+<div id="coltip" hidden role="tooltip"></div>
+<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="copymarksbtn" disabled>Copy marks</button> <button class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button> <button class="secondary" id="selinvert" title="Reverse row selection across shown submissions">Invert ticks</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
 <p class="mut" id="subshint"></p>
 <p class="mut" id="ytnotice" style="display:none"></p>
-<table id="substbl"><colgroup><col style="width:32px"><col><col style="width:180px"><col style="width:150px"><col style="width:155px"><col style="width:76px"><col style="width:120px"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th>Student</th><th>Submission</th><th>Checks</th><th title="auto-saves · amber = differs from signed grade">Grade</th><th>Examined</th><th>Warnings</th></tr></thead><tbody id="subs"></tbody></table>
-<details class="howitworks"><summary>How this works</summary>
-<div class="hwgrid">
-<p class="mut"><strong>Grade</strong>: one composite score out of 10 — completeness (0–5) plus accuracy (0–5); the split is in the student's submission HTML and critique, not shown here. Submissions are not re-graded: to decide a case yourself, watch it on the video wall and enter your grade there or in the Grade column; an entered grade overrides the student's.</p>
-<p class="mut"><strong>YouTube match</strong>: the acoustic cross-check, run as part of Run integrity checks once the video is downloaded: Chromaprint fingerprint similarity between the video's audio and the submitted recording (survives YouTube transcoding; duration is not used). Display only — nothing is flagged by it and no grade is held back by it. A dash means no comparison could be made; the notice above the table summarises those cases. A package in the older audio form is measured from its WAV in the same way.</p>
-<p class="mut"><strong>Warnings</strong>: what on a row needs your attention — a prompt-injection flag on the transcript, with the time of the first flagged passage; a failed check's error; or a package mismatch, where the submission was graded under a different prompt package than the one section 3 sets for the assignment. An empty cell means none of these applies.</p>
-<p class="mut"><strong>Re-checks</strong>: automatic passes skip an unchanged package, and re-run only the acoustic part when a video arrives or changes. Run integrity checks re-checks every downloaded package in full.</p>
-<p class="mut"><strong>Examined</strong>: ticked once you hover or open the student's video on the wall; you can also tick or untick it here. With the default sort, students not yet examined are listed first — they are the queue.</p>
-<p class="mut"><strong>The view</strong>: select, sort, filter and group with the sidebar beside the table; the same view applies on the video wall and is kept in this browser. “Graded” means a signed grade is present, or a final grade you entered. Attempts set to “Include previous” adds a row for each earlier attempt already downloaded; use the Advanced Redownload tool above to fetch the rest.</p>
-<p class="mut"><strong>Final grade</strong>: pre-filled from the student's grade when integrity is clean; it saves by itself when you change it and leave the field. A cell shaded amber differs from the signed grade, which is shown underneath it. A flagged submission stays blank until you enter a final grade. Where an assignment's expected package is set (section 3) and a submission was graded under a different package, the cell shows no grade field: the mismatch stands in the Warnings column instead.</p>
-</div>
-</details>
+<table id="substbl"><colgroup><col style="width:32px"><col style="width:19%"><col style="width:18%"><col style="width:14%"><col style="width:13%"><col style="width:10%"><col style="width:8%"><col style="width:7%"><col style="width:9%"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th data-tip="Student name, Canvas ID, and prompt package. Click Student to sort, or click ▾ to search, pick/invert students, or sort A–Z / Z–A."><span class="th-wrap"><button type="button" class="th-sort" data-sort="student">Student <span class="sort-arrow" id="thsort_student"></span></button> <button type="button" class="th-flt" id="thflt_student" data-col="student" aria-label="Filter or sort Student">▾</button></span></th><th data-tip="Canvas course and homework assignment. Click Course to sort, or click ▾ to group by course/homework, filter/invert courses, or narrow to one homework."><span class="th-wrap"><button type="button" class="th-sort" data-sort="course">Course <span class="sort-arrow" id="thsort_course"></span></button> <span class="th-grp-badge" id="thgrp_course" hidden>Group</span> <button type="button" class="th-flt" id="thflt_course" data-col="course" aria-label="Filter, sort, or group Course">▾</button></span></th><th data-tip="Submission timestamp, attempt number, and local download status. Click Submission to sort, or click ▾ to group by date or filter by date range."><span class="th-wrap"><button type="button" class="th-sort" data-sort="date">Submission <span class="sort-arrow" id="thsort_date"></span></button> <span class="th-grp-badge" id="thgrp_date" hidden>Group</span> <button type="button" class="th-flt" id="thflt_date" data-col="date" aria-label="Filter, sort, or group Submission">▾</button></span></th><th data-tip="Package integrity, cryptographic grade signature, and YouTube acoustic match (Chromaprint similarity — display only, never holds back a grade). Automatic passes skip unchanged packages."><span class="th-lbl">Checks</span></th><th data-tip="Composite score out of 10 (completeness 0–5 + accuracy 0–5). Click Grade to sort, or click ▾ to group by graded status or filter."><span class="th-wrap"><button type="button" class="th-sort" data-sort="grade">Grade <span class="sort-arrow" id="thsort_grade"></span></button> <span class="th-grp-badge" id="thgrp_grade" hidden>Group</span> <button type="button" class="th-flt" id="thflt_grade" data-col="grade" aria-label="Filter, sort, or group Grade">▾</button></span></th><th data-tip="Time-stamped notes you marked while watching on the video wall. Click a pill to jump straight to that student's expanded Time marks panel."><span class="th-wrap"><button type="button" class="th-sort" data-sort="marks">Marks <span class="sort-arrow" id="thsort_marks"></span></button> <button type="button" class="th-flt" id="thflt_marks" data-col="marks" aria-label="Filter or sort Marks">▾</button></span></th><th data-tip="Automatically ticked once you hover or open the student's video on the wall; click Examined to sort, or click ▾ to group or filter by examined status."><span class="th-wrap"><button type="button" class="th-sort" data-sort="examined">Examined <span class="sort-arrow" id="thsort_examined"></span></button> <span class="th-grp-badge" id="thgrp_exam" hidden>Group</span> <button type="button" class="th-flt" id="thflt_exam" data-col="exam" aria-label="Filter, sort, or group Examined">▾</button></span></th><th data-tip="Attention items: prompt-injection flags with timestamp, failed integrity checks, or package mismatches against Section 3's expected package. Empty means clean."><span class="th-lbl">Warnings</span></th></tr></thead><tbody id="subs"></tbody></table>
 </div>
 </div>
 </section>
@@ -334,16 +357,11 @@ document.addEventListener("click",async e=>{
 </section>
 
 <section><h2>4. Tools</h2>
-<h3>Test examples</h3>
-<p class="mut">Eight fictional students with generated videos, grades and transcripts, to try the wall and zoom view. <span id="demostate"></span></p>
-<p><button class="secondary" id="gendemos">Generate test examples</button>
-<button class="secondary" id="rmdemos">Remove test examples</button>
-<span id="demoresult"></span></p>
 <h3>Cleanup</h3>
 <p class="mut">Delete local working material, grouped by course and assignment, with sizes shown before anything is deleted.</p>
 <p><a href="/cleanup" style="color:#243b53;font-weight:600">Open the Cleanup page →</a></p>
 <h3>HW prompt packages</h3>
-<p class="mut">Prompt packages live on the grading Worker; the Packages page lists every version and shows its full text (read-only — packages are created and managed on Muse Wonder).</p>
+<p class="mut">Create, trial, publish, and manage your homework prompt packages, copy student links, or post assignments directly to Canvas.</p>
 <p><a href="/packages" style="color:#243b53;font-weight:600">Open the Packages page →</a></p>
 </section>
 </main>
@@ -385,9 +403,10 @@ function fictProfile(seed){
 }
 function canonStudentKey(rawId, fallback){
   const s=String(rawId||"").trim();
-  if(!s) return String(fallback||"0");
-  const parts=s.split(":");
-  return parts[parts.length-1]||s;
+  const fb=String(fallback||"").trim();
+  const base=s ? (s.includes(":") ? (s.split(":").pop()||s) : (s.includes("_") ? (s.split("_").pop()||s) : s)) : (fb||"0");
+  if(fb && /\(demo\)$/i.test(fb)) return base+"|"+fb.toLowerCase();
+  return base;
 }
 function buildFictRegistry(){
   const keys=new Set();
@@ -433,7 +452,8 @@ function rowProfile(el, reg){
   const inp=tr? tr.querySelector("input.fin"):null;
   const unitKey=(sel&&sel.dataset.key)||(inp&&inp.dataset.uid)||"";
   if(unitKey){
-    const k=canonStudentKey(unitKey, "");
+    const sub=(SUBS||[]).find(x=>String(x.id)===String(unitKey));
+    const k=sub ? canonStudentKey(sub.user_id??sub.id, sub.user_name) : canonStudentKey(unitKey, "");
     const hit=reg.byKey.get(k);
     if(hit){
       const gh=privHash("grd:"+unitKey);
@@ -748,27 +768,49 @@ function fmtT(s){ if(s==null||isNaN(s)) return ""; s=Math.round(s); return Strin
 // The same stored view drives the video wall; "graded" means a
 // grade is present (the signed grade, or a teacher final grade).
 const VIEWKEY="ta-view-v1";
-const VIEWDEF={course:"",hw:"",student:"",from:"",to:"",exam:"all",graded:"all",sort:"examined",dir:1,group:"none"};
-let VIEW={...VIEWDEF};
+const VIEWDEF={course:"",courses:[],students:[],hw:"",student:"",from:"",to:"",exam:"all",graded:"all",marks:"all",sort:"student",dir:1,group:"none"};
+let VIEW={...VIEWDEF,courses:[],students:[]};
 try{ const v=JSON.parse(localStorage.getItem(VIEWKEY)||"null"); if(v) VIEW={...VIEWDEF,...v}; }catch(e){}
+if(!Array.isArray(VIEW.courses)) VIEW.courses=VIEW.course?[VIEW.course]:[];
+else if(VIEW.courses.length===0 && VIEW.course) VIEW.courses=[VIEW.course];
+if(!Array.isArray(VIEW.students)) VIEW.students=[];
 let VIEWLIST=[];
 function saveView(){ try{ localStorage.setItem(VIEWKEY,JSON.stringify(VIEW)); }catch(e){} }
 // ---- Table → wall selection + attempts mode (v33) ----
-// Ticked unit keys are kept in this browser; "View selected on
-// wall" activates the hand-off and /wall then shows exactly the
-// ticked units until its Clear selection control is used.
 const SELKEY="ta-wall-selection-v1";
 let SEL=new Set(), SELACTIVE=false;
 try{ const v=JSON.parse(localStorage.getItem(SELKEY)||"null");
   if(v&&Array.isArray(v.keys)){ SEL=new Set(v.keys); SELACTIVE=!!v.active; } }catch(e){}
 function saveSel(){ try{ localStorage.setItem(SELKEY,JSON.stringify({keys:[...SEL],active:SELACTIVE})); }catch(e){} }
+function pruneDeadSel(){
+  if(!Array.isArray(SUBS)) return;
+  const live=new Set(SUBS.map(s=>s.id));
+  let changed=false;
+  for(const k of [...SEL]){ if(!live.has(k)){ SEL.delete(k); changed=true; } }
+  if(changed){ if(!SEL.size) SELACTIVE=false; saveSel(); }
+}
 let ATTMODE="latest";
 try{ ATTMODE=localStorage.getItem("ta-table-attempts-v1")||"latest"; }catch(e){}
 if(ATTMODE!=="previous") ATTMODE="latest";
 function renderSelBar(){
-  const n=SEL.size;
-  $("selcount").textContent= n? n+" student(s) ticked" : "No students ticked";
-  $("selview").disabled=!n; $("selclear").disabled=!n;
+  const shownIds=new Set(VIEWLIST.map(s=>s.id));
+  const vis=[...SEL].filter(k=>shownIds.has(k)).length;
+  const tot=SEL.size;
+  const hid=tot-vis;
+  $("selcount").textContent= !tot ? "No students ticked"
+    : (hid>0 ? vis+" shown ticked ("+hid+" outside filter)" : tot+" student(s) ticked");
+  $("selview").disabled=!tot;
+  $("selclear").disabled=!tot;
+  const withMarks=SUBS.filter(s=>SEL.has(s.id)&&(s.marks_count||0)>0).length;
+  const anyMarks=SUBS.some(s=>(s.marks_count||0)>0);
+  if($("copymarksbtn")){
+    $("copymarksbtn").disabled = tot ? !withMarks : !anyMarks;
+    $("copymarksbtn").textContent = tot ? "Copy marks ("+withMarks+")" : "Copy all marks";
+  }
+  if($("exportmarksbtn")){
+    $("exportmarksbtn").disabled = tot ? !withMarks : !anyMarks;
+    $("exportmarksbtn").textContent = tot ? "Export marks ("+withMarks+")" : "Export all marks (.txt)";
+  }
 }
 window.toggleSel=(key,on)=>{ if(on) SEL.add(key); else SEL.delete(key); saveSel(); renderSelBar(); syncSelAll(); };
 // Select all that appear (v34): the header tick covers exactly
@@ -820,6 +862,7 @@ function sortValS(s){
     case "examined": return s.examined?1:0;
     case "date": { const t=Date.parse(s.submitted_at||""); return isNaN(t)? null:t; }
     case "grade": return effGradeS(s);
+    case "marks": return s.marks_count||0;
   } return 0;
 }
 function cmpSortS(a,b){
@@ -829,7 +872,8 @@ function cmpSortS(a,b){
   return cmpRank(va,vb)*VIEW.dir;
 }
 function matchesS(s){
-  if(VIEW.course && (s.course_name||"")!==VIEW.course) return false;
+  if(VIEW.courses && VIEW.courses.length && !VIEW.courses.includes(s.course_name||"")) return false;
+  if(VIEW.students && VIEW.students.length && !VIEW.students.includes(nameOfS(s))) return false;
   if(VIEW.hw && (s.assignment_name||"")!==VIEW.hw) return false;
   if(VIEW.student){ const q=VIEW.student.toLowerCase();
     if(!nameOfS(s).toLowerCase().includes(q)
@@ -842,6 +886,8 @@ function matchesS(s){
   if(VIEW.exam==="unexamined" && s.examined) return false;
   if(VIEW.graded==="graded" && !isGradedS(s)) return false;
   if(VIEW.graded==="ungraded" && isGradedS(s)) return false;
+  if(VIEW.marks==="has" && !(s.marks_count>0)) return false;
+  if(VIEW.marks==="none" && (s.marks_count>0)) return false;
   return true;
 }
 function arrangeS(list){
@@ -863,41 +909,359 @@ function setOptsS(id, vals, allLabel, cur){
     all.map(x=>'<option value="'+esc(x)+'"'+(x===cur?" selected":"")+">"+esc(x)+"</option>").join("");
   return cur;
 }
+function updateCourseBtnS(){
+  const lbl=$("fcourselbl"); if(!lbl) return;
+  const n=(VIEW.courses||[]).length;
+  lbl.textContent=n===0?"All courses":(n===1?VIEW.courses[0]:n+" courses selected");
+}
+function renderCourseChecksS(courses){
+  const box=$("fcourse"); if(!box) return;
+  const all=[...new Set([...courses, ...(VIEW.courses||[])])].filter(Boolean).sort();
+  if(!all.length){ box.innerHTML='<span class="mut">No courses yet</span>'; updateCourseBtnS(); return; }
+  box.innerHTML='<div class="ms-pop-head"><strong>Filter courses</strong><span><button type="button" id="fcourseall">All</button><button type="button" id="fcourseclr">Clear</button></span></div>'+
+    all.map(c=>{
+      const chk=(VIEW.courses||[]).includes(c)?" checked":"";
+      return '<label class="ms-pop-item"><input type="checkbox" value="'+esc(c)+'"'+chk+'><span>'+esc(c)+'</span></label>';
+    }).join("");
+  box.querySelectorAll("input[type=checkbox]").forEach(cb=>{
+    cb.onchange=()=>{
+      VIEW.courses=[...box.querySelectorAll("input[type=checkbox]:checked")].map(x=>x.value);
+      VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+      saveView(); updateCourseBtnS(); renderSubs();
+    };
+  });
+  const ca=$("fcourseall"), cc=$("fcourseclr");
+  if(ca) ca.onclick=()=>{ VIEW.courses=[...all]; VIEW.course=all.length===1?all[0]:""; saveView(); renderSubs(); };
+  if(cc) cc.onclick=()=>{ VIEW.courses=[]; VIEW.course=""; saveView(); renderSubs(); };
+  updateCourseBtnS();
+}
+function syncStudentListS(){
+  const dl=$("fstudent_list"); if(!dl) return;
+  const pool=SUBS.filter(s=>(!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name))&&(!VIEW.hw||s.assignment_name===VIEW.hw));
+  const names=[...new Set(pool.map(s=>nameOfS(s)).filter(Boolean))].sort();
+  dl.innerHTML=names.map(n=>'<option value="'+esc(n)+'"></option>').join("");
+}
 function syncViewOptionsS(){
-  const courses=[...new Set(SUBS.map(s=>s.course_name).filter(Boolean))].sort();
-  VIEW.course=setOptsS("fcourse",courses,"All courses",VIEW.course);
-  const hws=[...new Set(SUBS.filter(s=>!VIEW.course || s.course_name===VIEW.course)
-    .map(s=>s.assignment_name).filter(Boolean))].sort();
-  VIEW.hw=setOptsS("fhw",hws,"All homework",VIEW.hw);
+  syncStudentListS();
+}
+function closeColPop(){
+  const pop=$("colpop");
+  if(pop){ pop.hidden=true; pop.dataset.col=""; }
+}
+function renderFilterChipsS(){
+  const box=$("fltchips"); if(!box) return;
+  const chips=[];
+  const grpLabels={course:"Course",hw:"Homework",date:"Submission date",graded:"Graded status",examined:"Examined"};
+  if(VIEW.group && VIEW.group!=="none")
+    chips.push({lbl:"Grouped by: "+(grpLabels[VIEW.group]||VIEW.group), clr:()=>{ VIEW.group="none"; }});
+  if(VIEW.student && VIEW.student.trim())
+    chips.push({lbl:'Search: "'+VIEW.student.trim()+'"', clr:()=>{ VIEW.student=""; }});
+  if(VIEW.students && VIEW.students.length)
+    chips.push({lbl:"Student: "+(VIEW.students.length===1?VIEW.students[0]:VIEW.students.length+" selected"), clr:()=>{ VIEW.students=[]; }});
+  if(VIEW.courses && VIEW.courses.length)
+    chips.push({lbl:"Course: "+(VIEW.courses.length===1?VIEW.courses[0]:VIEW.courses.length+" selected"), clr:()=>{ VIEW.courses=[]; VIEW.course=""; }});
+  if(VIEW.hw) chips.push({lbl:"Homework: "+VIEW.hw, clr:()=>{ VIEW.hw=""; }});
+  if(VIEW.marks && VIEW.marks!=="all") chips.push({lbl:"Marks: "+(VIEW.marks==="has"?"Has marks":"No marks"), clr:()=>{ VIEW.marks="all"; }});
+  if(VIEW.from || VIEW.to) chips.push({lbl:"Date: "+(VIEW.from||"…")+" – "+(VIEW.to||"…"), clr:()=>{ VIEW.from=""; VIEW.to=""; }});
+  if(VIEW.graded && VIEW.graded!=="all") chips.push({lbl:"Grade: "+VIEW.graded, clr:()=>{ VIEW.graded="all"; }});
+  if(VIEW.exam && VIEW.exam!=="all") chips.push({lbl:"Examined: "+VIEW.exam, clr:()=>{ VIEW.exam="all"; }});
+  box.innerHTML=chips.map((c,i)=>'<span class="flt-chip">'+esc(c.lbl)+' <button type="button" data-ci="'+i+'" title="Remove filter">×</button></span>').join("");
+  box.querySelectorAll("button[data-ci]").forEach(b=>b.onclick=()=>{ chips[Number(b.dataset.ci)].clr(); saveView(); renderSubs(); });
+  const setA=(id,on)=>{ const el=$(id); if(el) el.classList.toggle("active", Boolean(on)); };
+  setA("thflt_student", (VIEW.students&&VIEW.students.length)||Boolean(VIEW.student));
+  setA("thflt_course", (VIEW.courses&&VIEW.courses.length)||Boolean(VIEW.hw)||VIEW.group==="course"||VIEW.group==="hw");
+  setA("thflt_date", VIEW.from||VIEW.to||VIEW.group==="date");
+  setA("thflt_grade", (VIEW.graded&&VIEW.graded!=="all")||VIEW.group==="graded");
+  setA("thflt_marks", VIEW.marks&&VIEW.marks!=="all");
+  setA("thflt_exam", (VIEW.exam&&VIEW.exam!=="all")||VIEW.group==="examined");
+  ["student","course","date","grade","marks","examined"].forEach(k=>{
+    const el=$("thsort_"+k);
+    if(el) el.textContent=(VIEW.sort===k)? (VIEW.dir===1?"↑":"↓") : "";
+  });
+  const setG=(id,on,txt)=>{ const el=$(id); if(el){ el.hidden=!on; if(txt) el.textContent=txt; } };
+  setG("thgrp_course", VIEW.group==="course"||VIEW.group==="hw", VIEW.group==="hw"?"By HW":"Grouped");
+  setG("thgrp_date", VIEW.group==="date", "Grouped");
+  setG("thgrp_grade", VIEW.group==="graded", "Grouped");
+  setG("thgrp_exam", VIEW.group==="examined", "Grouped");
+}
+function openColFilterPop(col, btn){
+  const pop=$("colpop"); if(!pop) return;
+  if(!pop.hidden && pop.dataset.col===col){ closeColPop(); return; }
+  const tip=$("coltip"); if(tip) tip.hidden=true;
+  pop.dataset.col=col;
+  const sortBar=(sortKey, lblAsc, lblDesc)=>{
+    const aOn=(VIEW.sort===sortKey && VIEW.dir===1)?" active":"";
+    const dOn=(VIEW.sort===sortKey && VIEW.dir===-1)?" active":"";
+    return '<div class="col-pop-sort">'+
+      '<button type="button" class="secondary'+aOn+'" data-sortk="'+sortKey+'" data-sortd="1">'+esc(lblAsc)+'</button>'+
+      '<button type="button" class="secondary'+dOn+'" data-sortk="'+sortKey+'" data-sortd="-1">'+esc(lblDesc)+'</button>'+
+      '</div>';
+  };
+  let html="";
+  const grpToggle=(items)=>{
+    return '<div class="col-pop-grp">'+items.map(it=>
+      '<label><input type="checkbox" class="cp-grp" data-grp="'+it.key+'"'+(VIEW.group===it.key?" checked":"")+'><span>'+esc(it.lbl)+'</span></label>'
+    ).join("")+'</div>';
+  };
+  if(col==="student"){
+    const names=[...new Set([...SUBS.map(s=>nameOfS(s)),...(VIEW.students||[])])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    html+=sortBar("student","Sort A → Z","Sort Z → A");
+    html+='<input type="text" class="col-pop-search" id="cp_stu_q" list="fstudent_list" autocomplete="off" placeholder="Search students or ID…" value="'+esc(VIEW.student||"")+'">';
+    html+='<div class="col-pop-quick"><span>Students ('+names.length+')</span><span><button type="button" id="cp_stu_all">All</button>·<button type="button" id="cp_stu_inv">Invert</button>·<button type="button" id="cp_stu_none">Clear</button></span></div>';
+    html+='<div class="col-pop-list" id="cp_stu_list">'
+      +(names.length?names.map(n=>'<label data-txt="'+esc(n.toLowerCase())+'"><input type="checkbox" class="cp-stu" value="'+esc(n)+'"'+((VIEW.students||[]).includes(n)?" checked":"")+'><span>'+esc(n)+'</span></label>').join(""):'<span class="mut">No students yet</span>')
+      +'</div>';
+  }else if(col==="course"){
+    const courses=[...new Set([...SUBS.map(s=>s.course_name),...(VIEW.courses||[])])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    const hws=[...new Set(SUBS.filter(s=>!(VIEW.courses&&VIEW.courses.length)||VIEW.courses.includes(s.course_name)).map(s=>s.assignment_name))].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    html+=sortBar("course","Course A → Z","Course Z → A");
+    html+=grpToggle([{key:"course",lbl:"Group by course"},{key:"hw",lbl:"Group by homework"}]);
+    html+='<input type="text" class="col-pop-search" id="cp_crs_q" placeholder="Search courses…">';
+    html+='<div class="col-pop-quick"><span>Courses ('+courses.length+')</span><span><button type="button" id="cp_crs_all">All</button>·<button type="button" id="cp_crs_inv">Invert</button>·<button type="button" id="cp_crs_none">Clear</button></span></div>';
+    html+='<div class="col-pop-list" id="cp_crs_list">'
+      +(courses.length?courses.map(c=>'<label data-txt="'+esc(c.toLowerCase())+'"><input type="checkbox" class="cp-course" value="'+esc(c)+'"'+((VIEW.courses||[]).includes(c)?" checked":"")+'><span>'+esc(c)+'</span></label>').join(""):'<span class="mut">No courses yet</span>')
+      +'</div>';
+    html+='<label>Homework<select id="cp_hw"><option value="">All homework</option>'+hws.map(hw=>'<option value="'+esc(hw)+'"'+(hw===VIEW.hw?" selected":"")+'>'+esc(hw)+'</option>').join("")+'</select></label>';
+  }else if(col==="date"){
+    html+=sortBar("date","Oldest first","Newest first");
+    html+=grpToggle([{key:"date",lbl:"Group by submission date"}]);
+    html+='<label>Submitted from<input type="date" id="cp_from" value="'+esc(VIEW.from||"")+'"></label>';
+    html+='<label>Submitted to<input type="date" id="cp_to" value="'+esc(VIEW.to||"")+'"></label>';
+  }else if(col==="grade"){
+    html+=sortBar("grade","Low → High","High → Low");
+    html+=grpToggle([{key:"graded",lbl:"Group by graded status"}]);
+    html+='<label>Graded status<select id="cp_graded"><option value="all"'+(VIEW.graded==="all"?" selected":"")+'>All</option><option value="graded"'+(VIEW.graded==="graded"?" selected":"")+'>Graded</option><option value="ungraded"'+(VIEW.graded==="ungraded"?" selected":"")+'>Not graded</option></select></label>';
+  }else if(col==="marks"){
+    html+=sortBar("marks","Least → Most","Most → Least");
+    html+='<label>Time marks<select id="cp_marks"><option value="all"'+(VIEW.marks==="all"?" selected":"")+'>All</option><option value="has"'+(VIEW.marks==="has"?" selected":"")+'>Has marks</option><option value="none"'+(VIEW.marks==="none"?" selected":"")+'>No marks</option></select></label>';
+  }else if(col==="exam"){
+    html+=sortBar("examined","Unexamined first","Examined first");
+    html+=grpToggle([{key:"examined",lbl:"Group by examined status"}]);
+    html+='<label>Examined status<select id="cp_exam"><option value="all"'+(VIEW.exam==="all"?" selected":"")+'>All</option><option value="unexamined"'+(VIEW.exam==="unexamined"?" selected":"")+'>Not examined</option><option value="examined"'+(VIEW.exam==="examined"?" selected":"")+'>Examined</option></select></label>';
+  }
+  html+='<div class="col-pop-actions"><button type="button" class="secondary" id="cp_clr">Clear filter</button><button type="button" id="cp_done">Done</button></div>';
+  pop.innerHTML=html;
+  pop.hidden=false;
+  pop.dataset.openScrollY=String(window.scrollY);
+  pop.dataset.openScrollX=String(window.scrollX);
+  const r=btn.getBoundingClientRect();
+  const pw=Math.max(240, pop.offsetWidth||260);
+  const ph=pop.offsetHeight||240;
+  const left=Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - pw - 10));
+  let top=r.bottom + 6;
+  if(top + ph > window.innerHeight - 10 && r.top - ph - 6 > 8){
+    top = r.top - ph - 6;
+  }
+  pop.style.left=Math.round(left)+"px";
+  pop.style.top=Math.round(Math.max(8, top))+"px";
+  pop.querySelectorAll("[data-sortk]").forEach(sb=>sb.onclick=()=>{
+    VIEW.sort=sb.dataset.sortk; VIEW.dir=Number(sb.dataset.sortd)||1;
+    saveView(); renderSubs(); closeColPop();
+  });
+  pop.querySelectorAll(".cp-grp").forEach(gb=>gb.onchange=()=>{
+    if(gb.checked){
+      VIEW.group=gb.dataset.grp;
+      pop.querySelectorAll(".cp-grp").forEach(o=>{ if(o!==gb) o.checked=false; });
+    }else if(VIEW.group===gb.dataset.grp){
+      VIEW.group="none";
+    }
+    saveView(); renderSubs();
+  });
+  if($("cp_stu_q")){
+    $("cp_stu_q").oninput=e=>{
+      const q=e.target.value.trim().toLowerCase();
+      VIEW.student=e.target.value;
+      pop.querySelectorAll("#cp_stu_list label").forEach(lb=>{
+        lb.style.display=(!q || (lb.dataset.txt||"").includes(q))?"flex":"none";
+      });
+      saveView(); renderSubs();
+    };
+  }
+  pop.querySelectorAll(".cp-stu").forEach(cb=>cb.onchange=()=>{
+    VIEW.students=[...pop.querySelectorAll(".cp-stu:checked")].map(x=>x.value);
+    saveView(); renderSubs();
+  });
+  if($("cp_stu_all")) $("cp_stu_all").onclick=()=>{
+    pop.querySelectorAll(".cp-stu").forEach(cb=>{ if(cb.closest("label").style.display!=="none") cb.checked=true; });
+    VIEW.students=[...pop.querySelectorAll(".cp-stu:checked")].map(x=>x.value);
+    saveView(); renderSubs();
+  };
+  if($("cp_stu_inv")) $("cp_stu_inv").onclick=()=>{
+    pop.querySelectorAll(".cp-stu").forEach(cb=>{ if(cb.closest("label").style.display!=="none") cb.checked=!cb.checked; });
+    VIEW.students=[...pop.querySelectorAll(".cp-stu:checked")].map(x=>x.value);
+    saveView(); renderSubs();
+  };
+  if($("cp_stu_none")) $("cp_stu_none").onclick=()=>{
+    pop.querySelectorAll(".cp-stu").forEach(cb=>cb.checked=false);
+    VIEW.students=[]; saveView(); renderSubs();
+  };
+  if($("cp_crs_q")){
+    $("cp_crs_q").oninput=e=>{
+      const q=e.target.value.trim().toLowerCase();
+      pop.querySelectorAll("#cp_crs_list label").forEach(lb=>{
+        lb.style.display=(!q || (lb.dataset.txt||"").includes(q))?"flex":"none";
+      });
+    };
+  }
+  pop.querySelectorAll(".cp-course").forEach(cb=>cb.onchange=()=>{
+    VIEW.courses=[...pop.querySelectorAll(".cp-course:checked")].map(x=>x.value);
+    VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+    saveView(); renderSubs();
+  });
+  if($("cp_crs_all")) $("cp_crs_all").onclick=()=>{
+    pop.querySelectorAll(".cp-course").forEach(cb=>{ if(cb.closest("label").style.display!=="none") cb.checked=true; });
+    VIEW.courses=[...pop.querySelectorAll(".cp-course:checked")].map(x=>x.value);
+    VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+    saveView(); renderSubs();
+  };
+  if($("cp_crs_inv")) $("cp_crs_inv").onclick=()=>{
+    pop.querySelectorAll(".cp-course").forEach(cb=>{ if(cb.closest("label").style.display!=="none") cb.checked=!cb.checked; });
+    VIEW.courses=[...pop.querySelectorAll(".cp-course:checked")].map(x=>x.value);
+    VIEW.course=VIEW.courses.length===1?VIEW.courses[0]:"";
+    saveView(); renderSubs();
+  };
+  if($("cp_crs_none")) $("cp_crs_none").onclick=()=>{
+    pop.querySelectorAll(".cp-course").forEach(cb=>cb.checked=false);
+    VIEW.courses=[]; VIEW.course=""; saveView(); renderSubs();
+  };
+  if($("cp_hw")) $("cp_hw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
+  if($("cp_marks")) $("cp_marks").onchange=e=>{ VIEW.marks=e.target.value; saveView(); renderSubs(); };
+  if($("cp_from")) $("cp_from").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
+  if($("cp_to")) $("cp_to").onchange=e=>{ VIEW.to=e.target.value; saveView(); renderSubs(); };
+  if($("cp_graded")) $("cp_graded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); renderSubs(); };
+  if($("cp_exam")) $("cp_exam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); renderSubs(); };
+  $("cp_clr").onclick=()=>{
+    if(col==="student"){ VIEW.students=[]; VIEW.student=""; }
+    if(col==="course"){ VIEW.courses=[]; VIEW.course=""; VIEW.hw=""; if(VIEW.group==="course"||VIEW.group==="hw") VIEW.group="none"; }
+    if(col==="date"){ VIEW.from=""; VIEW.to=""; if(VIEW.group==="date") VIEW.group="none"; }
+    if(col==="grade"){ VIEW.graded="all"; if(VIEW.group==="graded") VIEW.group="none"; }
+    if(col==="marks"){ VIEW.marks="all"; }
+    if(col==="exam"){ VIEW.exam="all"; if(VIEW.group==="examined") VIEW.group="none"; }
+    saveView(); closeColPop(); renderSubs();
+  };
+  $("cp_done").onclick=()=>closeColPop();
+}
+function initColTooltips(){
+  const tip=$("coltip"); if(!tip) return;
+  let timer=null, curTh=null;
+  const hide=()=>{ clearTimeout(timer); timer=null; curTh=null; tip.hidden=true; };
+  document.querySelectorAll("#substbl thead th[data-tip]").forEach(th=>{
+    th.addEventListener("mouseenter",()=>{
+      const pop=$("colpop");
+      if(pop && !pop.hidden) return;
+      clearTimeout(timer); curTh=th;
+      timer=setTimeout(()=>{
+        if(curTh!==th) return;
+        const popNow=$("colpop");
+        if(popNow && !popNow.hidden) return;
+        tip.textContent=th.dataset.tip||"";
+        tip.hidden=false;
+        const r=th.getBoundingClientRect();
+        const tw=tip.offsetWidth||280;
+        const thH=tip.offsetHeight||60;
+        const left=Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - tw - 10));
+        const top=Math.max(8, r.top - thH - 10);
+        tip.style.left=Math.round(left)+"px";
+        tip.style.top=Math.round(top)+"px";
+      }, 500);
+    });
+    th.addEventListener("mouseleave", hide);
+    th.addEventListener("mousedown", hide);
+  });
+  window.addEventListener("scroll", hide, true);
+  window.addEventListener("resize", hide);
 }
 function paintViewControlsS(){
   const set=(id,v)=>{ const el=$(id); if(el && document.activeElement!==el) el.value=v; };
-  set("fcourse",VIEW.course); set("fhw",VIEW.hw); set("fstudent",VIEW.student);
-  set("ffrom",VIEW.from); set("fto",VIEW.to); set("fexam",VIEW.exam);
-  set("fgraded",VIEW.graded); set("fsort",VIEW.sort); set("fgroup",VIEW.group);
-  const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Ascending ↑":"Descending ↓";
+  set("fstudent",VIEW.student);
+  set("fsort",VIEW.sort); set("fgroup",VIEW.group);
+  const d=$("fdir"); if(d) d.textContent=VIEW.dir===1? "Asc ↑":"Desc ↓";
   const fa=$("fattempts"); if(fa) fa.value=ATTMODE;
+  renderFilterChipsS();
+}
+async function doMarksExport(download){
+  const keys=SEL.size ? [...SEL] : null;
+  const msg=$("marksmsg");
+  try{
+    const r=await api("/api/marks/export",{keys});
+    const txt=r.text||"";
+    if(!txt.trim()){ if(msg) msg.textContent="No marks in selection."; return; }
+    if(download){
+      const blob=new Blob([txt],{type:"text/plain;charset=utf-8"});
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(blob);
+      a.download="best-take-marks.txt";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+      if(msg) msg.textContent="Exported marks for "+r.count+" student(s).";
+    }else{
+      await navigator.clipboard.writeText(txt);
+      if(msg) msg.textContent="Copied marks for "+r.count+" student(s).";
+    }
+    await refreshSubs(true);
+  }catch(e){
+    if(msg) msg.textContent="Marks export failed: "+(e.message||e);
+  }
 }
 function bindViewS(){
-  $("fcourse").onchange=e=>{ VIEW.course=e.target.value; saveView(); renderSubs(); };
-  $("fhw").onchange=e=>{ VIEW.hw=e.target.value; saveView(); renderSubs(); };
-  $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
-  $("ffrom").onchange=e=>{ VIEW.from=e.target.value; saveView(); renderSubs(); };
-  $("fto").onchange=e=>{ VIEW.to=e.target.value; saveView(); renderSubs(); };
-  $("fexam").onchange=e=>{ VIEW.exam=e.target.value; saveView(); renderSubs(); };
-  $("fgraded").onchange=e=>{ VIEW.graded=e.target.value; saveView(); renderSubs(); };
-  $("fsort").onchange=e=>{ VIEW.sort=e.target.value;
-    VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade")? -1:1; saveView(); renderSubs(); };
-  $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); renderSubs(); };
-  $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); renderSubs(); };
-  $("freset").onclick=()=>{ VIEW={...VIEWDEF}; saveView(); renderSubs(); };
+  document.querySelectorAll(".th-flt").forEach(b=>{
+    b.onclick=e=>{ e.stopPropagation(); openColFilterPop(b.dataset.col, b); };
+  });
+  document.addEventListener("click", e=>{
+    const pop=$("colpop");
+    if(pop && !pop.hidden && !pop.contains(e.target) && !e.target.closest(".th-flt")){
+      closeColPop();
+    }
+  });
+  window.addEventListener("scroll", e=>{
+    const pop=$("colpop");
+    if(!pop || pop.hidden) return;
+    if(e.target instanceof Node && pop.contains(e.target)) return;
+    // A scroll event queued before the pop opened (for example the
+    // scroll that brought the filter button into view) can be delivered
+    // after opening; it must not close the pop it predates. Only a
+    // scroll that moves the page from its position at opening closes it.
+    const isDocScroll=(e.target===document || e.target===window);
+    if(isDocScroll && pop.dataset.openScrollY!==undefined
+       && Number(pop.dataset.openScrollY)===window.scrollY
+       && Number(pop.dataset.openScrollX)===window.scrollX) return;
+    closeColPop();
+  }, true);
+  window.addEventListener("resize", closeColPop);
+  document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeColPop(); });
+  document.querySelectorAll(".th-sort").forEach(b=>{
+    b.onclick=e=>{
+      e.stopPropagation();
+      const k=b.dataset.sort;
+      if(VIEW.sort===k){ VIEW.dir=-VIEW.dir; }
+      else { VIEW.sort=k; VIEW.dir=(k==="date"||k==="grade"||k==="marks")? -1:1; }
+      saveView(); closeColPop(); renderSubs();
+    };
+  });
+  if($("fstudent")) $("fstudent").oninput=e=>{ VIEW.student=e.target.value; saveView(); renderSubs(); };
+  if($("fsort")) $("fsort").onchange=e=>{ VIEW.sort=e.target.value;
+    VIEW.dir=(VIEW.sort==="date"||VIEW.sort==="grade"||VIEW.sort==="marks")? -1:1; saveView(); renderSubs(); };
+  if($("fdir")) $("fdir").onclick=()=>{ VIEW.dir=-VIEW.dir; saveView(); renderSubs(); };
+  if($("fgroup")) $("fgroup").onchange=e=>{ VIEW.group=e.target.value; saveView(); renderSubs(); };
+  $("freset").onclick=()=>{ VIEW={...VIEWDEF,courses:[],students:[]}; saveView(); closeColPop(); renderSubs(); };
   $("fattempts").onchange=e=>{ ATTMODE=e.target.value==="previous"? "previous":"latest";
     try{ localStorage.setItem("ta-table-attempts-v1",ATTMODE); }catch(err){}
     refreshSubs(); };
   $("selview").onclick=()=>{ if(!SEL.size) return; SELACTIVE=true; saveSel();
     window.location="/wall?sel=1"; };
+  if($("selinvert")) $("selinvert").onclick=()=>{
+    const boxes=[...document.querySelectorAll("#subs .selbox")];
+    boxes.forEach(cb=>{
+      const k=cb.dataset.key;
+      if(SEL.has(k)) SEL.delete(k); else SEL.add(k);
+    });
+    if(!SEL.size) SELACTIVE=false;
+    saveSel(); renderSubs();
+  };
   $("selclear").onclick=()=>{ SEL=new Set(); SELACTIVE=false; saveSel(); renderSubs(); };
   $("selall").onchange=e=>toggleSelAll(e.target.checked);
+  if($("copymarksbtn")) $("copymarksbtn").onclick=()=>doMarksExport(false);
+  if($("exportmarksbtn")) $("exportmarksbtn").onclick=()=>doMarksExport(true);
 }
 // The four check cells of a submissions-table row (v63; the
 // construction is shared by the canonical row and the
@@ -1023,6 +1387,7 @@ function renderChecksCell(ic){
     '</div>';
 }
 function renderSubs(){
+  pruneDeadSel();
   syncViewOptionsS(); paintViewControlsS();
   VIEWLIST=arrangeS(SUBS);
   const gcounts={};
@@ -1031,12 +1396,13 @@ function renderSubs(){
   $("subs").innerHTML=VIEWLIST.map(s=>{
     const c=s.check||{};
     const fin = s.final_score ?? s.suggested_score;
-    const ctx = (s.course_name||s.assignment_name) ? '<br><span class="mut">'+esc(s.course_name||"")+(s.assignment_name? " · "+esc(s.assignment_name):"")+"</span>" : "";
     const pkgline = s.pkg ? '<br><span class="mut">package '+esc(s.pkg)+"</span>" : "";
+    const courseCell = '<td><div class="course-cell-name">'+esc(s.course_name||"—")+'</div>'
+      +(s.assignment_name? '<div class="course-cell-hw">'+esc(s.assignment_name)+'</div>' : '')+'</td>';
     let ghead="";
     if(VIEW.group!=="none"){ const g=groupLabelS(s);
       if(g!==lastGroup){ lastGroup=g;
-        ghead='<tr class="grouprow"><td colspan="7">'+esc(g)+' <span class="mut">· '+gcounts[g]+" shown</span></td></tr>"; } }
+        ghead='<tr class="grouprow"><td colspan="9">'+esc(g)+' <span class="mut">· '+gcounts[g]+" shown</span></td></tr>"; } }
     const ic = integCells(c,s.downloaded, s.pkg_mismatch? 'Package mismatch — submitted under '+esc(s.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"") : "");
     const signedTxt = s.student_score==null ? "Signed: —" : "Signed: "+s.student_score+" / 10";
     const fincell = s.pkg_mismatch
@@ -1046,12 +1412,17 @@ function renderSubs(){
         '<div class="mut finmsg" id="fm_'+s.id+'"></div></td>';
     const subMeta = [esc(s.workflow_state||""), (s.attempt!=null && s.attempt!=="") ? "attempt "+esc(s.attempt) : ""].filter(Boolean).join(" · ");
     const dlBadge = s.downloaded ? badge(true,"yes","") : '<span class="badge">no</span>';
+    const marksCell = (s.marks_count>0)
+      ? '<td><a class="mark-pill'+(s.marks_fresh?' fresh':'')+'" style="margin-top:0" href="/wall?focus='+encodeURIComponent(s.id)+'&open=marks" title="'+esc((s.marks_preview||[]).join('\n')||'Open time marks on video wall')+'">'+esc(s.marks_count)+' mark'+(s.marks_count===1?'':'s')+(s.marks_fresh?' · new':'')+'</a></td>'
+      : '<td><span class="mut">—</span></td>';
     let out=ghead+"<tr>"+
     '<td><input type="checkbox" class="selbox" style="width:auto" data-key="'+esc(s.id)+'"'+(SEL.has(s.id)?" checked":"")+"></td>"+
-    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+ctx+pkgline+"</td>"+
+    '<td><a class="stuname priv" href="/wall?focus='+encodeURIComponent(s.id)+'">'+esc(nameOfS(s))+'</a><br><span class="mut priv">'+esc(s.user_id)+"</span>"+pkgline+"</td>"+
+    courseCell+
     '<td>'+fmtDateS(s.submitted_at)+(subMeta?'<br><span class="mut">'+subMeta+'</span>':'')+'<div class="subcell-dl"><span class="mut">Downloaded</span>'+dlBadge+'</div></td>'+
     '<td>'+renderChecksCell(ic)+'</td>'+
     fincell+
+    marksCell+
     '<td><input type="checkbox" style="width:auto" '+(s.examined?"checked":"")+
     ' onchange="toggleExamined(\''+s.id+'\',this.checked)">'+
     "</td>"+
@@ -1068,9 +1439,11 @@ function renderSubs(){
         const aic=integCells(a.check,true, a.pkg_mismatch? 'Package mismatch — submitted under '+esc(a.pkg||"")+" · this assignment expects "+esc(s.expected_pkg||"") : "");
         return '<tr class="attrow"><td></td>'+
         '<td class="attname">Attempt '+esc(a.attempt_no)+' · '+esc(fmtDateS(a.submitted_at))+(a.pkg? ' · package '+esc(a.pkg):"")+'</td>'+
+        '<td><span class="mut">—</span></td>'+
         '<td>'+fmtDateS(a.submitted_at)+'<br><span class="mut">attempt '+esc(a.attempt_no)+'</span><div class="subcell-dl"><span class="mut">Downloaded</span>'+badge(true,"yes","")+'</div></td>'+
         '<td>'+renderChecksCell(aic)+'</td>'+
         '<td>'+(a.score==null?'<span class="mut">—</span>':'<span class="priv">'+a.score+" / 10</span>")+'</td>'+
+        '<td><span class="mut">—</span></td>'+
         '<td><a href="/wall?focus='+encodeURIComponent(s.id)+'&attempt='+esc(a.attempt_no)+'">View →</a></td>'+
         '<td class="warncell">'+aic[3]+'</td></tr>';
       }).join("");
@@ -1088,7 +1461,7 @@ function renderSubs(){
         noteparts.push(esc(s.attempts_rejected)+
           ' previous attempt(s) with a rejected package ZIP — see the Redownload tool');
       if(noteparts.length)
-        out+='<tr class="attnote"><td></td><td colspan="6">'+
+        out+='<tr class="attnote"><td></td><td colspan="8">'+
           noteparts.join("; ")+'.</td></tr>';
     }
     return out;
@@ -1121,9 +1494,9 @@ function renderSubs(){
   const hasWarn = document.querySelectorAll("#subs td.warncell").length > 0 &&
     [...document.querySelectorAll("#subs td.warncell")].some(td=>(td.textContent||"").trim()!=="");
   try{
-    const ls=JSON.parse(localStorage.getItem("ta-dash-layout-v1")||"{}")||{};
+    const ls=JSON.parse(localStorage.getItem("ta-dash-layout-v2")||"{}")||{};
     if(!Array.isArray(ls.colPcts)){
-      const wcol=document.querySelector("#substbl colgroup col:nth-child(7)");
+      const wcol=document.querySelector("#substbl colgroup col:nth-child(9)");
       if(wcol) wcol.style.width=hasWarn? "205px":"110px";
     }
   }catch(e){}
@@ -1165,34 +1538,8 @@ window.toggleExamined=async (uid,on)=>{
   await refreshSubs();
 };
 function renderDemoState(){
-  if(!STATUS) return;
-  $("demostate").textContent = STATUS.demo_generating
-    ? "Generation is running — progress is in the Activity log."
-    : STATUS.demo_count
-      ? "Currently on the wall: "+STATUS.demo_count+" test example(s)"
-        +(STATUS.demo_generated
-          ? ", generated on this computer."
-          : " from the set bundled with an earlier install — Remove "
-            +"does not touch those; Generate replaces them with a "
-            +"locally generated set.")
-      : "None are on the wall at the moment.";
-  $("gendemos").disabled = !!STATUS.demo_generating;
+  // Legacy Section 4 Test examples removed in v90 (replaced by 1-click Demo Mode in Setup).
 }
-$("gendemos").onclick=async ()=>{
-  const r=await api("/api/demos/generate",{});
-  $("demoresult").textContent = r.started
-    ? "Generating — watch the Activity log in Setup; the examples appear on the wall when ready."
-    : "Generation is already running.";
-  await loadStatus();
-};
-$("rmdemos").onclick=async ()=>{
-  if(!confirm("Remove the generated test examples? Only the set generated on this computer is removed; examples bundled with an earlier install are left alone. The generated set can be made again at any time.")) return;
-  const r=await api("/api/demos/remove",{});
-  $("demoresult").textContent = r.removed
-    ? "Removed "+r.removed+" generated file(s)."
-    : "No generated examples to remove.";
-  await loadStatus();
-};
 $("checkcanvas").onclick=async ()=>{ const r=await api("/api/download",{}); $("dlresult").textContent=r.outcome||""; await loadStatus(); await refreshSubs(); };
 $("checkall").onclick=async ()=>{ const r=await api("/api/check-all",{}); $("dlresult").textContent="Integrity checks: "+r.checked+" OK"+(r.errors?(", "+r.errors+" failed (see the row)"):"")+" of "+r.total+" downloaded submission(s)"+(r.attempt_total?(", plus "+r.attempt_checked+" previous-attempt check(s)"+(r.attempt_errors?(", "+r.attempt_errors+" failed"):"")):"")+"."; await refreshSubs(); };
 $("exportcoded").onclick=async ()=>{ const r=await api("/api/export",{}); $("exportresult").textContent=r.count+" coded files in "+r.export_dir+" (mapping stays in the data folder)."; };
@@ -1416,14 +1763,14 @@ function restoreSnapshots(){
     $("subshint").textContent="Showing the submissions list as it was when you last saw this page — refreshing…"; }
 }
 function initDashboardResizers(){
-  const LKEY="ta-dash-layout-v1";
+  const LKEY="ta-dash-layout-v2";
   const layout=document.querySelector(".audit-layout");
   const split=$("dashsplit");
   const tbl=$("substbl");
   const cols=tbl? [...tbl.querySelectorAll("colgroup col")] : [];
   const defaultSidebar=()=>window.innerWidth>=1600? 260 : 230;
-  const defaultCols=["32px","","180px","150px","155px","76px","120px"];
-  const minPx=[32,140,120,125,125,64,95];
+  const defaultCols=["32px","19%","18%","14%","13%","10%","8%","7%","9%"];
+  const minPx=[32,120,120,110,115,95,70,62,80];
   let saved={};
   try{ saved=JSON.parse(localStorage.getItem(LKEY)||"{}")||{}; }catch(e){}
   const persist=()=>{ try{ localStorage.setItem(LKEY,JSON.stringify(saved)); }catch(e){} };
@@ -1475,7 +1822,7 @@ function initDashboardResizers(){
     persist();
   };
   if(Array.isArray(saved.colPcts) && saved.colPcts.length===cols.length) applyColPcts(saved.colPcts);
-  if(tbl && cols.length===7){
+  if(tbl && cols.length===9){
     const ths=[...tbl.querySelectorAll("thead th")];
     for(let i=1;i<ths.length-1;i++){
       const handle=document.createElement("span");
@@ -1517,6 +1864,7 @@ function initDashboardResizers(){
 }
 initDashboardResizers();
 bindViewS();
+initColTooltips();
 $("privbtn").onclick=()=>{ PRIV=!PRIV;
   try{ localStorage.setItem(PRIVKEY,PRIV?"1":"0"); }catch(e){}
   applyPrivacy(); };
@@ -1575,4 +1923,139 @@ async function refreshUpdateStatus(retry){
 refreshUpdateStatus(true);
 refreshSubs(true).catch(()=>{});
 loadStatus().then(()=>{ refreshSubs(); pollActivity(); }).catch(()=>{});
+
+// ---- Demo Mode (Sandbox Only) ----
+let _DEMO_LAST_STATUS=null;
+function _fmtSandboxLabel(c){
+  const n=String(c.name||"").trim(), code=String(c.course_code||"").trim();
+  if(!code || code.toLowerCase()===n.toLowerCase()) return n || code;
+  return n+" ("+code+")";
+}
+async function refreshDemoMode(cid, keepStatus){
+  const sel=$("democourse"), badge=$("demobadge"), st=$("demostatus"),
+        enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn"), wipeBtn=$("demowipebtn");
+  if(!sel) return;
+  try{
+    const q=cid?("?course_id="+encodeURIComponent(cid)):"";
+    const d=await api("/api/demo-mode/status"+q);
+    _DEMO_LAST_STATUS=d;
+    const list=d.sandbox_courses||[];
+    if(!list.length){
+      sel.innerHTML='<option value="">No Sandbox courses found</option>';
+      badge.textContent="No Sandbox"; badge.className="badge";
+      if(!keepStatus) st.textContent=d.reason || "Create or enroll in a Canvas course with 'sandbox' in its name to use Demo Mode.";
+      enBtn.disabled=true; rmBtn.disabled=true;
+      if(wipeBtn){ wipeBtn.disabled=true; wipeBtn.textContent="Wipe Sandbox (0)"; }
+      return;
+    }
+    sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.selected_course_id?" selected":"")+'>'+esc(_fmtSandboxLabel(c))+'</option>').join("");
+    const totalAsgs=Number(d.total_assignments||0);
+    enBtn.disabled=Boolean(d.active);
+    rmBtn.disabled=!d.active;
+    if(wipeBtn){
+      wipeBtn.disabled=(totalAsgs<=0);
+      wipeBtn.textContent="Wipe Sandbox ("+totalAsgs+")";
+    }
+    if(d.active){
+      badge.textContent="Active ("+(d.demo_assignments||[]).length+" assignments)";
+      badge.className="badge ok";
+      if(!keepStatus) st.textContent="Active demo assignments: "+(d.demo_assignments||[]).length+" · Total assignments in sandbox: "+totalAsgs;
+    }else{
+      badge.textContent="Off · Sandbox Locked";
+      badge.className="badge";
+      if(!keepStatus) st.textContent="Ready ("+totalAsgs+" assignment"+(totalAsgs===1?"":"s")+" currently in sandbox). Click Enable Demo Mode to populate this course.";
+    }
+  }catch(e){
+    if(st && !keepStatus) st.textContent="Demo Mode status unavailable: "+(e.message||e);
+  }
+}
+async function _pollDemoJob(action, cid){
+  const enBtn=$("demoenablebtn"), rmBtn=$("demoremovebtn"), wipeBtn=$("demowipebtn"), st=$("demostatus");
+  while(true){
+    await new Promise(r=>setTimeout(r, 350));
+    const resp=await fetch("/api/demo-mode/job");
+    if(!resp.ok) continue;
+    const j=await resp.json();
+    const done=Number(j.done||0), tot=Number(j.total||0), rem=Number(j.remaining||0);
+    if(action==="setup"){
+      if(enBtn) enBtn.textContent=tot?("Enabling ("+done+"/"+tot+")…"):"Enabling…";
+      if(st && j.label) st.textContent=j.label+(tot?" ("+done+"/"+tot+")":"");
+    }else if(action==="remove"){
+      if(rmBtn) rmBtn.textContent=tot?("Removing ("+rem+")…"):"Removing…";
+      if(st && j.label) st.textContent=j.label+(tot?" ("+rem+" remaining)":"");
+    }else if(action==="wipe"){
+      if(wipeBtn) wipeBtn.textContent="Wipe Sandbox ("+rem+")";
+      if(st && j.label) st.textContent=j.label+(tot?" ("+rem+" remaining)":"");
+    }
+    if(!j.running){
+      if(enBtn) enBtn.textContent="Enable Demo Mode";
+      if(rmBtn) rmBtn.textContent="Remove Demo";
+      if(j.error) throw new Error(j.error);
+      return j.result||{};
+    }
+  }
+}
+if($("democourse")){
+  const _setDemoBusy=busy=>{
+    $("demoenablebtn").disabled=busy;
+    $("demoremovebtn").disabled=busy;
+    if($("demowipebtn")) $("demowipebtn").disabled=busy;
+  };
+  $("democourse").onchange=e=>refreshDemoMode(e.target.value);
+  $("demoenablebtn").onclick=async ()=>{
+    const cid=$("democourse").value; if(!cid) return;
+    _setDemoBusy(true);
+    $("demostatus").textContent="Setting up Demo Mode in Sandbox course…";
+    try{
+      await api("/api/demo-mode/setup",{course_id:Number(cid), async:true});
+      const r=await _pollDemoJob("setup", cid);
+      const msg="Demo Mode enabled: "+(r.submitted_count||0)+" sample submission(s) uploaded, "+(r.total_demo_assignments||0)+" demo assignment(s) ready."+(r.submit_errors&&r.submit_errors.length?" Errors: "+r.submit_errors.join("; "):"");
+      $("demostatus").textContent=msg;
+      await refreshDemoMode(cid, true); await refreshSubs();
+    }catch(e){
+      $("demostatus").textContent="Demo Mode setup failed: "+(e.message||e);
+      await refreshDemoMode(cid, true);
+    }
+  };
+  $("demoremovebtn").onclick=async ()=>{
+    const cid=$("democourse").value; if(!cid) return;
+    _setDemoBusy(true);
+    $("demostatus").textContent="Removing demo assignments…";
+    try{
+      await api("/api/demo-mode/remove",{course_id:Number(cid), async:true});
+      const r=await _pollDemoJob("remove", cid);
+      $("demostatus").textContent="Removed "+(r.deleted_count||0)+" demo assignment(s). Real courses untouched.";
+      await refreshDemoMode(cid, true); await refreshSubs();
+    }catch(e){
+      $("demostatus").textContent="Remove Demo failed: "+(e.message||e);
+      await refreshDemoMode(cid, true);
+    }
+  };
+  if($("demowipebtn")){
+    $("demowipebtn").onclick=async ()=>{
+      const sel=$("democourse"), cid=sel.value; if(!cid) return;
+      const totalAsgs=Number((_DEMO_LAST_STATUS&&_DEMO_LAST_STATUS.total_assignments)||0);
+      if(totalAsgs<=0) return;
+      const cname=sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].textContent:("Course "+cid);
+      const ok=window.confirm(
+        "Wipe Sandbox: delete all "+totalAsgs+" assignment(s) and submissions in \'" + cname + "\'?\n\n"
+        +"Real courses and downloaded YouTube videos are never touched."
+      );
+      if(!ok) return;
+      _setDemoBusy(true);
+      $("demostatus").textContent="Wiping Sandbox course…";
+      try{
+        await api("/api/demo-mode/wipe-sandbox",{course_id:Number(cid), async:true});
+        const r=await _pollDemoJob("wipe", cid);
+        const errs=(r.errors&&r.errors.length)?(" Errors: "+r.errors.join("; ")):"";
+        $("demostatus").textContent="Wiped "+(r.deleted_count||0)+" assignment(s) from "+(r.course_name||cname)+". Real courses untouched."+errs;
+        await refreshDemoMode(cid, true); await refreshSubs();
+      }catch(e){
+        $("demostatus").textContent="Wipe Sandbox failed: "+(e.message||e);
+        await refreshDemoMode(cid, true);
+      }
+    };
+  }
+  refreshDemoMode();
+}
 </script></body></html>

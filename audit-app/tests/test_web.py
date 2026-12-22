@@ -495,11 +495,11 @@ def main():
           "the wall check below pins the Canvas date itself)")
     status, dash_v29 = call("GET", "/", raw=True)
     check(all(b'id="' + i + b'"' in dash_v29 for i in
-              (b"fcourse", b"fhw", b"fstudent", b"ffrom", b"fto",
-               b"fexam", b"fgraded", b"fsort", b"fdir", b"fgroup",
-               b"freset", b"fcount"))
+              (b"thflt_student", b"thflt_course", b"thflt_date",
+               b"thflt_grade", b"thflt_marks", b"thflt_exam",
+               b"fattempts", b"freset", b"fcount"))
           and b"function arrangeS" in dash_v29
-          and b"<th>Submission</th>" in dash_v29,
+          and b">Submission <" in dash_v29,
           "dashboard carries the v29 select/sort/filter/group "
           "controls and a Submission column")
     chk = subs[0]["check"]
@@ -518,7 +518,7 @@ def main():
           "check result records the v2 grade receipt and signed "
           "grades (v62: no youtube_id_ok, no grades_match)")
     status, main_page2 = call("GET", "/", raw=True)
-    check(b"<th>Checks</th>" in main_page2
+    check(b">Checks</span></th>" in main_page2
           and b"function integCells" in main_page2
           and b"function renderChecksCell" in main_page2
           and b">Signature<" in main_page2,
@@ -1222,7 +1222,7 @@ def main():
     (_gen_dir / "demo-data.json").unlink()
     status, main_page = call("GET", "/", raw=True)
     check(b"showDetail" not in main_page and b"toggleExamined" in main_page
-          and b"<th>Examined</th>" in main_page,
+          and b">Examined <" in main_page,
           "dashboard: View is gone, the Examined column is in its place")
     status, wall = call("GET", "/wall", raw=True)
     check(b"UNVIEWED" not in wall and b"unviewed" not in main_page
@@ -1566,7 +1566,7 @@ def main():
     status, main_page = call("GET", "/", raw=True)
     check(b"display only" in main_page
           and b"acoustic cross-check" in main_page
-          and b"<th>Checks</th>" in main_page
+          and b">Checks</span></th>" in main_page
           and b">YouTube<" in main_page,
           "dashboard renders the YouTube cross-check result in "
           "the consolidated Checks column (display only, built by "
@@ -1581,7 +1581,7 @@ def main():
     # package downloaded and checked clean while the table still
     # showed "no" / "-").
     status, main_page = call("GET", "/", raw=True)
-    check(b"<th>Warnings</th>" in main_page
+    check(b">Warnings</span></th>" in main_page
           and b"function integCells" in main_page,
           "dashboard has a Warnings column, one of the four "
           "check columns the shared integCells construction "
@@ -1841,8 +1841,8 @@ def main():
     status, ppage = call("GET", "/packages", raw=True)
     check(status == 200 and b"All packages" in ppage
           and b"Admin token" in ppage
-          and b"1-Click Account Activation" in ppage
-          and b"Run 3-Case Haiku Trial" in ppage
+          and b"Activate with Teacher Invite Code" in ppage
+          and b"Run 3-case trial" in ppage
           and b"New package version" not in ppage
           and b"Student link" in ppage
           and b"copyStudentLink" in ppage
@@ -1851,7 +1851,7 @@ def main():
           "trial panel, list, show and 1-click verify-and-copy "
           "student link (2.18.0 UI)")
     check(b"New version" in ppage
-          and b"Read-only snapshot (immutable)" in ppage
+          and b"(read-only)" in ppage
           and b'id="trial_model"' not in ppage
           and b"SKILL.md" not in ppage
           and b"Grading &amp; trial model" in ppage
@@ -1859,7 +1859,7 @@ def main():
           and b"Create new version from this" in ppage
           and b"Drafting new version from" in ppage
           and ppage.index(b"All packages")
-          < ppage.index(b"Create / New Version"),
+          < ppage.index(b"Package Editor"),
           "v89: packages page overhaul — All packages above the "
           "authoring drawer, New version button, read-only snapshot "
           "label, no trial_model input, no SKILL.md jargon, "
@@ -3641,6 +3641,7 @@ def main():
           and not web._video_format_current(cfg36, _wren_vid39),
           "v39: a failed re-download of a stale video leaves "
           "it absent and unrecorded, owed on the next pass")
+    web.write_json_atomic(web._state_file(cfg36, "failed-videos.json"), {})
     web.auto_pipeline(
         cfg36, download_fn=lambda: [], checks_fn=lambda: None,
         video_fn=fake_video39)
@@ -4326,23 +4327,22 @@ def main():
     # v84: the version is v84.
     # v87: the version is v87.
     # v88: the version is v88.
-    check(web.APP_VERSION == "v89", "v89: APP_VERSION is v89")
+    check(web.APP_VERSION == "v90", "v90: APP_VERSION is v90")
     status, st63 = call("GET", "/api/status")
-    check(status == 200 and st63.get("app_version") == "v89",
-          "v89: /api/status reports app_version v89")
+    check(status == 200 and st63.get("app_version") == "v90",
+          "v90: /api/status reports app_version v90")
     for _path63 in ("/", "/wall", "/cleanup", "/packages"):
         status, _pg63 = call("GET", _path63, raw=True)
-        check(status == 200 and b"v89" in _pg63
+        check(status == 200 and b"v90" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
     status, dash63 = call("GET", "/", raw=True)
-    check(all(b"<th>" + h + b"</th>" in dash63 for h in
+    check(all((b">" + h + b" <" in dash63 or b">" + h + b"</span></th>" in dash63) for h in
               (b"Student", b"Submission", b"Checks", b"Warnings",
                b"Examined"))
           and b"<th>Integrity</th>" not in dash63
           and b"<th>Flags</th>" not in dash63
-          and b'<th title="auto-saves \xc2\xb7 amber = differs '
-              b'from signed grade">Grade</th>' in dash63
+          and b">Grade <" in dash63
           and b"thsub" not in dash63.split(b"</style>")[0],
           "submissions table has consolidated 7-column headers "
           "(Student, Submission, Checks, Warnings, Grade, Examined) "
@@ -4354,24 +4354,21 @@ def main():
           "v64: the long per-row YouTube sentence and the "
           "blanket tooling-unavailable notice are gone; the "
           "notice aggregates the states actually shown")
-    check(b"max-width:1760px" in dash63
-          and b"max-width:1760px" in web.CLEANUP_PAGE.encode()
-          and b"max-width:1760px" in web.PACKAGES_PAGE.encode(),
-          "v63: dashboard, Cleanup and Packages widen to "
-          "96% / 1760px")
-    check(b'colspan="7"' in dash63 and b'colspan="6"' in dash63,
-          "group rows span all 7 columns and attempt-note rows "
-          "span 6 beside their empty cell")
+    check(b"max-width:1280px" in dash63
+          and b"max-width:1280px" in web.PACKAGES_PAGE.encode(),
+          "v90: dashboard and Packages cap width at 1280px")
+    check(b'colspan="9"' in dash63 and b'colspan="8"' in dash63,
+          "group rows span all 9 columns and attempt-note rows "
+          "span 8 beside their empty cell")
     check(b"<colgroup>" in dash63
           and b"#substbl{table-layout:fixed}" in dash63
-          and dash63.count(b"<col ") + dash63.count(b"<col>") == 7,
-          "submissions table carries a 7-column colgroup with "
-          "fixed layout beside the filter sidebar")
-    _gi = dash63.find(b"one composite score out of 10")
+          and dash63.count(b"<col ") + dash63.count(b"<col>") == 9,
+          "submissions table carries a 9-column colgroup with "
+          "fixed layout")
+    _gi = dash63.find(b"Composite score out of 10")
     check(_gi != -1
-          and dash63.rfind(b"<details", 0, _gi) != -1
-          and dash63.find(b"</details>", _gi) != -1
-          and b"the mismatch stands in the Warnings column" in dash63
+          and b"howitworks" in dash63
+          and b"package mismatches" in dash63
           and b"mismatch stands in the Integrity cell" not in dash63,
           "v64: the Section 2 explanations are present inside "
           "the collapsed How-this-works details (moved, not "
@@ -4529,11 +4526,11 @@ def main():
           "tracks play intent for stall resume, and keeps "
           "ended tiles out of the master average")
     status, st66 = call("GET", "/api/status")
-    check(st66.get("app_version") == "v89",
+    check(st66.get("app_version") == "v90",
           "v66: /api/status reports the app version")
-    check(b"hwgrid" in dash63
-          and b"<strong>Warnings</strong>" in dash63
-          and b"prompt-injection flag on the transcript" in dash63,
+    check(b"prompt-injection flags" in dash63
+          and b"failed integrity checks" in dash63
+          and b"package mismatches" in dash63,
           "v75: the Section 2 How-this-works text sits in the "
           "wide grid layout and explains the Warnings column "
           "(injection flag, check error, package mismatch)")

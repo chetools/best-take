@@ -3,55 +3,63 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HW Packages — Teacher Audit</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f4;color:#1c1c1a}
-header{background:#243b53;color:#fff;padding:14px 20px}
-header h1{font-size:19px;margin:0} header p{margin:4px 0 0;font-size:13px;opacity:.85}
-header a{color:#cfe0f0}
+:root{--nav:#141518;--brand:#e00122;--brand-dark:#b8001b;--bg:#f4f5f7;--surface:#ffffff;--surface-2:#f8f9fb;--border:#d8dde4;--ink:#14171c;--ink-2:#4f5866;--link:#b8001b;--ok-bg:#def3e4;--ok-ink:#14532d;--bad-bg:#fde4e4;--bad-ink:#8a1622;--warn-bg:#fef3d6;--warn-ink:#6b4400}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+header{background:var(--nav);color:#fff;padding:14px 20px;border-bottom:3px solid var(--brand)}
+header h1{font-size:19px;margin:0} header p{margin:4px 0 0;font-size:13px;color:#cbd5e1}
+header a{color:#fca5a5;text-decoration:none} header a:hover{text-decoration:underline}
 header .appver{font-size:12px;font-weight:400;opacity:.75}
-main{width:96%;max-width:1760px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
-section p.mut,section details p{max-width:80ch}
-section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px 18px;margin:14px 0}
-h2{font-size:16px;margin:0 0 10px} h3{font-size:14px;margin:16px 0 6px}
-label{display:block;font-size:13px;margin:8px 0 3px}
-input[type=text],input[type=password],input[type=number],textarea{width:100%;max-width:640px;padding:7px 9px;border:1px solid #bbb;border-radius:5px;font-size:14px;box-sizing:border-box}
-textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
-button{background:#243b53;color:#fff;border:0;border-radius:5px;padding:8px 14px;font-size:14px;cursor:pointer;margin:4px 6px 4px 0}
-button.secondary{background:#e8e8e4;color:#1c1c1a;border:1px solid #bbb}
-button.copied,button.secondary.copied{background:#dcefe0;color:#1c4a27;border:1px solid #94c49f}
-button.danger{background:#8f2d2d}
+main{width:96%;max-width:1280px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
+section p.mut,section details p{max-width:86ch}
+section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin:14px 0;box-shadow:0 1px 2px rgba(20,23,28,.04)}
+h2{font-size:16px;margin:0 0 10px;color:var(--ink)} h3{font-size:14px;margin:16px 0 6px}
+label{display:block;font-size:13px;margin:8px 0 3px;font-weight:500}
+input[type=text],input[type=password],input[type=number],select,textarea{width:100%;max-width:640px;padding:7px 9px;border:1px solid #c5ccd6;border-radius:6px;font-size:14px;box-sizing:border-box;background:#fff;color:var(--ink)}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.45}
+button{background:var(--brand);color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:13.5px;font-weight:600;cursor:pointer;margin:4px 6px 4px 0}
+button:hover:not(:disabled){background:var(--brand-dark)}
+button.secondary{background:#eef0f4;color:var(--ink);border:1px solid #c5ccd6;font-weight:500}
+button.secondary:hover:not(:disabled){background:#e2e6ec}
+button.copied,button.secondary.copied{background:var(--ok-bg);color:var(--ok-ink);border:1px solid #94c49f}
+button.danger{background:#991b1b;color:#fff}
 button:disabled{opacity:.45;cursor:default}
 table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{border-bottom:1px solid #e3e3de;padding:6px 7px;text-align:left;vertical-align:top}
-th{background:#f0f0ec}
-.badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;background:#e8e8e4}
-.ok{background:#dcefe0}.bad{background:#f6dcdc}.warn{background:#f7ecd2}
-.mut{color:#666;font-size:12px}.err{color:#8f2d2d;white-space:pre-wrap}
-pre.pkgtext{white-space:pre-wrap;background:#fafaf7;border:1px solid #e3e3de;padding:10px;max-height:520px;overflow:auto;font-size:12.5px}
+th,td{border-bottom:1px solid #e5e9ef;padding:7px 8px;text-align:left;vertical-align:top}
+th{background:var(--surface-2);color:var(--ink-2)}
+.badge{display:inline-block;padding:2px 8px;border-radius:9px;font-size:12px;font-weight:600;background:#eef0f4;color:var(--ink)}
+.ok{background:var(--ok-bg);color:var(--ok-ink)}.bad{background:var(--bad-bg);color:var(--bad-ink)}.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.mut{color:var(--ink-2);font-size:12.5px}.err{color:var(--bad-ink);white-space:pre-wrap}
+pre.pkgtext{white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--border);padding:10px;max-height:520px;overflow:auto;font-size:12.5px;border-radius:6px}
 td,pre,.mut{overflow-wrap:anywhere}
 th{white-space:nowrap;font-size:12px}
 .hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}
-#spinner{display:none;color:#243b53;font-weight:600}
-.panel{border:1px solid #ddd;border-radius:8px;padding:12px 14px;margin:10px 0;background:#fbfbf9}
+#spinner{display:none;position:fixed;top:12px;right:18px;z-index:250;pointer-events:none;background:var(--nav);color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.22)}
+.panel{border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:10px 0;background:var(--surface-2)}
+#authorSection.modal-open{position:fixed;inset:18px;z-index:200;margin:0;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.45);border:2px solid var(--nav);background:var(--surface);max-width:none;width:auto}
+#authorBackdrop{display:none;position:fixed;inset:0;background:rgba(20,21,24,.62);z-index:190}
+#authorBackdrop.open{display:block}
+.author-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+#new_pkg_text{width:100%;max-width:100%;min-height:50vh;resize:vertical}
 </style></head><body>
 <header><h1>HW Packages — Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
 <p><a href="/">← Back to the dashboard</a> · Activate your personal grading account in 1 click, trial Markdown packages with Haiku via your own OpenRouter key, publish/open versions, and post directly to Canvas.</p></header>
 <main>
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
-<section><h2>1-Click Account Activation &amp; Keys</h2>
-<p class="mut">Each professor gets their own isolated personal admin token and encrypted OpenRouter key on the shared grading Worker (<span id="workeraddr"></span>). Neither secret is ever shown again or returned by any API.</p>
+<section><h2>Account &amp; API Key</h2>
+<p class="mut">Each teacher has a personal API key and account on the grading service (<span id="workeraddr"></span>). Keys are stored encrypted and never displayed again.</p>
 <p class="mut">Status: <span id="admintokenstate"></span> · <span id="orkeystate"></span> · <span id="teacheridstate"></span></p>
 <details id="activateBox" open>
-  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Colleague 1-Click Activation (Invite Code + your OpenRouter key)</summary>
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Activate with Teacher Invite Code</summary>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
-    <label>Department Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Code from your department admin"></label>
+    <label>Teacher Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Invite code from your administrator"></label>
     <label>Your OpenRouter API Key<input type="password" id="reg_orkey" autocomplete="off" placeholder="sk-or-v1-..."></label>
     <label>Your Name / Label (optional)<input type="text" id="reg_label" placeholder="e.g. Prof. Smith"></label>
   </div>
   <p><button id="activateBtn">Activate My Account</button> <span id="activateresult" class="mut"></span></p>
 </details>
 <details style="margin-top:8px">
-  <summary style="cursor:pointer;font-size:13px;color:#243b53">Update OpenRouter key or enter an existing Admin token</summary>
+  <summary style="cursor:pointer;font-size:13px;color:var(--brand-dark)">Update OpenRouter key or enter an existing Admin token</summary>
   <label>OpenRouter API key <span class="mut">(updates local trial key &amp; re-encrypts on Worker if activated)</span></label>
   <input type="password" id="or_key_update" autocomplete="off" placeholder="sk-or-v1-...">
   <p><button class="secondary" id="saveorkey">Save OpenRouter key</button> <button class="secondary" id="clearorkey">Remove OpenRouter key</button> <span id="orkeyresult" class="mut"></span></p>
@@ -83,10 +91,18 @@ th{white-space:nowrap;font-size:12px}
 <div id="pkgpanel"></div>
 </section>
 
-<section><h2>Create / New Version</h2>
+<div id="authorBackdrop"></div>
+<section id="authorSection"><div class="author-head"><h2 style="margin:0">Package Editor</h2><div><button type="button" class="secondary" id="toggleAuthorModalBtn">Expand full screen</button><button type="button" class="secondary" id="closeAuthorModalBtn" style="display:none">Exit full screen</button></div></div>
 <details id="authorDrawer">
-<summary style="cursor:pointer;font-weight:600">Create / New Version — authoring drawer</summary>
-<p class="mut">Draft and distill your lecture prompt package, load or paste the Markdown below, run the 3-case calibration trial, and publish.</p>
+<summary style="cursor:pointer;font-weight:600">Edit package text</summary>
+<div class="panel" id="pkgWorkflowGuide" style="background:#f8fafc;border-color:#cbd5e1;margin:8px 0 12px">
+  <div style="font-weight:650;font-size:13.5px;margin-bottom:6px;color:var(--ink)">How to create a homework prompt package (3 steps)</div>
+  <ol style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-2);line-height:1.5">
+    <li><strong>Distill in your favorite AI model (Gemini, Claude, or ChatGPT):</strong> Load the <strong>Homework Creation Skill</strong> into your AI model together with your <strong>lecture transcript or notes</strong> (and your homework question). Ask your AI model to distill them into a single Markdown prompt package (<code>.md</code>) containing the homework description, relevant lecture excerpts, and grading basis.</li>
+    <li><strong>Paste or upload here &amp; run the 3-case trial:</strong> Upload the <code>.md</code> file or paste the Markdown below, enter a short package name (e.g. <code>meb-hw1-mixing</code>), and click <strong>Run 3-case trial</strong> to confirm a strong answer scores 5/5 completeness and 5/5 accuracy while weak/off-topic answers are caught.</li>
+    <li><strong>Publish &amp; share with students:</strong> Click <strong>Publish &amp; open</strong> to lock this version on the grading service, then use <strong>Student link</strong> or <strong>Post to Canvas</strong> in the table above. (Published versions never change—click <strong>New version</strong> to revise.)</li>
+  </ol>
+</div>
 <div id="draftBanner" class="panel" style="display:none"></div>
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0">
   <label style="margin:0;min-width:240px">Package name <span class="mut">(letters, numbers, -, _)</span><input type="text" id="new_pkg_name" placeholder="e.g. ponchon-savarit"></label>
@@ -94,17 +110,17 @@ th{white-space:nowrap;font-size:12px}
   <span id="modelBadge" class="badge">Grading &amp; trial model: loading…</span>
 </div>
 <label>Package Markdown text</label>
-<textarea id="new_pkg_text" rows="10" style="max-width:100%" placeholder="# Prompt package (pkg: my-hw)&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture transcript portions&#10;...&#10;&#10;## Grading basis&#10;..."></textarea>
+<textarea id="new_pkg_text" rows="24" style="max-width:100%" placeholder="# Prompt package (pkg: my-hw)&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture transcript portions&#10;...&#10;&#10;## Grading basis&#10;..."></textarea>
 <p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-  <button id="runTrialBtn">Run 3-Case Haiku Trial</button>
-  <button id="publishPkgBtn" class="secondary" disabled>Upload, Record Trial &amp; Open</button>
+  <button id="runTrialBtn">Run 3-case trial</button>
+  <button id="publishPkgBtn" class="secondary" disabled>Publish &amp; open</button>
   <input type="text" id="trial_override_reason" placeholder="Override reason (only if Case 1 &lt; 5/5)" style="max-width:300px">
   <span id="trialSummary" class="mut"></span>
 </p>
 <div id="trialResults"></div>
 <details id="adminModelPanel" style="display:none;margin-top:10px">
   <summary style="cursor:pointer;font-weight:600;font-size:13.5px">Admin: Change grading model</summary>
-  <p class="mut">Master admin only. The new model is probed live on the Worker before it is saved; a failed probe changes nothing.</p>
+  <p class="mut">Master admin only. The new model is tested before saving; if the test fails, your current model stays active.</p>
   <label>Grading model<select id="adminModelSelect" style="width:100%;max-width:640px"></select></label>
   <p><button id="probeSaveModelBtn">Probe &amp; Save Model</button> <span id="modelChangeResult" class="mut"></span></p>
 </details>
@@ -217,9 +233,9 @@ function renderPkgs(){
     });
   }
   $("pkgs").innerHTML=rows.join("");
-  $("pkgcount").textContent=PKGS.length? filtered.length+" shown of "+PKGS.length+" version(s) on the Worker.":"";
+  $("pkgcount").textContent=PKGS.length? filtered.length+" shown of "+PKGS.length+" version(s) available.":"";
   $("pkgdetail").innerHTML= PKGS.length? "" :
-    '<p class="mut">No packages are listed. If no admin token is saved, save one above; otherwise the Worker holds no packages yet.</p>';
+    '<p class="mut">No packages are listed. If no admin token is saved, save one above; otherwise no packages have been created yet.</p>';
 }
 window.setPkgCourse=c=>{ PKG_COURSE=c; renderPkgs(); };
 window.togglePkgBase=b=>{ if(EXPANDED_BASES.has(b)) EXPANDED_BASES.delete(b); else EXPANDED_BASES.add(b); renderPkgs(); };
@@ -232,13 +248,13 @@ async function loadPkgs(){
 window.showPkg=async i=>{
   const drawer=$("authorDrawer");
   if(drawer && drawer.open){
-    if(DRAFT_DIRTY && !confirm("You have unsaved draft edits in the authoring drawer. Hide it to view this package?")) return;
+    if(DRAFT_DIRTY && !confirm("You have unsaved draft edits in the editor. Hide it to view this package?")) return;
     drawer.open=false;
   }
   const p=PKGS[i];
   const rec=await api("/api/hw-packages/show?pkg="+encodeURIComponent(p.pkg));
   $("pkgpanel").innerHTML="";
-  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+' — Read-only snapshot (immutable)</h3>'+
+  $("pkgdetail").innerHTML='<div class="panel"><h3>'+esc(rec.pkg)+' (read-only)</h3>'+
     "<p>Status: "+statusBadge(rec.status)+
     " · Content SHA-256: <span class='hash'>"+esc(rec.content_sha256)+"</span>"+
     (rec.trial? " · Trial: "+esc(rec.trial.completeness)+"/5 completeness, "+esc(rec.trial.accuracy)+"/5 accuracy":" · No trial recorded")+
@@ -522,7 +538,7 @@ window.newVersionPkg=async i=>{
   const vm=String(rec.pkg).match(/\sv(\d+)$/);
   const nextV=vm ? (parseInt(vm[1],10)+1) : ((rec.version||1)+1);
   $("pkgdetail").innerHTML="";
-  const drawer=$("authorDrawer"); if(drawer) drawer.open=true;
+  openAuthorModal();
   const banner=$("draftBanner");
   if(banner){ banner.style.display=""; banner.textContent="Drafting new version from "+rec.pkg+" — will publish as "+base+" v"+nextV; }
   $("new_pkg_name").value=base.replace(/[^A-Za-z0-9_-]+/g,"-");
@@ -534,7 +550,7 @@ window.newVersionPkg=async i=>{
 window.revisePkg=window.newVersionPkg;
 $("createNewPkgBtn").onclick=()=>{
   $("pkgdetail").innerHTML="";
-  const drawer=$("authorDrawer"); if(drawer) drawer.open=true;
+  openAuthorModal();
   const banner=$("draftBanner"); if(banner && !DRAFT_DIRTY){ banner.style.display="none"; banner.textContent=""; }
   $("new_pkg_name").focus();
 };
@@ -556,13 +572,45 @@ $("new_pkg_text").addEventListener("input", async ()=>{
   }
 });
 $("new_pkg_name").addEventListener("input", ()=>{ DRAFT_DIRTY=true; });
+const MODEL_COST_HINTS={
+  "meta/muse-ember-1.1":{label:"Muse Ember 1.1",price_per_1m:"$0.07/$0.35",cost_badge:"0.7x"},
+  "anthropic/claude-haiku-5.5":{label:"Claude Haiku 5.5 (Default)",price_per_1m:"$0.10/$0.50",cost_badge:"1x"},
+  "anthropic/claude-sonnet-5.5":{label:"Claude Sonnet 5.5",price_per_1m:"$2.00/$10.00",cost_badge:"20x"}
+};
+function fmtModelOpt(slug, metaMap){
+  const info=(metaMap&&metaMap[slug])||MODEL_COST_HINTS[slug];
+  if(!info) return slug;
+  return info.label+" ("+slug+") — "+info.price_per_1m+" per 1M ["+info.cost_badge+"]";
+}
+function openAuthorModal(){
+  const sec=$("authorSection"), bg=$("authorBackdrop"), dr=$("authorDrawer");
+  if(dr) dr.open=true;
+  if(sec) sec.classList.add("modal-open");
+  if(bg) bg.classList.add("open");
+  if($("closeAuthorModalBtn")) $("closeAuthorModalBtn").style.display="";
+  if($("toggleAuthorModalBtn")) $("toggleAuthorModalBtn").style.display="none";
+}
+function closeAuthorModal(){
+  const sec=$("authorSection"), bg=$("authorBackdrop");
+  if(sec) sec.classList.remove("modal-open");
+  if(bg) bg.classList.remove("open");
+  if($("closeAuthorModalBtn")) $("closeAuthorModalBtn").style.display="none";
+  if($("toggleAuthorModalBtn")) $("toggleAuthorModalBtn").style.display="";
+}
+if($("toggleAuthorModalBtn")) $("toggleAuthorModalBtn").onclick=openAuthorModal;
+if($("closeAuthorModalBtn")) $("closeAuthorModalBtn").onclick=closeAuthorModal;
+if($("authorBackdrop")) $("authorBackdrop").onclick=closeAuthorModal;
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeAuthorModal(); });
 async function loadModel(){
   try{
     const m=await api("/api/hw-packages/model");
-    $("modelBadge").textContent="Grading & trial model: "+(m.active_model||"")+(m.cached?" (cached)":"");
+    const metaMap=m.model_meta||MODEL_COST_HINTS;
+    const actInfo=metaMap[m.active_model]||MODEL_COST_HINTS[m.active_model];
+    const costTag=actInfo?(" ["+actInfo.cost_badge+" · "+actInfo.price_per_1m+"/1M]"):"";
+    $("modelBadge").textContent="Grading & trial model: "+(m.active_model||"")+costTag+(m.cached?" (cached)":"");
     if(m.can_change){
       $("adminModelPanel").style.display="";
-      $("adminModelSelect").innerHTML=(m.allowed_models||[]).map(x=>'<option value="'+esc(x)+'"'+(x===m.active_model?" selected":"")+">"+esc(x)+"</option>").join("");
+      $("adminModelSelect").innerHTML=(m.allowed_models||[]).map(x=>'<option value="'+esc(x)+'"'+(x===m.active_model?" selected":"")+">"+esc(fmtModelOpt(x,metaMap))+"</option>").join("");
     }else{
       $("adminModelPanel").style.display="none";
     }
@@ -653,5 +701,5 @@ async function init(){
   }catch(e){ /* the error line above carries it */ }
 }
 init();
-(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).catch(()=>{});}hb();setInterval(hb,3000);})();
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).then(r=>r.text()).catch(()=>{});}hb();setInterval(hb,3000);})();
 </script></body></html>

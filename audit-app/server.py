@@ -293,6 +293,15 @@ class Handler(_web.BaseHTTPRequestHandler):
                 cfg, (q.get("key") or [""])[0])})
         elif u.path == "/api/redownload/status":
             self._send(200, _web.redownload_status())
+        elif u.path == "/api/demo-mode/status":
+            cid = (q.get("course_id") or [None])[0]
+            self._send(200, _web.demo_mode_status(cfg, course_id=cid))
+        elif u.path == "/api/demo-mode/job":
+            self._send(200, _web.demo_job_status())
+        elif u.path == "/api/courses/auto-sync":
+            self._send(200, _web.course_auto_sync_store(cfg))
+        elif u.path == "/api/video/failed":
+            self._send(200, _web.failed_videos_store(cfg))
         elif u.path == "/api/student-sandbox/status":
             self._send(200, _sandbox.sandbox_status(cfg))
         elif u.path == "/api/student-sandbox/seed.json":
@@ -798,45 +807,44 @@ class Handler(_web.BaseHTTPRequestHandler):
             sid = str(body.get("id") or "")
             if not sid:
                 raise ValueError("a student id is required")
-            t = float(body["t"])
-            dur = float(body.get("duration_s") or 0)
-            store = _web.marks_store(cfg)
-            entry = store.setdefault(sid, {
-                "name": body.get("name") or sid,
-                "email": body.get("email") or "", "marks": []})
-            entry["name"] = body.get("name") or entry["name"]
-            entry["email"] = body.get("email") or entry.get("email") or ""
-            entry["marks"].append({
-                "t": round(t, 2),
-                "note": str(body.get("note") or "").strip()})
-            entry["marks"].sort(key=lambda m: m["t"])
-            _web.save_marks(cfg, store)
+            store = _web.add_mark_entry(
+                cfg, sid,
+                name=body.get("name") or sid,
+                email=body.get("email") or "",
+                t=float(body["t"]),
+                note=str(body.get("note") or ""),
+                duration_s=float(body.get("duration_s") or 0),
+            )
             self._send(200, store)
         elif u.path == "/api/marks/note":
             sid = str(body.get("id") or "")
-            t = float(body["t"])
-            store = _web.marks_store(cfg)
-            changed = False
-            for m in (store.get(sid) or {}).get("marks") or []:
-                if abs(m["t"] - t) <= 0.01:
-                    m["note"] = str(body.get("note") or "").strip()
-                    changed = True
-            if not changed:
-                raise ValueError("no mark at that time for that student")
-            _web.save_marks(cfg, store)
+            store = _web.update_mark_note(
+                cfg, sid,
+                note=str(body.get("note") or ""),
+                mark_id=body.get("mark_id"),
+                t=body.get("t"),
+            )
             self._send(200, store)
         elif u.path == "/api/marks/delete":
             sid = str(body.get("id") or "")
-            t = float(body["t"])
-            store = _web.marks_store(cfg)
-            if sid in store:
-                store[sid]["marks"] = [
-                    m for m in store[sid]["marks"]
-                    if abs(m["t"] - t) > 0.01]
-                if not store[sid]["marks"]:
-                    del store[sid]
-                _web.save_marks(cfg, store)
+            store = _web.delete_mark_entry(
+                cfg, sid,
+                mark_id=body.get("mark_id"),
+                t=body.get("t"),
+            )
             self._send(200, store)
+        elif u.path == "/api/marks/export":
+            keys = body.get("keys")
+            self._send(200, _web.export_marks_selective(cfg, keys=keys))
+        elif u.path == "/api/courses/auto-sync":
+            cid = body.get("course_id")
+            if cid is None:
+                raise ValueError("course_id is required")
+            self._send(200, _web.set_course_auto_sync(
+                cfg, cid, bool(body.get("enabled", True))))
+        elif u.path == "/api/video/retry-failed":
+            vid = body.get("video_id")
+            self._send(200, _web.clear_video_failure(cfg, video_id=vid))
         elif u.path == "/api/redownload-estimate":
             _web.require_canvas(cfg)
             self._send(200, _web.redownload_estimate(cfg, body))
@@ -894,6 +902,27 @@ class Handler(_web.BaseHTTPRequestHandler):
             started = _web.start_demo_generation(cfg)
             self._send(200, {"started": started,
                              "already_running": not started})
+        elif u.path == "/api/demo-mode/setup":
+            cid = body.get("course_id")
+            if not cid:
+                return self._send(400, {"error": "course_id is required"})
+            if body.get("async"):
+                return self._send(200, _web.start_demo_job(cfg, "setup", cid))
+            self._send(200, _web.demo_mode_setup(cfg, cid))
+        elif u.path == "/api/demo-mode/remove":
+            cid = body.get("course_id")
+            if not cid:
+                return self._send(400, {"error": "course_id is required"})
+            if body.get("async"):
+                return self._send(200, _web.start_demo_job(cfg, "remove", cid))
+            self._send(200, _web.demo_mode_remove(cfg, cid))
+        elif u.path == "/api/demo-mode/wipe-sandbox":
+            cid = body.get("course_id")
+            if not cid:
+                return self._send(400, {"error": "course_id is required"})
+            if body.get("async"):
+                return self._send(200, _web.start_demo_job(cfg, "wipe", cid))
+            self._send(200, _web.demo_mode_wipe_sandbox(cfg, cid))
         elif u.path == "/api/demos/remove":
             self._send(200, {"removed": _web.remove_demo_examples(cfg)})
         elif u.path == "/api/student-sandbox/start":
