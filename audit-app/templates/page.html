@@ -162,6 +162,12 @@ html.privacy-on #gb{top:98px;max-height:calc(100dvh - 128px)}
 }
 #selbar2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
 #selbar2 button{margin:0;padding:5px 11px;font-size:12.5px;min-height:32px}
+.marks-pop{position:relative;display:inline-flex}
+.marks-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:80;min-width:220px;max-width:min(280px,calc(100vw - 24px));background:#fff;border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:6px;display:flex;flex-direction:column;gap:2px}
+.marks-menu[hidden]{display:none!important}
+.marks-menu button{width:100%;text-align:left;white-space:nowrap;border-color:transparent;background:none}
+.marks-menu button:hover:not(:disabled){background:#eef2f6}
+.marks-menu #selinvert{border-top:1px solid var(--border);border-radius:0 0 var(--radius) var(--radius);margin-top:4px;padding-top:8px}
 button{background:var(--accent);color:#fff;border:1px solid transparent;border-radius:var(--radius);padding:7px 14px;font-size:13.5px;font-weight:500;cursor:pointer;margin:4px 6px 4px 0;min-height:34px;line-height:1.25;transition:background .12s,border-color .12s}
 button:hover:not(:disabled){background:var(--accent-hi)}
 button.secondary{background:#fff;color:var(--ink);border-color:var(--border-strong)}
@@ -339,7 +345,7 @@ document.addEventListener("click",async e=>{
 </div>
 <div id="colpop" class="col-pop" hidden></div>
 <div id="coltip" hidden role="tooltip"></div>
-<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="copymarksbtn" disabled>Copy marks</button> <button class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button> <button class="secondary" id="selinvert" title="Reverse row selection across shown submissions">Invert ticks</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
+<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <span class="marks-pop"><button type="button" class="secondary" id="marksmenubtn" aria-haspopup="true" aria-expanded="false" aria-controls="marksmenu">Marks ▾</button><span class="marks-menu" id="marksmenu" hidden><button type="button" class="secondary" id="copymarksbtn" disabled>Copy marks</button><button type="button" class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button><button type="button" class="secondary" id="selinvert" title="Reverse row selection across shown submissions">Invert ticks</button></span></span> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
 <p class="mut" id="subshint"></p>
 <p class="mut" id="ytnotice" style="display:none"></p>
 <table id="substbl"><colgroup><col style="width:32px"><col style="width:19%"><col style="width:18%"><col style="width:14%"><col style="width:13%"><col style="width:10%"><col style="width:8%"><col style="width:7%"><col style="width:9%"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th data-tip="Student name, Canvas ID, and prompt package. Click Student to sort, or click ▾ to search, pick/invert students, or sort A–Z / Z–A."><span class="th-wrap"><button type="button" class="th-sort" data-sort="student">Student <span class="sort-arrow" id="thsort_student"></span></button> <button type="button" class="th-flt" id="thflt_student" data-col="student" aria-label="Filter or sort Student">▾</button></span></th><th data-tip="Canvas course and homework assignment. Click Course to sort, or click ▾ to group by course/homework, filter/invert courses, or narrow to one homework."><span class="th-wrap"><button type="button" class="th-sort" data-sort="course">Course <span class="sort-arrow" id="thsort_course"></span></button> <span class="th-grp-badge" id="thgrp_course" hidden>Group</span> <button type="button" class="th-flt" id="thflt_course" data-col="course" aria-label="Filter, sort, or group Course">▾</button></span></th><th data-tip="Submission timestamp, attempt number, and local download status. Click Submission to sort, or click ▾ to group by date or filter by date range."><span class="th-wrap"><button type="button" class="th-sort" data-sort="date">Submission <span class="sort-arrow" id="thsort_date"></span></button> <span class="th-grp-badge" id="thgrp_date" hidden>Group</span> <button type="button" class="th-flt" id="thflt_date" data-col="date" aria-label="Filter, sort, or group Submission">▾</button></span></th><th data-tip="Package integrity, cryptographic grade signature, and YouTube acoustic match (Chromaprint similarity — display only, never holds back a grade). Automatic passes skip unchanged packages."><span class="th-lbl">Checks</span></th><th data-tip="Composite score out of 10 (completeness 0–5 + accuracy 0–5). Click Grade to sort, or click ▾ to group by graded status or filter."><span class="th-wrap"><button type="button" class="th-sort" data-sort="grade">Grade <span class="sort-arrow" id="thsort_grade"></span></button> <span class="th-grp-badge" id="thgrp_grade" hidden>Group</span> <button type="button" class="th-flt" id="thflt_grade" data-col="grade" aria-label="Filter, sort, or group Grade">▾</button></span></th><th data-tip="Time-stamped notes you marked while watching on the video wall. Click a pill to jump straight to that student's expanded Time marks panel."><span class="th-wrap"><button type="button" class="th-sort" data-sort="marks">Marks <span class="sort-arrow" id="thsort_marks"></span></button> <button type="button" class="th-flt" id="thflt_marks" data-col="marks" aria-label="Filter or sort Marks">▾</button></span></th><th data-tip="Automatically ticked once you hover or open the student's video on the wall; click Examined to sort, or click ▾ to group or filter by examined status."><span class="th-wrap"><button type="button" class="th-sort" data-sort="examined">Examined <span class="sort-arrow" id="thsort_examined"></span></button> <span class="th-grp-badge" id="thgrp_exam" hidden>Group</span> <button type="button" class="th-flt" id="thflt_exam" data-col="exam" aria-label="Filter, sort, or group Examined">▾</button></span></th><th data-tip="Attention items: prompt-injection flags with timestamp, failed integrity checks, or package mismatches against Section 3's expected package. Empty means clean."><span class="th-lbl">Warnings</span></th></tr></thead><tbody id="subs"></tbody></table>
@@ -1251,7 +1257,23 @@ function bindViewS(){
     refreshSubs(); };
   $("selview").onclick=()=>{ if(!SEL.size) return; SELACTIVE=true; saveSel();
     window.location="/wall?sel=1"; };
-  if($("selinvert")) $("selinvert").onclick=()=>{
+  const marksBtn=$("marksmenubtn"), marksMenu=$("marksmenu");
+  function closeMarksMenu(focusBack){
+    if(!marksMenu || marksMenu.hidden) return;
+    marksMenu.hidden=true; marksBtn.setAttribute("aria-expanded","false");
+    if(focusBack) marksBtn.focus();
+  }
+  if(marksBtn && marksMenu){
+    marksBtn.onclick=e=>{ e.stopPropagation();
+      const open=marksMenu.hidden;
+      marksMenu.hidden=!open;
+      marksBtn.setAttribute("aria-expanded", open?"true":"false"); };
+    document.addEventListener("click", e=>{
+      if(!marksMenu.hidden && !e.target.closest(".marks-pop")) closeMarksMenu(); });
+    document.addEventListener("keydown", e=>{
+      if(e.key==="Escape" && !marksMenu.hidden) closeMarksMenu(true); });
+  }
+  if($("selinvert")) $("selinvert").onclick=()=>{ closeMarksMenu(true);
     const boxes=[...document.querySelectorAll("#subs .selbox")];
     boxes.forEach(cb=>{
       const k=cb.dataset.key;
@@ -1262,8 +1284,8 @@ function bindViewS(){
   };
   $("selclear").onclick=()=>{ SEL=new Set(); SELACTIVE=false; saveSel(); renderSubs(); };
   $("selall").onchange=e=>toggleSelAll(e.target.checked);
-  if($("copymarksbtn")) $("copymarksbtn").onclick=()=>doMarksExport(false);
-  if($("exportmarksbtn")) $("exportmarksbtn").onclick=()=>doMarksExport(true);
+  if($("copymarksbtn")) $("copymarksbtn").onclick=()=>{ closeMarksMenu(true); doMarksExport(false); };
+  if($("exportmarksbtn")) $("exportmarksbtn").onclick=()=>{ closeMarksMenu(true); doMarksExport(true); };
 }
 // The four check cells of a submissions-table row (v63; the
 // construction is shared by the canonical row and the
@@ -2060,4 +2082,5 @@ if($("democourse")){
   }
   refreshDemoMode();
 }
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).then(r=>r.text()).catch(()=>{});}hb();setInterval(hb,3000);})();
 </script></body></html>

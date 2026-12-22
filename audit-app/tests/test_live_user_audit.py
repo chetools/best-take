@@ -297,6 +297,19 @@ def test_check6_layout_css_and_js_syntax():
     assert 'class="th-flt"' in page_html
     assert 'id="copymarksbtn"' in page_html
     assert 'id="exportmarksbtn"' in page_html
+    assert 'id="marksmenubtn"' in page_html
+    assert 'id="marksmenu"' in page_html
+    assert 'aria-controls="marksmenu"' in page_html
+    assert ".marks-menu[hidden]" in page_html
+    assert "closeMarksMenu" in page_html
+    _order = [page_html.index(x) for x in (
+        'id="marksmenubtn"', 'id="marksmenu"', 'id="copymarksbtn"',
+        'id="exportmarksbtn"', 'id="selinvert"', 'id="selclear"')]
+    assert _order == sorted(_order)
+    for _fn in ("page.html", "wall.html", "cleanup.html",
+                "packages.html"):
+        assert "/api/heartbeat" in (tpl_dir / _fn).read_text(
+            encoding="utf-8"), _fn
     assert "mark-pill" in page_html
 
     # Validate every inline <script> block with Node

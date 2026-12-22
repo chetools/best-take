@@ -1445,21 +1445,10 @@ _OPENROUTER_ALLOWED_MODELS = [
 ]
 
 _OPENROUTER_MODEL_META = {
-    "meta/muse-ember-1.1": {
-        "label": "Muse Ember 1.1",
-        "price_per_1m": "$0.07/$0.35",
-        "cost_badge": "0.7x",
-    },
+    "meta/muse-ember-1.1": {"label": "Muse Ember 1.1"},
     "anthropic/claude-haiku-5.5": {
-        "label": "Claude Haiku 5.5 (Default)",
-        "price_per_1m": "$0.10/$0.50",
-        "cost_badge": "1x",
-    },
-    "anthropic/claude-sonnet-5.5": {
-        "label": "Claude Sonnet 5.5",
-        "price_per_1m": "$2.00/$10.00",
-        "cost_badge": "20x",
-    },
+        "label": "Claude Haiku 5.5 (Default)"},
+    "anthropic/claude-sonnet-5.5": {"label": "Claude Sonnet 5.5"},
 }
 
 

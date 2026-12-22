@@ -323,8 +323,13 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             page.locator("#subs .selbox").first.check()
             page.wait_for_timeout(50)
             self.assertIn("1 student(s) ticked", page.locator("#selcount").inner_text())
+            page.locator("#marksmenubtn").click()
+            self.assertTrue(page.locator("#marksmenu").is_visible())
+            self.assertEqual(page.locator("#marksmenubtn").get_attribute("aria-expanded"), "true")
             page.locator("#selinvert").click()
             page.wait_for_timeout(50)
+            self.assertTrue(page.locator("#marksmenu").is_hidden())
+            self.assertEqual(page.locator("#marksmenubtn").get_attribute("aria-expanded"), "false")
             self.assertIn("5 student(s) ticked", page.locator("#selcount").inner_text())
             page.locator("#selclear").click()
 

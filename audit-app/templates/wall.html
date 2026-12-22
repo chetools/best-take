@@ -2914,4 +2914,5 @@ $("privbtn").onclick=()=>{ PRIV=!PRIV;
   applyPrivacy(); };
 applyPrivacy();
 load(); loop();
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).then(r=>r.text()).catch(()=>{});}hb();setInterval(hb,3000);})();
 </script></body></html>
