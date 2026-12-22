@@ -20,6 +20,7 @@ Own the engineering state for the BestTake application suite in `chetools/best-t
    - T3 (`9f59ff1`, `[x]`): P8 Video Wall sprite-sheet filmstrip scrub preview + WSL headless Chromium rAF Playwright fix (`5 passed, 1 skipped` in `73.85s`).
 4. **Playwright on WSL2 Headless Chromium:** Throttled `requestAnimationFrame` stalls default actionability/rAF waits; use deterministic DOM clicks and `wait_for_function(..., polling=100)`.
 5. **Security Invariant:** Never rotate `SIGNING_SECRET` (binds historical student receipts across prior-semester Teacher Audits).
+6. **P13/P15 Pages Deployment (`[x]`, 2026-12-22):** The Chrome-only gate (`VERSION 2.9.11`, Copy link for Chrome, Download Google Chrome) and UC styling (`#E00122`, `#000000`, `#FFFFFF`) are deployed from `main @ 2dff01b4480b229157f397aedd30c7f7b5a53e62` at https://4946e697.best-take.pages.dev and https://best-take.pages.dev/; `/record/` returns HTTP 200, and no STEM Unleashed text remains in the user-facing UI.
 
 ## Explicitly Rejected
 - Testing Teacher Audit on mobile/phone viewports (`390x844`); Teacher Audit is desktop/laptop-only (`>=768px`).
