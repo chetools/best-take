@@ -73,7 +73,7 @@ class _MockCanvasState:
                 "user_id": 4642940,
                 "user": {"id": 4642940, "name": "Test Student"},
                 "workflow_state": "submitted",
-                "attempt": 1,
+                "attempt": 2 if aid in (5003, 5005) else 1,
                 "submitted_at": "2026-12-21T12:52:00Z",
                 "attachments": [{
                     "id": aid * 10,
@@ -369,6 +369,12 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             self.assertNotIn("Download at medium resolution (480p)", wall_text)
             if shutil.which("ffmpeg"):
                 self.assertEqual(page.locator("#grid .tile video").count(), 6, "All 6 demo cards should have <video>")
+                page.evaluate("() => { const s = document.getElementById('scrub'); s.value = 500; s.dispatchEvent(new Event('input')); }")
+                page.wait_for_timeout(50)
+                self.assertGreater(page.locator("#grid .scrub-film.on").count(), 0, "Scrub drag must show filmstrip preview")
+                page.evaluate("() => { const s = document.getElementById('scrub'); s.dispatchEvent(new Event('change')); }")
+                page.wait_for_timeout(50)
+                self.assertEqual(page.locator("#grid .scrub-film.on").count(), 0, "Scrub release must hide filmstrip preview")
 
             # 3. Packages page (/packages): verify teacher workflow clarity
             page.goto(f"{self.app_url}/packages", wait_until="networkidle")

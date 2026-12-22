@@ -148,6 +148,9 @@ def _refresh_stale_video(cfg, path, youtube_url=None):
             proxy = video_proxy_path(path)
             if proxy.exists():
                 proxy.unlink()
+            sprite = video_sprite_path(path)
+            if sprite.exists():
+                sprite.unlink()
             return True
     except OSError:
         pass
@@ -325,6 +328,7 @@ def queue_missing_proxies(cfg):
         for f in files:
             if ensure_video_proxy(cfg, f):
                 n += 1
+            ensure_video_sprite(cfg, f)
     return n
 
 
@@ -333,6 +337,105 @@ def _proxy_url_for(video_path, route_prefix):
     one exists, else None (v69)."""
     if _proxy_fresh(video_path):
         return f"{route_prefix}/{video_proxy_path(video_path).name}"
+    return None
+
+
+# scrub filmstrip sprites (P8)
+SPRITE_SUFFIX, SPRITE_COLS, SPRITE_ROWS = ".sprite.jpg", 6, 6
+SPRITE_COUNT, SPRITE_FRAME_W, SPRITE_FRAME_H = 36, 160, 90
+_SPRITE_INFLIGHT, _SPRITE_LOCK, _SPRITE_SEMA = set(), threading.Lock(), threading.Semaphore(2)
+
+def video_sprite_path(video_path):
+    p = _web.Path(video_path)
+    return p.with_name(p.stem + SPRITE_SUFFIX)
+
+def _video_duration(path):
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        try:
+            proc = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration",
+                "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=60)
+            lines = (proc.stdout or "").strip().splitlines()
+            if lines and float(lines[0].strip()) > 0:
+                return float(lines[0].strip())
+        except Exception:  # noqa: BLE001
+            pass
+    kfs = mp4_keyframes(path)
+    return float(kfs[-1]) if (kfs and kfs[-1] > 0) else None
+
+def _sprite_fresh(video_path):
+    src, dst = _web.Path(video_path), video_sprite_path(video_path)
+    try:
+        return dst.exists() and dst.stat().st_size > 0 and dst.stat().st_mtime >= src.stat().st_mtime
+    except OSError:
+        return False
+
+def make_video_sprite(video_path, ffmpeg=None):
+    src = _web.Path(video_path)
+    if not src.exists() or src.name.endswith(PROXY_SUFFIX) or src.name.endswith(SPRITE_SUFFIX):
+        return None
+    if _sprite_fresh(src):
+        return video_sprite_path(src)
+    ffmpeg = ffmpeg or audit.find_ffmpeg()
+    dur = _video_duration(src) if ffmpeg else None
+    if not ffmpeg or not dur or dur <= 0:
+        return None
+    dst = video_sprite_path(src)
+    vf = (f"fps={SPRITE_COUNT / max(dur, 0.2):.6f},scale={SPRITE_FRAME_W}:{SPRITE_FRAME_H}"
+          f":force_original_aspect_ratio=decrease,pad={SPRITE_FRAME_W}:{SPRITE_FRAME_H}:(ow-iw)/2:(oh-ih)/2:black,"
+          f"tile={SPRITE_COLS}x{SPRITE_ROWS}")
+    tmp = dst.with_name(dst.stem + ".tmp.jpg")
+    try:
+        proc = subprocess.run([ffmpeg, "-y", "-v", "error", "-i", str(src), "-vf", vf,
+            "-frames:v", "1", "-q:v", "6", str(tmp)], capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+            raise ValueError(f"ffmpeg exited {proc.returncode}")
+        os.replace(tmp, dst)
+    except Exception:  # noqa: BLE001
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return None
+    return dst
+
+def ensure_video_sprite(cfg, video_path):
+    src = _web.Path(video_path)
+    if src.name.endswith(PROXY_SUFFIX) or src.name.endswith(SPRITE_SUFFIX) or not src.exists() or _sprite_fresh(src):
+        return False
+    key = str(src)
+    with _SPRITE_LOCK:
+        if key in _SPRITE_INFLIGHT:
+            return False
+        _SPRITE_INFLIGHT.add(key)
+    def run():
+        try:
+            with _SPRITE_SEMA:
+                make_video_sprite(src)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _SPRITE_LOCK:
+                _SPRITE_INFLIGHT.discard(key)
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+def queue_missing_sprites(cfg):
+    n = 0
+    for folder in (audit.data_dir(cfg) / "videos", _web.demo_dir(cfg)):
+        try:
+            files = sorted(folder.glob("*.mp4")) if folder.exists() else []
+        except OSError:
+            files = []
+        for f in files:
+            if ensure_video_sprite(cfg, f):
+                n += 1
+    return n
+
+def _sprite_info_for(video_path, route_prefix):
+    if _sprite_fresh(video_path):
+        return {"url": f"{route_prefix}/{video_sprite_path(video_path).name}", "cols": SPRITE_COLS,
+                "rows": SPRITE_ROWS, "count": SPRITE_COUNT, "w": SPRITE_FRAME_W, "h": SPRITE_FRAME_H}
     return None
 
 
@@ -567,6 +670,7 @@ def download_youtube_medium(cfg, user_id, youtube_url):
             # v69: the wall proxy is queued in the background;
             # the download itself never waits for the encode.
             ensure_video_proxy(cfg, target)
+            ensure_video_sprite(cfg, target)
             return {"file": str(target), "bytes": target.stat().st_size,
                     "client": client or "default"}
         errors.append(f"{client or 'default'}: {(proc.stderr or proc.stdout)[-300:]}")

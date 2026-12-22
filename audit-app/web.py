@@ -3886,6 +3886,10 @@ def wall_attempts(cfg, key):
                 "video_keyframes": mp4_keyframes(local) if local.exists() else [],
                 "video_proxy_keyframes": _proxy_keyframes_for(local)
                                          if local.exists() else [],
+                "video_sprite": (
+                    _sprite_info_for(local, "/media/local")
+                    or (ensure_video_sprite(cfg, local) and None)
+                ) if local.exists() else None,
                 "youtube": (_extract_any_youtube_url(html_text, ver) or _demo_youtube_url(ver.get("pkg") or (acheck or {}).get("pkg"), None, attempt_no)),
                 "downloaded": local.exists(),
                 "duration_s": ver.get("duration_s"),
@@ -4803,6 +4807,7 @@ def cleanup_inventory(cfg):
             # v69: the video's wall proxy is claimed with it —
             # it is not a loose video while its original is.
             claimed.add(video_proxy_path(vfile).name)
+            claimed.add(video_sprite_path(vfile).name)
         t = targets.get((pkg["course_id"], pkg["assignment_id"])) or {}
         gkey = (pkg["course_id"], pkg["assignment_id"])
         g = groups.setdefault(gkey, {
@@ -4900,12 +4905,12 @@ def cleanup_videos_only(cfg, keys):
                 removed_files += 1
                 vf.unlink()
                 unit_removed = True
-            proxy = video_proxy_path(vf)
-            if proxy.exists():
-                freed += proxy.stat().st_size
-                removed_files += 1
-                proxy.unlink()
-                unit_removed = True
+            for sidecar in (video_proxy_path(vf), video_sprite_path(vf)):
+                if sidecar.exists():
+                    freed += sidecar.stat().st_size
+                    removed_files += 1
+                    sidecar.unlink()
+                    unit_removed = True
         if unit_removed:
             units += 1
             tombstones.append((key, yt_vid))
@@ -4974,11 +4979,11 @@ def selective_cleanup(cfg, keys, include_exports=False,
                 # v73: the source record goes with it too.
                 _forget_video_source(cfg, vf)
                 # v69: the wall proxy goes with its original.
-                _vp = video_proxy_path(vf)
-                if _vp.exists():
-                    freed += _vp.stat().st_size
-                    removed_files += 1
-                    _vp.unlink()
+                for _sc in (video_proxy_path(vf), video_sprite_path(vf)):
+                    if _sc.exists():
+                        freed += _sc.stat().st_size
+                        removed_files += 1
+                        _sc.unlink()
         sole = uid_counts.get(uid, 0) <= 1
         for store_name, store in stores:
             changed = False
@@ -5079,11 +5084,11 @@ def selective_cleanup(cfg, keys, include_exports=False,
             # left behind, and thereafter appeared in the
             # cleanup inventory as an unclaimed loose video
             # in its own right.
-            _vp = video_proxy_path(f)
-            if _vp.exists():
-                freed += _vp.stat().st_size
-                removed_files += 1
-                _vp.unlink()
+            for _sc in (video_proxy_path(f), video_sprite_path(f)):
+                if _sc.exists():
+                    freed += _sc.stat().st_size
+                    removed_files += 1
+                    _sc.unlink()
     log_activity("system", f"cleanup: deleted {units} submission(s), "
                            f"{removed_files} file(s), "
                            f"{freed} byte(s) freed")
@@ -5205,6 +5210,10 @@ def load_demo_students(cfg, finals=None, examined=None):
                         "video_keyframes": mp4_keyframes(d / st["video_file"]),
                         "video_proxy_keyframes": _proxy_keyframes_for(
                             d / st["video_file"]),
+                        "video_sprite": (
+                            _sprite_info_for(d / st["video_file"], "/media/demo")
+                            or (ensure_video_sprite(cfg, d / st["video_file"]) and None)
+                        ),
                         "youtube": None, "downloaded": True, "is_demo": True,
                         "score": grades_total(st),
                         # View fields (v29): test examples belong to
@@ -5591,6 +5600,10 @@ def wall_students(cfg, local_only=False):
             "video_keyframes": mp4_keyframes(local) if local.exists() else [],
             "video_proxy_keyframes": _proxy_keyframes_for(local)
             if local.exists() else [],
+            "video_sprite": (
+                _sprite_info_for(local, "/media/local")
+                or (ensure_video_sprite(cfg, local) and None)
+            ) if local.exists() else None,
             "youtube": (_extract_any_youtube_url(html_text, ver) or _demo_youtube_url(ver.get("pkg") or check.get("pkg"), assignments.get(key), attempts.get(key))),
             "downloaded": local.exists(),
             "duration_s": ver.get("duration_s"),
@@ -5627,6 +5640,10 @@ from media import (  # noqa: E402,F401
     make_video_proxy, _proxy_fresh, ensure_video_proxy,
     queue_missing_proxies, _proxy_url_for, mp4_keyframes,
     _proxy_keyframes_for, download_youtube_medium,
+    SPRITE_SUFFIX, SPRITE_COLS, SPRITE_ROWS, SPRITE_COUNT,
+    SPRITE_FRAME_W, SPRITE_FRAME_H, video_sprite_path, _video_duration,
+    make_video_sprite, _sprite_fresh, ensure_video_sprite,
+    queue_missing_sprites, _sprite_info_for,
 )
 
 

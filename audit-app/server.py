@@ -104,7 +104,11 @@ class Handler(_web.BaseHTTPRequestHandler):
         # before them lets the caller's error reply stand.
         stream = open(path, "rb")
         self.send_response(status)
-        self.send_header("content-type", "video/mp4")
+        suf = path.suffix.lower()
+        ctype = ("image/jpeg" if suf in (".jpg", ".jpeg")
+                 else "image/png" if suf == ".png"
+                 else "video/mp4")
+        self.send_header("content-type", ctype)
         self.send_header("accept-ranges", "bytes")
         self.send_header("content-length", str(length))
         if status == 206:

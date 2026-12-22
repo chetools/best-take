@@ -50,7 +50,14 @@ main{padding:10px 16px 96px;max-width:none;margin:0}
 .tile.sel{border-color:var(--accent-hi);box-shadow:inset 0 0 0 1px var(--accent-hi);background:var(--surface-2)}
 .tile.audible .audio-tag{display:inline-flex}
 .audio-tag{display:none;align-items:center;gap:3px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;background:var(--accent-soft);color:#cce3fa;border:1px solid rgba(91,160,224,.45)}
-.tile video{width:100%;aspect-ratio:16/9;background:#070a0d;border-radius:4px;display:block;border:1px solid rgba(255,255,255,.05)}
+.tile-media{position:relative;width:100%;aspect-ratio:16/9;background:#070a0d;border-radius:4px;overflow:hidden;border:1px solid rgba(255,255,255,.05)}
+.tile video{width:100%;height:100%;aspect-ratio:16/9;background:#070a0d;border-radius:4px;display:block;border:1px solid rgba(255,255,255,.05)}
+.tile-media video{border:0;border-radius:0;aspect-ratio:auto}
+.scrub-film{position:absolute;inset:0;display:none;pointer-events:none;background-color:#070a0d;background-repeat:no-repeat;z-index:2}
+.scrub-film.on{display:block}
+.scrub-film.yt-thumb{background-size:contain;background-position:center}
+.scrub-film.ts-only{background-color:transparent;background-image:none}
+.scrub-film .scrub-ts{position:absolute;right:6px;bottom:6px;background:rgba(10,12,16,.84);color:#f1f3f5;font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;font-variant-numeric:tabular-nums;border:1px solid rgba(255,255,255,.16)}
 .tile-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:7px 0 3px}
 .tile .nm{font-weight:600;font-size:13.5px;margin:0;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile-meta{font-size:11.5px;color:var(--ink-2);line-height:1.35;margin-bottom:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -248,7 +255,7 @@ html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!import
   </div>
   <div id="zoomwrap">
     <div id="zoomvid">
-      <div id="zvwrap"><video id="zv" playsinline disablepictureinpicture></video></div>
+      <div id="zvwrap"><video id="zv" playsinline disablepictureinpicture></video><div id="zfilm" class="scrub-film" aria-hidden="true"></div></div>
       <div id="zbar">
         <button id="zplay" title="Play or pause (Space)">▶</button>
         <input type="range" id="zseek" min="0" max="1000" value="0" aria-label="Video position">
@@ -1353,7 +1360,7 @@ function render(){
         ghead='<div class="ghead">'+esc(gl)+' <span class="mut">· '+gcounts[gl]+" shown"+(cont?" · continued":"")+"</span></div>"; } }
     const metaParts=[s.context||"", s.pkg? "package "+s.pkg : "", s.submitted_at? dayLabelW(s.submitted_at):""].filter(Boolean);
     return ghead+'<div class="tile" data-id="'+esc(s.id)+'">'+
-    (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
+    (s.video_url? '<div class="tile-media"><video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video><div class="scrub-film" aria-hidden="true"></div></div>'
       : (s.youtube
           ? '<div id="novideo"><span>YouTube take not downloaded yet</span><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>'
           : '<div id="novideo"><span>No YouTube link in this submission</span></div>'))+
@@ -1395,7 +1402,7 @@ function renderAttemptTiles(){
   g.innerHTML=ATT.rows.map(s=>{
     const gr= s.score==null? "—" : s.score+" / 10";
     return '<div class="tile" data-id="'+esc(s.id)+'">'+
-    (s.video_url? '<video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video>'
+    (s.video_url? '<div class="tile-media"><video muted preload="metadata" playsinline disablepictureinpicture src="'+esc(s.video_proxy_url||s.video_url)+'"></video><div class="scrub-film" aria-hidden="true"></div></div>'
       : (s.youtube
           ? '<div id="novideo">YouTube take not downloaded yet<br><button data-dl="'+esc(s.id)+'">Download at medium resolution (480p)</button></div>'
           : '<div id="novideo">No YouTube link in this submission</div>'))+
@@ -1646,6 +1653,7 @@ function effFrac(v){
   return frac(v);
 }
 function updateMaster(){
+  if(typeof WALLSEEK!=="undefined" && WALLSEEK.isPreviewing()) return;
   let vs=vids(); if(!vs.length) return;
   // An ended tile sits at fraction 1; while others still
   // play it must not pin the master average (v66) — the
@@ -1976,6 +1984,7 @@ setInterval(()=>{
 }, 1000);
 function loop(){ updateMaster(); if(zoomId){ syncZoomTranscript(); syncZBar(); } else { syncHoverTranscript(); } raf=requestAnimationFrame(loop); }
 function syncZBar(){
+  if(typeof ZSEEK!=="undefined" && ZSEEK.isPreviewing()) return;
   // The zoom position bar lives in the page layout under the video
   // (not as a video overlay), so it never fades or disappears.
   const zv=$("zv"); if(!zv.duration) return;
@@ -2050,32 +2059,102 @@ function seekZoomFrac(f,scrub){
   if(scrub){ assignScrubSeek(zv, t, true); }
   else { clearScrubState(zv); zv._kfSettledFrac=undefined; zv.currentTime=t; }
 }
-function seekGate(apply, onFlush){
-  // Coalesce a stream of seek requests (v43). A scrub drag
-  // produces a seek per pointer movement — far more than
-  // the media pipeline can service: each seek to an
-  // unbuffered position aborts the fetch the previous one
-  // started, so on a loaded machine no seek ever completes
-  // and the video hangs in the seeking state, and the same
-  // churn meets the wall's tiles on return. The gate issues
-  // at most one seek per interval, always delivers the
-  // latest position, and flush() delivers it at once.
-  let last=0, timer=null, pending=null;
-  const issue=f=>{ last=Date.now(); apply(f, true); };
+function ytIdFromUrl(url){
+  if(!url) return null;
+  const m=String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([A-Za-z0-9_-]{11})/);
+  return m? m[1] : null;
+}
+function studentForVideo(v){
+  if(!v) return null;
+  const id=v.id==="zv"? zoomId : tileIdOf(v);
+  return id? (STUDENTS.find(x=>x.id===id)||(ATT.rows&&ATT.rows.find(x=>x.id===id))||null) : null;
+}
+function filmstripEl(v){
+  if(!v) return null;
+  if(v.id==="zv") return $("zfilm");
+  const w=v.closest&&v.closest(".tile-media");
+  return w? w.querySelector(".scrub-film") : null;
+}
+function showFilmstrip(v,f){
+  const el=filmstripEl(v); if(!el) return false;
+  const c=Math.min(1,Math.max(0,Number(f)||0)), s=studentForVideo(v);
+  const dur=(v&&v.duration&&isFinite(v.duration))? v.duration : (s&&s.duration_s? s.duration_s : 0);
+  let tsEl=el.querySelector(".scrub-ts");
+  if(!tsEl){ tsEl=document.createElement("span"); tsEl.className="scrub-ts"; el.appendChild(tsEl); }
+  tsEl.textContent=dur? fmt(c*dur) : (Math.round(c*100)+"%");
+  const sp=s&&s.video_sprite;
+  if(sp&&sp.url&&sp.cols>0&&sp.rows>0&&sp.count>0){
+    const idx=Math.min(sp.count-1,Math.max(0,Math.round(c*(sp.count-1))));
+    const col=idx%sp.cols, row=Math.floor(idx/sp.cols);
+    const xP=sp.cols>1?(col/(sp.cols-1))*100:0, yP=sp.rows>1?(row/(sp.rows-1))*100:0;
+    el.classList.remove("yt-thumb","ts-only");
+    el.style.backgroundImage='url("'+sp.url+'")';
+    el.style.backgroundSize=(sp.cols*100)+"% "+(sp.rows*100)+"%";
+    el.style.backgroundPosition=xP.toFixed(4)+"% "+yP.toFixed(4)+"%";
+    el.dataset.mode="sprite"; el.classList.add("on"); return true;
+  }
+  const ytId=s&&ytIdFromUrl(s.youtube);
+  if(ytId){
+    const n=c<0.375?1:(c<0.625?2:3);
+    el.classList.remove("ts-only"); el.classList.add("yt-thumb");
+    el.style.backgroundImage='url("https://i.ytimg.com/vi/'+ytId+'/'+n+'.jpg")';
+    el.style.backgroundSize=""; el.style.backgroundPosition="";
+    el.dataset.mode="youtube"; el.classList.add("on"); return true;
+  }
+  el.classList.remove("yt-thumb"); el.classList.add("ts-only");
+  el.style.backgroundImage=""; el.style.backgroundSize=""; el.style.backgroundPosition="";
+  el.dataset.mode="release"; el.classList.add("on"); return true;
+}
+function hideFilmstrip(v){
+  const el=filmstripEl(v); if(!el) return;
+  el.classList.remove("on","yt-thumb","ts-only"); delete el.dataset.mode;
+}
+function previewWallScrub(f){
+  const vs=vids(); if(!vs.length) return false;
+  const c=Math.min(1,Math.max(0,Number(f)||0));
+  $("scrub").value=Math.round(c*1000); $("pctlabel").textContent=Math.round(c*100)+"%";
+  vs.forEach(v=>{
+    showFilmstrip(v,c);
+    const id=tileIdOf(v), b=id?$("pct_"+id):null;
+    if(b){
+      const s=studentForVideo(v);
+      const dur=(v.duration&&isFinite(v.duration))?v.duration:(s&&s.duration_s?s.duration_s:0);
+      b.textContent=Math.round(c*100)+"% · "+fmt(c*dur);
+    }
+  });
+  return true;
+}
+function previewZoomScrub(f){
+  const zv=$("zv"); if(!zv||!zv.duration) return false;
+  const c=Math.min(1,Math.max(0,Number(f)||0));
+  showFilmstrip(zv,c); $("zseek").value=Math.round(c*1000);
+  $("ztime").textContent=fmt(c*zv.duration)+" / "+fmt(zv.duration);
+  return true;
+}
+function seekGate(apply, onFlush, onPreview){
+  let last=0, timer=null, pending=null, previewing=false;
+  const issue=(f,scrub)=>{ last=Date.now(); apply(f,scrub); };
   return {
-    push(f){ pending=f;
+    push(f){
+      pending=f;
+      if(onPreview&&onPreview(f)){ previewing=true; return; }
+      previewing=false;
       const wait=200-(Date.now()-last);
-      if(wait<=0){ issue(f); pending=null; }
-      else if(!timer){ timer=setTimeout(()=>{
-        timer=null;
-        if(pending!==null){ issue(pending); pending=null; } }, wait); } },
-    flush(){ if(timer){ clearTimeout(timer); timer=null; }
-      if(pending!==null){ issue(pending); pending=null; }
-      if(onFlush) onFlush(); }
+      if(wait<=0){ issue(f,true); pending=null; }
+      else if(!timer){ timer=setTimeout(()=>{ timer=null;
+        if(pending!==null){ issue(pending,true); pending=null; } }, wait); }
+    },
+    flush(){
+      if(timer){ clearTimeout(timer); timer=null; }
+      const f=pending; pending=null; const wasP=previewing; previewing=false;
+      if(f!==null){ issue(f, !wasP); }
+      if(onFlush) onFlush();
+    },
+    isPreviewing(){ return previewing; }
   };
 }
-const WALLSEEK=seekGate((f,scrub)=>setFracAll(f,scrub), ()=>vids().forEach(clearScrubState));
-const ZSEEK=seekGate((f,scrub)=>seekZoomFrac(f,scrub), ()=>clearScrubState($("zv")));
+const WALLSEEK=seekGate((f,scrub)=>setFracAll(f,scrub), ()=>{ vids().forEach(v=>{ hideFilmstrip(v); clearScrubState(v); }); }, previewWallScrub);
+const ZSEEK=seekGate((f,scrub)=>seekZoomFrac(f,scrub), ()=>{ const zv=$("zv"); hideFilmstrip(zv); clearScrubState(zv); }, previewZoomScrub);
 // Seek timing for the zoom video's reconciler rules
 // (v61): the same fields the wall tiles carry, so the
 // reconciler treats the zoom video exactly like a tile.
@@ -2274,6 +2353,7 @@ $("prevp").onclick=()=>{ if(page>0){ page--; render(); } };
 $("nextp").onclick=()=>{ if(page<pages()-1){ page++; render(); } };
 let zoomHist=false;
 function openZoom(id, opts){
+  hideFilmstrip($("zv"));
   registerVid($("zv"));
   const s=STUDENTS.find(x=>x.id===id) || ATT.rows.find(x=>x.id===id);
   if(!s) return;
