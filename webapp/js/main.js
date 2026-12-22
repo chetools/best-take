@@ -26,7 +26,7 @@
 //   appearance ordinals only (persist.js). The
 //   transcript and the grades are never written to localStorage.
 
-import { parseConfig, buildConfigLink, detectCapabilities } from './config.js';
+import { parseConfig, buildConfigLink, detectCapabilities, isGoogleChrome } from './config.js';
 import { sha256Hex } from './hash.js';
 import {
   parseScrubWords, scrubChunks, scrubChunksSelective, scrubMetadata,
@@ -79,7 +79,60 @@ import {
 const $ = (id) => document.getElementById(id);
 const cfg = parseConfig(window.location.search);
 const capsOk = detectCapabilities(window).ok;
-if (!capsOk) { const g=document.getElementById('capabilityGate'); if (g) g.hidden=false; }
+// Chrome gate (2.9.11, P13): the same Google Chrome only rule as
+// BestTake Record. A non-Chrome browser sees only the gate
+// screen; no poll, fetch or model load starts (appOk guards).
+const chromeOk = isGoogleChrome(navigator.userAgent);
+const appOk = chromeOk && capsOk;
+if (!chromeOk) {
+  document.body.classList.add('chrome-gated');
+  const gate = document.getElementById('chromeGate');
+  if (gate) gate.hidden = false;
+} else if (!capsOk) {
+  const g = document.getElementById('capabilityGate');
+  if (g) g.hidden = false;
+}
+// Copy link for Chrome: copies the exact current address, query
+// and hash included, so the package link survives the move.
+// Registered unconditionally so it works while gated.
+{
+  const copyBtn = document.getElementById('chromeCopyBtn');
+  const copyStatus = document.getElementById('chromeCopyStatus');
+  const showCopyFallback = () => {
+    const wrap = document.getElementById('chromeCopyFallback');
+    const input = document.getElementById('chromeCopyUrl');
+    if (wrap && input) {
+      input.value = window.location.href;
+      wrap.hidden = false;
+      input.focus();
+      input.select();
+    }
+    if (copyStatus) copyStatus.textContent = 'Copy this link, then paste it into Google Chrome.';
+  };
+  if (copyBtn) copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      if (copyStatus) copyStatus.textContent = 'Link copied. Paste it into Google Chrome.';
+      return;
+    } catch { /* clipboard API unavailable or refused: fall through */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = window.location.href;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const copied = document.execCommand('copy');
+      ta.remove();
+      if (copied) {
+        if (copyStatus) copyStatus.textContent = 'Link copied. Paste it into Google Chrome.';
+        return;
+      }
+    } catch { /* fall through to the visible link */ }
+    showCopyFallback();
+  });
+}
 
 let model = null;
 let pcm = null;
@@ -2500,7 +2553,7 @@ function renderPollPausedNote() {
 }
 
 function schedulePollLoop() {
-  if (!capsOk || pollPaused || pollTimer !== null) return;
+  if (!appOk || pollPaused || pollTimer !== null) return;
   if (!anyJobNeedsTimerPoll()) return;
   const delay = nextPollDelayMs(pollActiveElapsedMs, pollConsecutiveErrors);
   if (delay === null) {
@@ -2536,7 +2589,7 @@ async function refreshJobs() {
   }
   schedulePollLoop();
 }
-if (capsOk) schedulePollLoop();
+if (appOk) schedulePollLoop();
 
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {
@@ -2580,14 +2633,14 @@ async function loadHomework() {
       'Check the course and assignment above before you send.';
   }
 }
-if (capsOk) loadHomework();
+if (appOk) loadHomework();
 
 // The chain's difficulty (2.9.0): read the Worker's served
 // per-chunk value once at load. A failed read leaves the
 // calibrated fallback, which is the Worker's own constant; a
 // chain already building keeps the difficulty it started at,
 // and a chain built later takes the served value.
-if (capsOk && cfg.worker) {
+if (appOk && cfg.worker) {
   fetchWorkerInfo(cfg.worker).then((info) => {
     if (info && info.pow && Number.isInteger(info.pow.chain_difficulty_bits)) {
       chainBits = info.pow.chain_difficulty_bits;
@@ -2603,7 +2656,7 @@ if (capsOk && cfg.worker) {
   if (savedList) $('scrubField').value = savedList;
 }
 
-if (capsOk) {
+if (appOk) {
   renderConfig();
 refreshDerived();
 renderCacheList();

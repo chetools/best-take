@@ -19,13 +19,15 @@
 // at the top of the page that this is the homework they recorded.
 // The lecture portions and the grading basis are never returned.
 
-// The one webapp version string (2.9.10). js/package.js derives
+// The one webapp version string (2.9.11). js/package.js derives
 // its package version from this constant; model and glossary
 // version strings live in package.js and are unchanged (they are
 // cache keys).
-export const VERSION = '2.9.10';
+export const VERSION = '2.9.11';
 
-// Google Chrome only (2.9.10), the same gate as the ClickRec /
+// Google Chrome only (2.9.10, wired into js/main.js in 2.9.11
+// with a copy-link gate screen and the UC theme), the same gate
+// as the ClickRec /
 // ClickCut recording and editing app: a non-Chrome browser stops
 // at a first screen stating that the app works only in Google
 // Chrome, before any model load, fetch or transcription. The
@@ -95,7 +97,8 @@ export function buildConfigLink(baseUrl, cfg) {
   return u.href;
 }
 
-// BT-3: capability detection replaces the Chrome-only user-agent gate.
+// BT-3 capability detection, applied in addition to the Chrome
+// gate since 2.9.11 (it replaced the gate in the BT-3 interval).
 // The app needs these platform features, in any modern browser; a
 // missing feature is reported by name so the student gets a reason,
 // not a browser brand requirement. (Pure: the environment is passed in.)

@@ -14,10 +14,12 @@ ZIP — is new in v2. Nothing in v1 is modified by this folder.
 
 1. The student opens the teacher's configured link (`w`, `pkg`, `ph`,
    `course`, `asg`). Before anything else the page applies the
-   Chrome gate (2.9.10, see Decisions): a browser other than
-   Google Chrome sees only a first screen stating that the app
-   works only in Google Chrome, and no model load, fetch or
-   transcription starts. In Chrome, at the top of the page the homework questions
+   Chrome gate (2.9.11, see Decisions): a browser other than
+   Google Chrome sees only a gate screen with a Copy link for
+   Chrome button (the exact address, package query included)
+   and a Download Google Chrome link, and no model load, fetch
+   or transcription starts. The page carries the UC theme
+   (red #E00122, black, white, as CSS variables). In Chrome, at the top of the page the homework questions
    are shown (2.9.9): the page asks the Worker (POST
    /package/homework, Worker 2.12.0) for the package's Homework
    description section only — the lecture portions and the grading
@@ -94,9 +96,9 @@ ZIP — is new in v2. Nothing in v1 is modified by this folder.
   `corrections.js` glossary bundle, vendored parakeet.js 1.4.4 and
   ONNX Runtime Web 1.24.1). Reused, never edited.
 - `js/config.js` — the one webapp version constant
-  (`export const VERSION = '2.9.10'`; `js/package.js` derives its
+  (`export const VERSION = '2.9.11'`; `js/package.js` derives its
   package version string from it), the Chrome gate's pure
-  detection function (`isGoogleChrome`, 2.9.10), and the configuration link:
+  detection function (`isGoogleChrome`, 2.9.10, wired in 2.9.11), and the configuration link:
   parse `w`, `pkg`, `ph`, `course`, `asg`; teacher setup mode
   (`?setup=1`) builds the finished link. v1's `pkgurl` is gone: the prompt package is never published
   and the page never fetches it; `ph` (the package content SHA-256)
@@ -279,8 +281,8 @@ packaged.
 
 ## Tests
 
-178 checks, all passing (`node tests/run-tests.mjs`): configuration
-parse/build round-trip including `ph`; the Chrome gate (2.9.10:
+181 checks, all passing (`node tests/run-tests.mjs`): configuration
+parse/build round-trip including `ph`; the Chrome gate (2.9.11:
 the user-agent matrix — Chrome admitted, Edge, Opera, Samsung
 Internet, Yandex Browser, Firefox, Safari and Chrome on iOS
 excluded — and the wiring guards that the gate screen stands in
@@ -484,15 +486,18 @@ sandbox browser cannot reach YouTube).
 - **Package transcript timestamps use total minutes** (`[75:20]`),
   carried over from v1, because the audit app's timestamp stripping
   reads `mm:ss`.
-- **Chrome only (2.9.10)**: at the teacher's direction the student
-  page carries the same gate as the ClickRec / ClickCut recording
-  and editing app. `isGoogleChrome` in `js/config.js` applies the
-  recording app's own detection rule to the browser's user-agent
-  string; `js/main.js` applies it before any start-up step, and a
-  browser that fails it sees only the gate screen in
-  `index.html` — the app's other elements are hidden and the
-  model load, the homework and Worker-info fetches, the jobs
-  poll and the boot renders do not run. The gate screen's text
-  states that the browser cannot transcribe or send homework
-  there and that seeing the message has changed nothing on the
-  computer.
+- **Chrome only (2.9.11)**: at the teacher's direction the student
+  page carries the same gate as BestTake Record. `isGoogleChrome`
+  in `js/config.js` applies the recording app's own detection
+  rule to the browser's user-agent string; `js/main.js` applies
+  it before any start-up step, and a browser that fails it sees
+  only the gate screen in `index.html`: the app's other elements
+  are hidden and the model load, the homework and Worker-info
+  fetches, the jobs poll and the boot renders do not run. The
+  gate screen offers a Copy link for Chrome button, which copies
+  the exact current address so the package link survives, and a
+  Download Google Chrome link. Safari and Chrome on iOS are
+  gated out, matching Record. The capability check (BT-3) still
+  runs inside Chrome. The page theme is UC red (#E00122), black
+  and white, held in CSS variables; there is no STEM Unleashed
+  branding on the page.

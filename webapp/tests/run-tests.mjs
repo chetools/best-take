@@ -144,19 +144,45 @@ await test('config: Chrome gate admits Google Chrome only, as in ClickRec/ClickC
   assert.equal(isGoogleChrome(undefined), false, 'missing user agent excluded');
 });
 
-await test('wiring: the capability gate is the first screen and start-up is gated (BT-3)', () => {
+await test('wiring: Chrome gate first, capability gate second, start-up gated (2.9.11)', () => {
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.ok(index.includes('id="capabilityGate"'), 'gate section present in the page');
-  assert.ok(index.includes('missing a feature this app needs'), 'gate states the missing-capability reason (BT-3)');
-  assert.ok(index.indexOf('id="capabilityGate"') < index.indexOf('id="homeworkSection"'),
-    'gate section stands before the app sections');
+  assert.ok(index.includes('id="chromeGate"'), 'Chrome gate section present in the page');
+  assert.ok(index.includes('Open this page in Google Chrome'), 'Chrome gate heading present');
+  assert.ok(index.includes('BestTake runs in Google Chrome. Copy this link, then paste it into Chrome to continue with the same homework.'),
+    'Chrome gate explains the move and keeps the same homework');
+  assert.ok(index.includes('id="chromeCopyBtn"') && index.includes('Copy link for Chrome'),
+    'copy link button present');
+  assert.ok(index.includes('href="https://www.google.com/chrome/"') && index.includes('Download Google Chrome'),
+    'Chrome download link present');
+  assert.ok(index.indexOf('id="chromeGate"') < index.indexOf('id="capabilityGate"'),
+    'Chrome gate stands before the capability gate');
+  assert.ok(index.indexOf('id="chromeGate"') < index.indexOf('id="homeworkSection"'),
+    'Chrome gate stands before the app sections');
+  assert.ok(index.includes('id="capabilityGate"'), 'capability gate section present in the page');
+  assert.ok(index.includes('Please update Google Chrome on this device, then open this link again.'),
+    'capability gate copy names Chrome only');
+  assert.ok(!index.includes('Safari, Edge and Chrome are all supported'),
+    'capability gate no longer claims Safari and Edge support');
+  assert.ok(index.includes('--uc-red: #E00122') && index.includes('--uc-black: #000000') &&
+    index.includes('--uc-white: #FFFFFF'), 'UC theme variables present');
+  assert.ok(!index.includes('#1f5fa6'), 'old blue primary colour is gone');
+  assert.ok(!/STEM Unleashed/i.test(index), 'no STEM Unleashed branding in the submission page');
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(main.includes('isGoogleChrome'), 'main.js imports the Chrome detection');
+  assert.ok(main.includes('const chromeOk = isGoogleChrome(navigator.userAgent);'),
+    'main.js applies the Chrome gate to the user agent');
+  assert.ok(main.includes('const appOk = chromeOk && capsOk;'),
+    'start-up requires Chrome and capabilities');
   assert.ok(main.includes('detectCapabilities(window).ok'), 'main.js applies capability detection (BT-3)');
-  assert.ok(main.includes('if (capsOk) schedulePollLoop()'), 'jobs poll runs only when capabilities pass');
+  assert.ok(main.includes('navigator.clipboard.writeText(window.location.href)'),
+    'copy button copies the exact current address');
+  assert.ok(main.includes("document.execCommand('copy')"), 'copy button has a fallback');
+  assert.ok(main.includes('chromeCopyUrl'), 'copy button final fallback shows the link');
+  assert.ok(main.includes('if (appOk) schedulePollLoop()'), 'jobs poll runs only in Chrome with capabilities');
   assert.ok(!main.includes('setInterval(refreshJobs'), 'jobs poll is a self-scheduling timeout loop, not a fixed interval');
-  assert.ok(main.includes('if (capsOk) loadHomework()'), 'homework fetch runs only when capabilities pass');
-  assert.ok(main.includes('if (capsOk && cfg.worker)'), 'Worker-info fetch runs only when capabilities pass');
-  assert.ok(main.includes('if (capsOk) {\n  renderConfig();'), 'boot renders and the model load run only when capabilities pass');
+  assert.ok(main.includes('if (appOk) loadHomework()'), 'homework fetch runs only in Chrome with capabilities');
+  assert.ok(main.includes('if (appOk && cfg.worker)'), 'Worker-info fetch runs only in Chrome with capabilities');
+  assert.ok(main.includes('if (appOk) {\n  renderConfig();'), 'boot renders and the model load run only in Chrome with capabilities');
 });
 
 await test('job entries: polled only against their creating Worker (2.6.12)', () => {
@@ -537,7 +563,7 @@ await test('package v2: build/parse round-trip recovers every signed field', () 
   assert.equal(v['Job'], 'job-2026-0001');
   assert.equal(v['Prompt package'], 'hw3 v2');
   assert.equal(v['Prompt package content SHA-256'], SHA_C);
-  assert.equal(v['Webapp version'], 'hw-signing-webapp 2.9.10');
+  assert.equal(v['Webapp version'], 'hw-signing-webapp 2.9.11');
   assert.equal(v['Model version'], VERSIONS.model);
   assert.equal(v['Glossary version'], VERSIONS.glossary);
   assert.equal(v['YouTube link'], 'https://www.youtube.com/watch?v=abc123XYZ_-');
@@ -1182,7 +1208,7 @@ await test('wiring: the section-7 critique keeps its line breaks', () => {
   assert.ok(main.includes("crit.style.whiteSpace = 'pre-line'"),
     'numbered critique points appear on separate lines in the job list');
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.ok(index.includes('<title>Best Take — graded feedback on practice recordings for Canvas submission</title>'),
+  assert.ok(index.includes('<title>Best Take: graded feedback on practice recordings for Canvas submission</title>'),
     'page title is the current one');
   assert.ok(!index.includes('The recording never leaves this page'),
     'the intro paragraph under the title is removed (2.9.0, teacher’s direction)');
@@ -1248,8 +1274,8 @@ await test('wiring: no separate download button for the extracted audio', () => 
 });
 
 await test('wiring: page and worker carry the v2 version strings', () => {
-  assert.equal(VERSION, '2.9.10');
-  assert.equal(VERSIONS.webapp, 'hw-signing-webapp 2.9.10');
+  assert.equal(VERSION, '2.9.11');
+  assert.equal(VERSIONS.webapp, 'hw-signing-webapp 2.9.11');
   const pkg = readFileSync(new URL('../js/package.js', import.meta.url), 'utf8');
   assert.ok(pkg.includes("'hw-signing-webapp ' + VERSION"),
     'package.js derives its webapp version from the one VERSION constant');
@@ -2298,8 +2324,8 @@ await test('wiring: the poll compares rendered states before rebuilding (2.7.0)'
 /* ---------------- 2.8.0/2.9.0: run id, sketch, picker, chain, ZIP source ---------------- */
 
 await test('version: webapp is 2.9.5', () => {
-  assert.equal(VERSION, '2.9.10');
-  assert.equal(VERSIONS.webapp, 'hw-signing-webapp 2.9.10');
+  assert.equal(VERSION, '2.9.11');
+  assert.equal(VERSIONS.webapp, 'hw-signing-webapp 2.9.11');
 });
 
 await test('homework: fetchHomework returns only the homework text and posts pkg + hash', async () => {

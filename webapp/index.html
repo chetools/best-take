@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://www.youtube.com 'sha256-mC4pxt/A5P7crd833V8h+oeOHFe32L81ZawH0lbCSaQ='; worker-src 'self' blob:; connect-src 'self' blob: data: https:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src https://www.youtube.com">
-<title>Best Take — graded feedback on practice recordings for Canvas submission</title>
+<title>Best Take: graded feedback on practice recordings for Canvas submission</title>
 <style>
-  html { background: #ffffff; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1a1a;
+  :root { --uc-red: #E00122; --uc-black: #000000; --uc-white: #FFFFFF;
+          --uc-ink: #1a1a1a; --uc-border: #cccccc; }
+  html { background: var(--uc-white); }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--uc-ink);
          margin: 0; line-height: 1.5; }
   .wrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 48px; }
   h1 { font-size: 1.4rem; margin: 0 0 6px; }
@@ -18,7 +20,7 @@
   button { font: inherit; padding: 8px 16px; border: 1px solid #888; border-radius: 6px;
            background: #f4f4f4; cursor: pointer; }
   button:disabled { opacity: 0.45; cursor: default; }
-  button.primary { background: #1f5fa6; border-color: #1f5fa6; color: #fff; }
+  button.primary { background: var(--uc-red); border-color: var(--uc-red); color: var(--uc-white); }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
   progress { width: 100%; height: 18px; }
   .status { font-size: 0.92rem; color: #333; min-height: 1.4em; }
@@ -91,11 +93,22 @@
   .row.oneline input { min-width: 0; }
   .row.oneline button { flex: 0 0 auto; }
   .recordbanner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-                  border: 1px solid #b9d2ea; border-radius: 6px; background: #eef4fb;
+                  border: 1px solid var(--uc-red); border-radius: 6px; background: var(--uc-white);
                   padding: 10px 14px; margin: 14px 0 4px; font-size: 0.95rem; }
-  .recordbanner a { font: inherit; padding: 8px 16px; border: 1px solid #1f5fa6;
-                    border-radius: 6px; background: #1f5fa6; color: #fff;
+  .recordbanner a { font: inherit; padding: 8px 16px; border: 1px solid var(--uc-red);
+                    border-radius: 6px; background: var(--uc-red); color: var(--uc-white);
                     text-decoration: none; white-space: nowrap; }
+  a { color: var(--uc-red); }
+  a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--uc-red); outline-offset: 2px; }
+  h1 { color: var(--uc-black); border-bottom: 3px solid var(--uc-red); padding-bottom: 8px; }
+  #chromeGate { border: 1px solid var(--uc-red); border-radius: 6px;
+                background: var(--uc-white); padding: 14px 16px; margin: 14px 0; }
+  #chromeGate .row a { font: inherit; padding: 8px 16px; border: 1px solid var(--uc-black);
+                       border-radius: 6px; background: var(--uc-white); color: var(--uc-black);
+                       text-decoration: none; white-space: nowrap; }
+  #chromeCopyUrl { width: 100%; box-sizing: border-box; }
+  body.chrome-gated .wrap > *:not(h1):not(#chromeGate) { display: none !important; }
 </style>
 <script type="importmap">
 {
@@ -108,25 +121,38 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Best Take — graded feedback on practice recordings for Canvas submission</h1>
+  <h1>Best Take: graded feedback on practice recordings for Canvas submission</h1>
+
+  <section id="chromeGate" hidden>
+    <h2>Open this page in Google Chrome</h2>
+    <p>BestTake runs in Google Chrome. Copy this link, then paste it into Chrome to continue with the same homework.</p>
+    <div class="row">
+      <button id="chromeCopyBtn" class="primary" type="button">Copy link for Chrome</button>
+      <a href="https://www.google.com/chrome/">Download Google Chrome</a>
+    </div>
+    <p class="status" id="chromeCopyStatus" aria-live="polite"></p>
+    <p id="chromeCopyFallback" hidden>
+      <input type="text" id="chromeCopyUrl" readonly aria-label="Link to copy into Google Chrome">
+    </p>
+  </section>
   <p class="note" id="appVersion"></p>
   <p class="status" id="cfgLine">Configuration: reading the link…</p>
   <div class="err" id="errBox"></div>
 
   <section id="capabilityGate" hidden>
     <h2>This browser is missing a feature this app needs</h2>
-    <p class="note" id="capabilityGateDetail">Please try a current browser on this device; iPad, iPhone, Safari, Edge and Chrome are all supported when the required features are present.</p>
+    <p class="note" id="capabilityGateDetail">Please update Google Chrome on this device, then open this link again.</p>
   </section>
 
   <section id="homeworkSection" hidden>
-    <h2>Your homework — check this is the homework you recorded</h2>
+    <h2>Your homework: check this is the homework you recorded</h2>
     <div class="box" id="homeworkBox"></div>
     <p class="note">If this is not the homework in your recording, do not send it here. Close this page and use the link for the correct homework.</p>
   </section>
   <p class="status" id="homeworkStatus"></p>
 
   <section id="setupSection" hidden>
-    <h2>Teacher setup — build the student link</h2>
+    <h2>Teacher setup: build the student link</h2>
     <p class="note">Enter the details once; the finished link goes in Canvas and
     carries the configuration, so students type no addresses.</p>
     <div class="row"><label>Grading Worker address <input type="url" id="suWorker" size="44" placeholder="https://hw-grading.example.workers.dev"></label></div>
@@ -179,7 +205,7 @@
     <div><span class="lbl">Latest piece, as transcribed:</span> <span id="liveRaw"></span></div>
     <div style="margin-top:6px"><span class="lbl">Latest piece, after glossary correction and removal:</span> <span id="liveCorrected"></span></div>
   </div>
-  <h3>Transcript (corrected — highlighted words will be removed)</h3>
+  <h3>Transcript (corrected: highlighted words will be removed)</h3>
   <div class="box" id="transcriptBox">Your transcript will appear here.</div>
 
   <h2>4. Sending for grading</h2>
