@@ -162,6 +162,12 @@ html.privacy-on #gb{top:98px;max-height:calc(100dvh - 128px)}
 }
 #selbar2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius)}
 #selbar2 button{margin:0;padding:5px 11px;font-size:12.5px;min-height:32px}
+.marks-pop{position:relative;display:inline-flex}
+.marks-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:80;min-width:220px;max-width:min(280px,calc(100vw - 24px));background:#fff;border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:6px;display:flex;flex-direction:column;gap:2px}
+.marks-menu[hidden]{display:none!important}
+.marks-menu button{width:100%;text-align:left;white-space:nowrap;border-color:transparent;background:none}
+.marks-menu button:hover:not(:disabled){background:#eef2f6}
+.marks-menu #selinvert{border-top:1px solid var(--border);border-radius:0 0 var(--radius) var(--radius);margin-top:4px;padding-top:8px}
 button{background:var(--accent);color:#fff;border:1px solid transparent;border-radius:var(--radius);padding:7px 14px;font-size:13.5px;font-weight:500;cursor:pointer;margin:4px 6px 4px 0;min-height:34px;line-height:1.25;transition:background .12s,border-color .12s}
 button:hover:not(:disabled){background:var(--accent-hi)}
 button.secondary{background:#fff;color:var(--ink);border-color:var(--border-strong)}
@@ -218,6 +224,8 @@ th[data-tip] .th-lbl{border-bottom:1px dotted var(--border-strong);cursor:help}
 #privbtn:hover{background:rgba(255,255,255,.18)}
 .course-ms-pop{position:relative;margin:0}#viewctl .course-ms-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:var(--radius);padding:5px 8px;font-size:13px;min-height:32px;margin-top:3px;font-weight:400;cursor:pointer}.ms-pop-menu{position:absolute;top:100%;left:0;right:0;min-width:240px;margin-top:4px;z-index:80;max-height:260px;overflow-y:auto;background:#fff;color:var(--ink);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:8px;display:flex;flex-direction:column;gap:5px}.ms-pop-menu[hidden]{display:none}.ms-pop-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:5px;margin-bottom:2px;font-size:12px}.ms-pop-head button{background:none;border:0;color:var(--link);font-size:11.5px;padding:0 4px;margin:0;cursor:pointer;min-height:auto}#viewctl label.ms-pop-item{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:8px;font-size:12.5px;color:var(--ink);cursor:pointer;margin:0;padding:2px 0;line-height:1.3}#viewctl label.ms-pop-item input[type=checkbox]{width:15px!important;height:15px!important;min-height:15px!important;display:inline-block!important;flex:0 0 15px;margin:0!important;padding:0!important}
 .demobox{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fafbfc}.demobox h4{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.demobox .demo-row{display:block;margin:6px 0}.demobox .demo-row select{width:100%;max-width:none}.demobox .demo-btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0}.demobox .demo-btns button{margin:0;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;padding:6px 8px;font-size:12.5px}.th-sort{background:none;border:0;padding:0;margin:0;min-height:0;color:inherit;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:3px}.th-sort:hover{color:var(--accent);text-decoration:underline}.th-sort .sort-arrow{font-size:11px;color:var(--accent);font-weight:700}.th-grp-badge{display:inline-flex;align-items:center;font-size:10px;padding:0 4px;border-radius:4px;background:#e6f0fa;color:#17436e;border:1px solid #b8d2ee;font-weight:600;line-height:1.4}.col-pop-grp{display:flex;flex-direction:column;gap:4px;padding:5px 0 6px;border-bottom:1px solid var(--border)}.col-pop-grp label{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--ink);cursor:pointer;font-weight:500}.col-pop-grp input[type=checkbox]{width:14px!important;height:14px!important;min-height:14px!important;margin:0!important;flex:0 0 14px}
+@media (min-width:768px){.setup-row{align-items:stretch}.activity-col{display:flex;flex-direction:column;min-height:0}.activity-col>h3{margin-top:0;flex:0 0 auto}.activity-col>p.mut,.activity-col>details.howitworks{flex:0 0 auto}.activity-col>details.howitworks{margin-bottom:0}#activitylog{flex:1 1 0;min-height:0;height:auto}}
+@media (max-width:1024px){.demobox .demo-btns{grid-template-columns:repeat(2,minmax(0,1fr))}.demobox #demoenablebtn{grid-column:1/-1}}
 #privbtn[aria-pressed="true"]{background:#fef3d6;border-color:#d4a72c;color:#7a2020;font-weight:600}
 #privbanner{display:none;position:sticky;top:52px;z-index:19;background:#fef3d6;border-bottom:1px solid #e2be5a;color:#5c3a00;padding:6px 20px;font-size:12.5px;font-weight:500}
 #privbanner .pb-inner{width:96%;max-width:1280px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -254,7 +262,7 @@ document.addEventListener("click",async e=>{
 </script><p id="globalerr" class="err"></p>
 
 <section><h2>1. Setup</h2>
-<div class="row"><div class="col">
+<div class="row setup-row"><div class="col setup-col">
 <label>Canvas address</label><input type="text" id="canvas_base_url">
 <label>Canvas token <span class="mut" id="tokenstate"></span> (stored only in the local config file; leave blank to keep the saved token)</label>
 <input type="password" id="canvas_token" autocomplete="off">
@@ -284,7 +292,7 @@ document.addEventListener("click",async e=>{
   </div>
   <p class="mut" id="demostatus" style="margin:4px 0 0"></p>
 </div>
-</div><div class="col">
+</div><div class="col activity-col">
 <h3>Activity</h3>
 <div id="activitylog" aria-live="off"></div>
 <p class="mut">Background work is logged here; automatic passes start once a Canvas token is saved, then repeat every 10 minutes.</p>
@@ -337,7 +345,7 @@ document.addEventListener("click",async e=>{
 </div>
 <div id="colpop" class="col-pop" hidden></div>
 <div id="coltip" hidden role="tooltip"></div>
-<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <button class="secondary" id="copymarksbtn" disabled>Copy marks</button> <button class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button> <button class="secondary" id="selinvert" title="Reverse row selection across shown submissions">Invert ticks</button> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
+<div id="selbar2"><span class="mut" id="selcount">No students ticked</span> <button class="secondary" id="selview" disabled>View selected on wall</button> <span class="marks-pop"><button type="button" class="secondary" id="marksmenubtn" aria-haspopup="true" aria-expanded="false" aria-controls="marksmenu">Marks ▾</button><span class="marks-menu" id="marksmenu" hidden><button type="button" class="secondary" id="copymarksbtn" disabled>Copy marks</button><button type="button" class="secondary" id="exportmarksbtn" disabled>Export marks (.txt)</button><button type="button" class="secondary" id="selinvert" title="Reverse row selection across shown submissions">Invert ticks</button></span></span> <button class="secondary" id="selclear" disabled>Clear ticks</button> <span class="mut" id="marksmsg"></span></div>
 <p class="mut" id="subshint"></p>
 <p class="mut" id="ytnotice" style="display:none"></p>
 <table id="substbl"><colgroup><col style="width:32px"><col style="width:19%"><col style="width:18%"><col style="width:14%"><col style="width:13%"><col style="width:10%"><col style="width:8%"><col style="width:7%"><col style="width:9%"></colgroup><thead><tr><th><input type="checkbox" id="selall" style="width:auto" title="Tick / untick all submissions shown"></th><th data-tip="Student name, Canvas ID, and prompt package. Click Student to sort, or click ▾ to search, pick/invert students, or sort A–Z / Z–A."><span class="th-wrap"><button type="button" class="th-sort" data-sort="student">Student <span class="sort-arrow" id="thsort_student"></span></button> <button type="button" class="th-flt" id="thflt_student" data-col="student" aria-label="Filter or sort Student">▾</button></span></th><th data-tip="Canvas course and homework assignment. Click Course to sort, or click ▾ to group by course/homework, filter/invert courses, or narrow to one homework."><span class="th-wrap"><button type="button" class="th-sort" data-sort="course">Course <span class="sort-arrow" id="thsort_course"></span></button> <span class="th-grp-badge" id="thgrp_course" hidden>Group</span> <button type="button" class="th-flt" id="thflt_course" data-col="course" aria-label="Filter, sort, or group Course">▾</button></span></th><th data-tip="Submission timestamp, attempt number, and local download status. Click Submission to sort, or click ▾ to group by date or filter by date range."><span class="th-wrap"><button type="button" class="th-sort" data-sort="date">Submission <span class="sort-arrow" id="thsort_date"></span></button> <span class="th-grp-badge" id="thgrp_date" hidden>Group</span> <button type="button" class="th-flt" id="thflt_date" data-col="date" aria-label="Filter, sort, or group Submission">▾</button></span></th><th data-tip="Package integrity, cryptographic grade signature, and YouTube acoustic match (Chromaprint similarity — display only, never holds back a grade). Automatic passes skip unchanged packages."><span class="th-lbl">Checks</span></th><th data-tip="Composite score out of 10 (completeness 0–5 + accuracy 0–5). Click Grade to sort, or click ▾ to group by graded status or filter."><span class="th-wrap"><button type="button" class="th-sort" data-sort="grade">Grade <span class="sort-arrow" id="thsort_grade"></span></button> <span class="th-grp-badge" id="thgrp_grade" hidden>Group</span> <button type="button" class="th-flt" id="thflt_grade" data-col="grade" aria-label="Filter, sort, or group Grade">▾</button></span></th><th data-tip="Time-stamped notes you marked while watching on the video wall. Click a pill to jump straight to that student's expanded Time marks panel."><span class="th-wrap"><button type="button" class="th-sort" data-sort="marks">Marks <span class="sort-arrow" id="thsort_marks"></span></button> <button type="button" class="th-flt" id="thflt_marks" data-col="marks" aria-label="Filter or sort Marks">▾</button></span></th><th data-tip="Automatically ticked once you hover or open the student's video on the wall; click Examined to sort, or click ▾ to group or filter by examined status."><span class="th-wrap"><button type="button" class="th-sort" data-sort="examined">Examined <span class="sort-arrow" id="thsort_examined"></span></button> <span class="th-grp-badge" id="thgrp_exam" hidden>Group</span> <button type="button" class="th-flt" id="thflt_exam" data-col="exam" aria-label="Filter, sort, or group Examined">▾</button></span></th><th data-tip="Attention items: prompt-injection flags with timestamp, failed integrity checks, or package mismatches against Section 3's expected package. Empty means clean."><span class="th-lbl">Warnings</span></th></tr></thead><tbody id="subs"></tbody></table>
@@ -360,9 +368,9 @@ document.addEventListener("click",async e=>{
 <h3>Cleanup</h3>
 <p class="mut">Delete local working material, grouped by course and assignment, with sizes shown before anything is deleted.</p>
 <p><a href="/cleanup" style="color:#243b53;font-weight:600">Open the Cleanup page →</a></p>
-<h3>HW prompt packages</h3>
-<p class="mut">Create, trial, publish, and manage your homework prompt packages, copy student links, or post assignments directly to Canvas.</p>
-<p><a href="/packages" style="color:#243b53;font-weight:600">Open the Packages page →</a></p>
+<h3>Homework packages</h3>
+<p class="mut">Create, test, publish, and manage homework packages. Copy student links or post assignments to Canvas.</p>
+<p><a href="/packages" style="color:#243b53;font-weight:600">Open Homework Packages →</a></p>
 </section>
 </main>
 <script>
@@ -1249,7 +1257,23 @@ function bindViewS(){
     refreshSubs(); };
   $("selview").onclick=()=>{ if(!SEL.size) return; SELACTIVE=true; saveSel();
     window.location="/wall?sel=1"; };
-  if($("selinvert")) $("selinvert").onclick=()=>{
+  const marksBtn=$("marksmenubtn"), marksMenu=$("marksmenu");
+  function closeMarksMenu(focusBack){
+    if(!marksMenu || marksMenu.hidden) return;
+    marksMenu.hidden=true; marksBtn.setAttribute("aria-expanded","false");
+    if(focusBack) marksBtn.focus();
+  }
+  if(marksBtn && marksMenu){
+    marksBtn.onclick=e=>{ e.stopPropagation();
+      const open=marksMenu.hidden;
+      marksMenu.hidden=!open;
+      marksBtn.setAttribute("aria-expanded", open?"true":"false"); };
+    document.addEventListener("click", e=>{
+      if(!marksMenu.hidden && !e.target.closest(".marks-pop")) closeMarksMenu(); });
+    document.addEventListener("keydown", e=>{
+      if(e.key==="Escape" && !marksMenu.hidden) closeMarksMenu(true); });
+  }
+  if($("selinvert")) $("selinvert").onclick=()=>{ closeMarksMenu(true);
     const boxes=[...document.querySelectorAll("#subs .selbox")];
     boxes.forEach(cb=>{
       const k=cb.dataset.key;
@@ -1260,8 +1284,8 @@ function bindViewS(){
   };
   $("selclear").onclick=()=>{ SEL=new Set(); SELACTIVE=false; saveSel(); renderSubs(); };
   $("selall").onchange=e=>toggleSelAll(e.target.checked);
-  if($("copymarksbtn")) $("copymarksbtn").onclick=()=>doMarksExport(false);
-  if($("exportmarksbtn")) $("exportmarksbtn").onclick=()=>doMarksExport(true);
+  if($("copymarksbtn")) $("copymarksbtn").onclick=()=>{ closeMarksMenu(true); doMarksExport(false); };
+  if($("exportmarksbtn")) $("exportmarksbtn").onclick=()=>{ closeMarksMenu(true); doMarksExport(true); };
 }
 // The four check cells of a submissions-table row (v63; the
 // construction is shared by the canonical row and the
@@ -2058,4 +2082,5 @@ if($("democourse")){
   }
   refreshDemoMode();
 }
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).then(r=>r.text()).catch(()=>{});}hb();setInterval(hb,3000);})();
 </script></body></html>

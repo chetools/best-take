@@ -334,9 +334,16 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             _dom_click(page.locator("#subs .selbox").first)
             page.wait_for_timeout(50)
             self.assertIn("1 student(s) ticked", page.locator("#selcount").inner_text())
+            _dom_click(page.locator("#marksmenubtn"))
+            self.assertTrue(page.locator("#marksmenu").is_visible())
+            self.assertEqual(page.locator("#marksmenubtn").get_attribute("aria-expanded"), "true")
             _dom_click(page.locator("#selinvert"))
             page.wait_for_timeout(50)
+            self.assertTrue(page.locator("#marksmenu").is_hidden())
+            self.assertEqual(page.locator("#marksmenubtn").get_attribute("aria-expanded"), "false")
             self.assertIn("5 student(s) ticked", page.locator("#selcount").inner_text())
+            _dom_click(page.locator("#marksmenubtn"))
+            self.assertTrue(page.locator("#marksmenu").is_visible())
             _dom_click(page.locator("#selclear"))
 
             # Verify clicking a Marks pill opens /wall?focus=...&open=marks with marks visible AND Time marks expanded

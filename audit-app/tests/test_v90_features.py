@@ -6,7 +6,7 @@
    prioritizing integrity FAILED submissions and surviving tampered HTML.
 3. Multi-course checkbox filter on BOTH Submissions table and Video Wall.
 4. /packages UC crimson/black styling, full-width modal Create / New Version editor,
-   and 3-model cost badges (Muse Ember 1.1 0.7x, Haiku 5.5 1x, Sonnet 5.5 20x).
+   and plain model labels (Muse Ember 1.1 first, no pricing notes).
 5. Shared Worker guidance replacing prominent per-teacher self-hosted Worker fields.
 """
 
@@ -203,12 +203,19 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
                 },
             )
 
-    def test_openrouter_model_catalog_includes_muse_ember_and_cost_badges(self):
+    def test_openrouter_model_catalog_includes_muse_ember_plain_label(self):
         self.assertEqual(web.APP_VERSION, "v91")
-        self.assertIn("meta/muse-ember-1.1", web._OPENROUTER_ALLOWED_MODELS)
-        self.assertEqual(web._OPENROUTER_MODEL_META["meta/muse-ember-1.1"]["cost_badge"], "0.7x")
-        self.assertEqual(web._OPENROUTER_MODEL_META["anthropic/claude-haiku-5.5"]["cost_badge"], "1x")
-        self.assertEqual(web._OPENROUTER_MODEL_META["anthropic/claude-sonnet-5.5"]["cost_badge"], "20x")
+        self.assertEqual(web._OPENROUTER_ALLOWED_MODELS[0],
+                         "meta/muse-ember-1.1")
+        self.assertEqual(
+            web._OPENROUTER_MODEL_META["meta/muse-ember-1.1"]["label"],
+            "Muse Ember 1.1")
+        self.assertTrue(
+            set(web._OPENROUTER_MODEL_META)
+            <= set(web._OPENROUTER_ALLOWED_MODELS))
+        for meta in web._OPENROUTER_MODEL_META.values():
+            self.assertEqual(set(meta), {"label"})
+            self.assertNotIn("\u2014", meta["label"])
 
     def test_templates_have_v90_ui_elements(self):
         page_html = (HERE / "templates/page.html").read_text(encoding="utf-8")
@@ -228,12 +235,16 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
         self.assertIn('id="demoenablebtn"', page_html)
         self.assertIn('id="demoremovebtn"', page_html)
 
-        # /packages UC crimson/black + full-width modal + Muse Ember 1.1 cost badges
+        # /packages UC crimson/black + full-width modal; plain copy,
+        # no hardcoded model or price notes, no em dashes
         self.assertIn("--brand:#e00122", pkg_html)
         self.assertIn("--nav:#141518", pkg_html)
         self.assertIn("openAuthorModal", pkg_html)
-        self.assertIn("meta/muse-ember-1.1", pkg_html)
-        self.assertIn("0.7x", pkg_html)
+        self.assertIn("Homework Packages", pkg_html)
+        self.assertNotIn("MODEL_COST_HINTS", pkg_html)
+        self.assertNotIn("0.7x", pkg_html)
+        self.assertNotIn("Haiku via", pkg_html)
+        self.assertNotIn("\u2014", pkg_html)
         # v90 rev2 UI fixes: dropdown checklist, student datalist, masonry brick wall, demo personas
         self.assertIn('id="colpop"', page_html)
         self.assertIn('id="fstudent_list"', page_html)

@@ -108,7 +108,8 @@ class WorkerStub(BaseHTTPRequestHandler):
             "jobs", "created_at")}
 
     stub_model = "anthropic/claude-haiku-5.5"
-    stub_allowed = ["anthropic/claude-haiku-5.5",
+    stub_allowed = ["meta/muse-ember-1.1",
+                    "anthropic/claude-haiku-5.5",
                     "anthropic/claude-sonnet-5.5",
                     "deepseek/deepseek-v4.1-flash",
                     "openai/gpt-5.4-mini",
@@ -1840,30 +1841,30 @@ def main():
     # app carries no create or status path at all.
     status, ppage = call("GET", "/packages", raw=True)
     check(status == 200 and b"All packages" in ppage
-          and b"Admin token" in ppage
+          and b"Access code" in ppage
           and b"Activate with Teacher Invite Code" in ppage
           and b"Run 3-case trial" in ppage
           and b"New package version" not in ppage
           and b"Student link" in ppage
           and b"copyStudentLink" in ppage
           and b"Build and verify link" not in ppage,
-          "packages page serves: token, 1-click activation, "
-          "trial panel, list, show and 1-click verify-and-copy "
+          "packages page serves: access code, activation, "
+          "trial panel, list, show and verify-and-copy "
           "student link (2.18.0 UI)")
     check(b"New version" in ppage
-          and b"(read-only)" in ppage
+          and b"(view only)" in ppage
           and b'id="trial_model"' not in ppage
           and b"SKILL.md" not in ppage
-          and b"Grading &amp; trial model" in ppage
-          and b"Probe &amp; Save Model" in ppage
+          and b"Grading model" in ppage
+          and b"Test and save model" in ppage
           and b"Create new version from this" in ppage
-          and b"Drafting new version from" in ppage
+          and b"Creating a new version of" in ppage
           and ppage.index(b"All packages")
           < ppage.index(b"Package Editor"),
           "v89: packages page overhaul — All packages above the "
-          "authoring drawer, New version button, read-only snapshot "
+          "authoring drawer, New version button, view-only snapshot "
           "label, no trial_model input, no SKILL.md jargon, "
-          "model badge + Probe & Save panel present")
+          "model badge + test-and-save panel present")
     status, main_page = call("GET", "/", raw=True)
     check(b'href="/packages"' in main_page,
           "dashboard links to the Packages page")
@@ -1899,6 +1900,9 @@ def main():
           == "anthropic/claude-haiku-5.5"
           and minfo["can_change"] is True
           and minfo["cached"] is False
+          and "meta/muse-ember-1.1" in minfo["allowed_models"]
+          and minfo["model_meta"]["meta/muse-ember-1.1"]["label"]
+          == "Muse Ember 1.1"
           and "openai/gpt-5.4-mini" in minfo["allowed_models"],
           "v89: GET /api/hw-packages/model proxies Worker "
           "/admin/model and caches the active model")
@@ -2517,7 +2521,9 @@ def main():
     status, dash33 = call("GET", "/", raw=True)
     check(status == 200
           and all(b'id="' + i + b'"' in dash33 for i in
-                  (b"fattempts", b"selcount", b"selview", b"selclear"))
+                  (b"fattempts", b"selcount", b"selview", b"selclear",
+                   b"marksmenubtn", b"marksmenu", b"copymarksbtn",
+                   b"exportmarksbtn", b"selinvert"))
           and b'class="selbox"' in dash33
           and b"ta-wall-selection-v1" in dash33
           and b"/wall?focus=" in dash33
@@ -4336,6 +4342,11 @@ def main():
         check(status == 200 and b"v91" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
+        check(b"/api/heartbeat" in _pg63
+              and b"setInterval(hb,3000)" in _pg63,
+              f"T2/P5: {_path63} sends the browser heartbeat, so "
+              "the auto-shutdown watcher never kills the server "
+              "under an open page (Cleanup refused to connect)")
     status, dash63 = call("GET", "/", raw=True)
     check(all((b">" + h + b" <" in dash63 or b">" + h + b"</span></th>" in dash63) for h in
               (b"Student", b"Submission", b"Checks", b"Warnings",
@@ -4648,11 +4659,20 @@ def main():
     # rate switch is tests/wall_regression_v68.py.
     status, dash68 = call("GET", "/", raw=True)
     _d68 = dash68.decode("utf-8", "replace")
-    check("align-items:flex-start" in _d68
-          and "height:360px" in _d68
-          and "input.fin{width:76px}" in _d68,
-          "v68: the Setup row aligns its columns to the "
-          "start, the Activity log stands 360 px tall and "
+    check("height:360px" in _d68
+          and "input.fin{width:76px}" in _d68
+          and 'class="row setup-row"' in _d68
+          and 'class="col activity-col"' in _d68
+          and ".setup-row{align-items:stretch}" in _d68
+          and ".activity-col{display:flex;flex-direction:column;min-height:0}" in _d68
+          and "#activitylog{flex:1 1 0;min-height:0;height:auto}" in _d68
+          and "@media (max-width:1024px)" in _d68
+          and ".demobox .demo-btns{grid-template-columns:repeat(2,minmax(0,1fr))}" in _d68
+          and ".demobox #demoenablebtn{grid-column:1/-1}" in _d68,
+          "T1: the Activity column stretches with the Setup "
+          "column and its log takes the leftover height "
+          "(360 px below 768 px), the Demo Mode buttons use "
+          "a stable two-column grid at or below 1024 px, and "
           "the Final grade input is 76 px wide")
     _i_worker = _d68.find('id="worker_base_url"')
     _i_save = _d68.find('id="savecfg"')
