@@ -1064,6 +1064,86 @@ def _slug_profile_id(raw):
     return s[:48] or "default"
 
 
+def _openrouter_key_last4(key):
+    k = str(key or "").strip()
+    return k[-4:] if len(k) > 4 else ""
+
+
+def _clean_key_last4(value):
+    v = str(value or "").strip()
+    return v[-4:] if len(v) >= 4 else ""
+
+
+def _profile_key_last4(prof):
+    if not isinstance(prof, dict):
+        return ""
+    return (_clean_key_last4(prof.get("openrouter_key_last4"))
+            or _openrouter_key_last4(prof.get("openrouter_api_key")))
+
+
+def _openrouter_key_label(last4, is_administrator=False):
+    last4 = _clean_key_last4(last4)
+    if last4:
+        return "..." + last4
+    return "Admin server key" if is_administrator else ""
+
+
+def _account_profile_id(email="", label="", teacher_id="", role=""):
+    if role == "administrator":
+        return "administrator"
+    email = str(email or "").strip().lower()
+    if email:
+        slug = _slug_profile_id(email)
+        if len(slug) >= 48:
+            digest = hashlib.sha256(email.encode("utf-8")).hexdigest()[:8]
+            slug = slug[:39].rstrip("-") + "-" + digest
+        return slug
+    teacher_id = str(teacher_id or "").strip()
+    if teacher_id:
+        return _slug_profile_id("teacher-" + teacher_id)
+    label = str(label or "").strip()
+    if label:
+        return _slug_profile_id(label)
+    return "default"
+
+
+def _activate_account_profile(cfg, email="", label="", teacher_id="",
+                              role=""):
+    """Make the named account slot for this sign-in the active one.
+
+    Activation and sign-in create or reuse a slot named by email or
+    role, so they never overwrite a different saved account (in
+    particular the legacy Default slot). The caller fills in the
+    top-level credentials and then syncs them into this slot.
+    """
+    _ensure_grading_profiles(cfg)
+    email = str(email or "").strip().lower()
+    pid = _account_profile_id(email=email, label=label,
+                              teacher_id=teacher_id, role=role)
+    profiles = cfg["grading_profiles"]
+    prof = profiles.setdefault(pid, {
+        "label": label or email or pid,
+        "worker_base_url": cfg.get("worker_base_url")
+        or DEFAULTS["worker_base_url"],
+        "teacher_id": "",
+        "email": email,
+        "grading_admin_token": "",
+        "openrouter_api_key": "",
+        "openrouter_key_last4": "",
+    })
+    if not isinstance(prof, dict):
+        prof = {"label": label or email or pid}
+        profiles[pid] = prof
+    if label:
+        prof["label"] = str(label).strip()[:80]
+    elif email and not prof.get("label"):
+        prof["label"] = email
+    if email:
+        prof["email"] = email
+    cfg["active_grading_profile"] = pid
+    return pid, prof
+
+
 def _ensure_grading_profiles(cfg):
     profiles = cfg.get("grading_profiles")
     if not isinstance(profiles, dict) or not profiles:
@@ -1075,6 +1155,10 @@ def _ensure_grading_profiles(cfg):
                 "email": cfg.get("teacher_email") or "",
                 "grading_admin_token": cfg.get("grading_admin_token") or "",
                 "openrouter_api_key": cfg.get("openrouter_api_key") or "",
+                "openrouter_key_last4": (
+                    _clean_key_last4(cfg.get("openrouter_key_last4"))
+                    or _openrouter_key_last4(
+                        cfg.get("openrouter_api_key"))),
             }
         }
         cfg["grading_profiles"] = profiles
@@ -1096,6 +1180,9 @@ def _ensure_grading_profiles(cfg):
     cfg["teacher_id"] = prof.get("teacher_id") or ""
     cfg["teacher_email"] = prof.get("email") or ""
     cfg["openrouter_api_key"] = prof.get("openrouter_api_key") or ""
+    cfg["openrouter_key_last4"] = _profile_key_last4(prof)
+    if cfg["openrouter_key_last4"]:
+        prof["openrouter_key_last4"] = cfg["openrouter_key_last4"]
     return active, prof
 
 
@@ -1111,6 +1198,15 @@ def _sync_active_profile_from_top(cfg, bump_version=False):
     prof["email"] = cfg.get("teacher_email") or ""
     prof["grading_admin_token"] = cfg.get("grading_admin_token") or ""
     prof["openrouter_api_key"] = cfg.get("openrouter_api_key") or ""
+    if prof["openrouter_api_key"]:
+        prof["openrouter_key_last4"] = _openrouter_key_last4(
+            prof["openrouter_api_key"])
+    elif "openrouter_key_last4" in cfg:
+        prof["openrouter_key_last4"] = _clean_key_last4(
+            cfg.get("openrouter_key_last4"))
+    else:
+        prof["openrouter_key_last4"] = _profile_key_last4(prof)
+    cfg["openrouter_key_last4"] = prof["openrouter_key_last4"]
     if bump_version:
         cfg["profile_version"] = int(cfg.get("profile_version") or 1) + 1
     else:
@@ -1123,14 +1219,14 @@ def check_profile_guard(cfg, header_profile_id, header_profile_version):
     if header_profile_id is not None and str(header_profile_id).strip():
         if str(header_profile_id).strip() != active:
             raise ProfileConflictError(
-                "Another tab switched the active grading profile. Refreshing to match the active profile.",
+                "Another tab switched the account. Refreshing to match the account now in use.",
                 active,
                 cur_ver,
             )
     if header_profile_version is not None and str(header_profile_version).strip():
         if str(header_profile_version).strip() != str(cur_ver):
             raise ProfileConflictError(
-                "Another tab updated the grading profile. Refreshing to match the latest account state.",
+                "Another tab updated the account. Refreshing to match the latest account state.",
                 active,
                 cur_ver,
             )
@@ -1361,12 +1457,23 @@ def public_status(cfg):
     """Config as the browser may see it: no token value, ever."""
     root = audit.data_dir(cfg)
     n_downloaded = len(downloaded_packages(cfg))
+    is_administrator = bool(cfg.get("grading_admin_token")) and not (
+        cfg.get("teacher_id") or cfg.get("teacher_email"))
+    key_last4 = (_openrouter_key_last4(cfg.get("openrouter_api_key"))
+                 or _clean_key_last4(cfg.get("openrouter_key_last4")))
+    signed_in_as = cfg.get("teacher_email") or (
+        "Administrator" if is_administrator else "")
     return {
         "app_version": APP_VERSION,
         "canvas_base_url": cfg["canvas_base_url"],
         "token_set": bool(cfg.get("canvas_token")),
         "admin_token_set": bool(cfg.get("grading_admin_token")),
         "openrouter_key_set": bool(cfg.get("openrouter_api_key")),
+        "openrouter_key_last4": key_last4,
+        "openrouter_key_label": _openrouter_key_label(
+            key_last4, is_administrator),
+        "is_administrator": is_administrator,
+        "signed_in_as": signed_in_as,
         "teacher_id": cfg.get("teacher_id") or "",
         "teacher_email": cfg.get("teacher_email") or "",
         "active_grading_profile": cfg.get("active_grading_profile") or "default",
@@ -1379,6 +1486,22 @@ def public_status(cfg):
                 "email": (p.get("email") or "") if isinstance(p, dict) else "",
                 "admin_token_set": bool(p.get("grading_admin_token")) if isinstance(p, dict) else False,
                 "openrouter_key_set": bool(p.get("openrouter_api_key")) if isinstance(p, dict) else False,
+                "openrouter_key_last4": _profile_key_last4(p),
+                "openrouter_key_label": _openrouter_key_label(
+                    _profile_key_last4(p),
+                    bool(isinstance(p, dict)
+                         and p.get("grading_admin_token")
+                         and not (p.get("teacher_id") or p.get("email")))),
+                "is_administrator": bool(
+                    isinstance(p, dict) and p.get("grading_admin_token")
+                    and not (p.get("teacher_id") or p.get("email"))),
+                "signed_in_as": (
+                    (p.get("email") or "") if isinstance(p, dict) else ""
+                ) or (
+                    "Administrator" if isinstance(p, dict)
+                    and p.get("grading_admin_token")
+                    and not (p.get("teacher_id") or p.get("email"))
+                    else ""),
             }
             for pid, p in (cfg.get("grading_profiles") or {"default": {}}).items()
         ],
@@ -1432,8 +1555,8 @@ STUDENT_PAGE_BASE = "https://best-take.pages.dev/"
 def require_admin_token(cfg):
     if not cfg.get("grading_admin_token"):
         raise ValueError(
-            "no grading admin token saved yet — save one at the top "
-            "of the Packages page")
+            "Sign in or save an access code at the top of the "
+            "Packages page first.")
 
 
 class _WorkerRefused(ValueError):
@@ -1547,7 +1670,75 @@ def worker_admin(cfg, method, path, body=None):
 
 
 def hw_packages_list(cfg):
-    return worker_admin(cfg, "GET", "/admin/packages")
+    """Package rows with the billing account shown on each row.
+
+    The owner and the masked key ending come from the row when the
+    server provides them, and otherwise from the account signed in
+    here, which is the account whose packages these are. A raw key
+    is never passed through: only its last four characters are.
+    """
+    rows = worker_admin(cfg, "GET", "/admin/packages")
+    if not isinstance(rows, list):
+        return rows
+    _ensure_grading_profiles(cfg)
+    is_administrator = bool(cfg.get("grading_admin_token")) and not (
+        cfg.get("teacher_id") or cfg.get("teacher_email"))
+    active_owner = cfg.get("teacher_email") or (
+        "Administrator" if is_administrator else "")
+    active_last4 = (_openrouter_key_last4(cfg.get("openrouter_api_key"))
+                    or _clean_key_last4(cfg.get("openrouter_key_last4")))
+    # If rows name a different owner by id and this is the
+    # administrator, resolve ids to names with one extra call.
+    teacher_names = {}
+    unknown_ids = {
+        str(r.get("owner_id")) for r in rows if isinstance(r, dict)
+        and r.get("owner_id")
+        and str(r.get("owner_id")) != str(cfg.get("teacher_id") or "")
+        and not (r.get("billing_owner") or r.get("owner_email")
+                 or r.get("owner_label") or r.get("owner_name"))
+    }
+    if unknown_ids and is_administrator:
+        try:
+            for t in worker_admin(cfg, "GET", "/admin/teachers") or []:
+                if isinstance(t, dict) and t.get("teacher_id"):
+                    teacher_names[str(t["teacher_id"])] = (
+                        t.get("email") or t.get("label") or "")
+        except Exception:
+            teacher_names = {}
+    out = []
+    for row in rows:
+        if not isinstance(row, dict):
+            out.append(row)
+            continue
+        rec = dict(row)
+        raw_key = ""
+        for secret in ("openrouter_api_key", "openrouter_key",
+                       "api_key", "admin_token",
+                       "grading_admin_token"):
+            raw_key = raw_key or str(rec.pop(secret, "") or "")
+        owner_id = str(rec.get("owner_id") or "")
+        owner = str(rec.get("billing_owner") or rec.get("owner_email")
+                    or rec.get("owner_label") or rec.get("owner_name")
+                    or "").strip()
+        if not owner and owner_id:
+            if owner_id == str(cfg.get("teacher_id") or ""):
+                owner = active_owner
+            else:
+                owner = teacher_names.get(owner_id) or owner_id
+        if not owner:
+            owner = active_owner
+        last4 = (_clean_key_last4(rec.get("billing_key_last4"))
+                 or _clean_key_last4(rec.get("openrouter_key_last4"))
+                 or _clean_key_last4(rec.get("key_last4"))
+                 or _openrouter_key_last4(raw_key))
+        if not last4 and (not owner_id or owner == active_owner):
+            last4 = active_last4
+        rec["billing_owner"] = owner
+        rec["billing_key_last4"] = last4
+        rec["billing_key_label"] = _openrouter_key_label(
+            last4, owner == "Administrator")
+        out.append(rec)
+    return out
 
 _OPENROUTER_ALLOWED_MODELS = [
     "meta/muse-ember-1.1",
@@ -1832,6 +2023,7 @@ def hw_profile_switch(cfg, profile_id, label=None):
             "email": "",
             "grading_admin_token": "",
             "openrouter_api_key": "",
+            "openrouter_key_last4": "",
         }
     elif label:
         profiles[pid]["label"] = str(label).strip()[:80]
@@ -1842,9 +2034,10 @@ def hw_profile_switch(cfg, profile_id, label=None):
     cfg["teacher_id"] = prof.get("teacher_id") or ""
     cfg["teacher_email"] = prof.get("email") or ""
     cfg["openrouter_api_key"] = prof.get("openrouter_api_key") or ""
+    cfg["openrouter_key_last4"] = _profile_key_last4(prof)
     cfg["profile_version"] = int(cfg.get("profile_version") or 1) + 1
     save_web_config(cfg)
-    log_activity("system", f"switched grading profile to {pid}")
+    log_activity("system", f"switched grading account to {pid}")
     return public_status(cfg)
 
 
@@ -1857,11 +2050,13 @@ def hw_profile_clear(cfg, profile_id=None):
     prof["teacher_id"] = ""
     prof["email"] = ""
     prof["openrouter_api_key"] = ""
+    prof["openrouter_key_last4"] = ""
     if pid == active:
         cfg["grading_admin_token"] = ""
         cfg["teacher_id"] = ""
         cfg["teacher_email"] = ""
         cfg["openrouter_api_key"] = ""
+        cfg["openrouter_key_last4"] = ""
     cfg["profile_version"] = int(cfg.get("profile_version") or 1) + 1
     save_web_config(cfg)
     log_activity("system", f"cleared credentials for grading profile {pid}")
@@ -1875,13 +2070,17 @@ def hw_profile_save_token(cfg, token=None, clear=False):
         return hw_profile_clear(cfg)
     if not isinstance(token, str) or not token.strip():
         raise ValueError(
-            "a blank field keeps the saved token — enter the "
-            "admin token to save it, or Remove to clear it")
-    # Wipe stale credentials from any prior account; never push a local key to Worker.
+            "Enter an access code to save it, or choose Remove "
+            "to clear the saved code.")
+    # An access code signs in as the administrator, in its own
+    # account slot. Never push a local key to the server.
+    _activate_account_profile(cfg, label="Administrator",
+                              role="administrator")
     cfg["grading_admin_token"] = token.strip()
     cfg["teacher_id"] = ""
     cfg["teacher_email"] = ""
     cfg["openrouter_api_key"] = ""
+    cfg["openrouter_key_last4"] = ""
     _sync_active_profile_from_top(cfg, bump_version=True)
     save_web_config(cfg)
     log_activity("system", "grading admin token saved (Packages page)")
@@ -1925,7 +2124,11 @@ def hw_teacher_register(cfg, invite_code, openrouter_api_key, label="",
     token = resp.get("admin_token")
     teacher_id = resp.get("teacher_id")
     if not token or not teacher_id:
-        raise ValueError("Worker registration did not return a personal token.")
+        raise ValueError("Activation did not finish. Please try again.")
+    _activate_account_profile(
+        cfg, email=resp.get("email") or email_str,
+        label=label or resp.get("email") or email_str,
+        teacher_id=teacher_id)
     cfg["grading_admin_token"] = token
     cfg["teacher_id"] = teacher_id
     cfg["teacher_email"] = resp.get("email") or email_str
@@ -1959,12 +2162,17 @@ def hw_teacher_login(cfg, email, password, device_label="", post_fn=None):
     token = resp.get("admin_token")
     teacher_id = resp.get("teacher_id")
     if not token or not teacher_id:
-        raise ValueError("Sign-in did not return an access token.")
+        raise ValueError("Sign-in did not finish. Please try again.")
+    _activate_account_profile(
+        cfg, email=resp.get("email") or email_str,
+        label=resp.get("email") or email_str, teacher_id=teacher_id)
     cfg["grading_admin_token"] = token
     cfg["teacher_id"] = teacher_id
     cfg["teacher_email"] = resp.get("email") or email_str
-    # Wipe any stale local OpenRouter key; Worker already holds this teacher's encrypted key.
+    # The server already holds this teacher's key, so no local copy
+    # is kept. The masked ending saved for this account is kept.
     cfg["openrouter_api_key"] = ""
+    cfg.pop("openrouter_key_last4", None)
     _sync_active_profile_from_top(cfg, bump_version=True)
     save_web_config(cfg)
     log_activity("system", f"teacher signed in ({teacher_id})")
@@ -2012,11 +2220,15 @@ def hw_teacher_reset_password(cfg, email, reset_code, new_password, device_label
     token = resp.get("admin_token")
     teacher_id = resp.get("teacher_id")
     if not token or not teacher_id:
-        raise ValueError("Password reset did not return a new access token.")
+        raise ValueError("Password reset did not finish. Please try again.")
+    _activate_account_profile(
+        cfg, email=resp.get("email") or email_str,
+        label=resp.get("email") or email_str, teacher_id=teacher_id)
     cfg["grading_admin_token"] = token
     cfg["teacher_id"] = teacher_id
     cfg["teacher_email"] = resp.get("email") or email_str
     cfg["openrouter_api_key"] = ""
+    cfg.pop("openrouter_key_last4", None)
     _sync_active_profile_from_top(cfg, bump_version=True)
     save_web_config(cfg)
     log_activity("system", f"teacher password reset completed ({teacher_id})")
@@ -2028,6 +2240,7 @@ def hw_teacher_update_key(cfg, openrouter_api_key=None, clear=False, post_fn=Non
     _ensure_grading_profiles(cfg)
     if clear:
         cfg["openrouter_api_key"] = ""
+        cfg["openrouter_key_last4"] = ""
         _sync_active_profile_from_top(cfg, bump_version=True)
         save_web_config(cfg)
         log_activity("system", "OpenRouter API key removed (Packages page)")
