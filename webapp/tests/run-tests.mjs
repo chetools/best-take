@@ -2355,6 +2355,37 @@ await test('homework: page wiring shows the homework section at the top as text 
   assert.ok(!main.includes('homeworkBox.innerHTML'), 'homework box is never filled with HTML');
 });
 
+await test('homework preview: wide container, author line breaks preserved', () => {
+  const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const box = index.match(/#homeworkBox \{([^}]*)\}/);
+  assert.ok(box, 'homework preview box has its own CSS rule');
+  const cap = box[1].match(/max-width:\s*(\d+)px/);
+  assert.ok(cap, 'homework preview box declares a px max-width cap');
+  const capPx = Number(cap[1]);
+  assert.ok(capPx >= 760 && capPx <= 880,
+    'homework preview cap is within 760-880px, got ' + capPx);
+  assert.ok(/width:\s*100%/.test(box[1]), 'homework preview fills the card width');
+  assert.ok(/box-sizing:\s*border-box/.test(box[1]), 'cap includes padding and border');
+  assert.ok(/overflow-wrap:\s*break-word/.test(box[1]),
+    'long unwrapped words wrap inside the card');
+  const para = index.match(/#homeworkBox p \{([^}]*)\}/);
+  assert.ok(para, 'homework preview paragraphs have their own CSS rule');
+  assert.ok(/white-space:\s*pre-wrap/.test(para[1]),
+    'single author newlines render as line breaks (pre-wrap)');
+  assert.ok(/overflow-wrap:\s*break-word/.test(para[1]),
+    'paragraph text wraps at the container width');
+  // Render path: blocks split on blank lines only, and each block is
+  // inserted verbatim, so a single newline inside a block survives.
+  assert.ok(main.includes('homework.split(/\\n\\s*\\n/)'),
+    'homework splits on blank lines only, never on single newlines');
+  assert.ok(main.includes('para.textContent = block'),
+    'each homework block is inserted verbatim, newlines included');
+  const block = 'first line\nsecond line';
+  assert.deepEqual(block.split(/\n\s*\n/), [block],
+    'a single newline does not split a homework block');
+});
+
 await test('sha256sync: published vectors and agreement with node crypto', () => {
   const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, '0')).join('');
   assert.equal(hex(sha256Bytes('')),
