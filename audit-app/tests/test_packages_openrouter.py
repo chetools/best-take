@@ -132,7 +132,7 @@ class TestPackagesOpenRouter(unittest.TestCase):
 
 
     def test_model_get_set_close_and_stale_gate(self):
-        self.assertEqual(web.APP_VERSION, "v92")
+        self.assertEqual(web.APP_VERSION, "v93")
         cfg = dict(web.DEFAULTS)
         cfg["grading_admin_token"] = "tok_test"
         orig_admin = web.worker_admin
