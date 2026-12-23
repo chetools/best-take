@@ -631,7 +631,7 @@ def main():
     # 8b. Video wall: page, data, Range media serving, download guard.
     status, wall = call("GET", "/wall", raw=True)
     check(status == 200 and b"Video Wall" in wall and b"master scrub" in wall
-          and b"Play all" in wall, "video wall page serves")
+          and b'id="playpause"' in wall, "video wall page serves")
     # v26 (teacher's rule): an error appears beside the control
     # that was used, in the part of the window on screen — the
     # api() pages move their one error element next to the last
@@ -3774,7 +3774,7 @@ def main():
           and b"if(k.playing){ if(k.audible){ claimAudio(v);"
           in wall40
           and b"function syncHoverTranscript" in wall40
-          and b"else { syncHoverTranscript();" in wall40
+          and b"else { updateMaster(); syncHoverTranscript();" in wall40
           and b"if(body && body.clientHeight===0) return;"
           in wall40
           and b'HOVER.lastAct=-1;' in wall40,
@@ -3844,7 +3844,7 @@ def main():
           "starts-blank behaviour)")
     check(b"reconcileWall([zv])" in wall40
           and b"playAfterSeek(zv)" in wall40
-          and b"wasPlaying=!v.paused || !!v._autoplay" in wall40,
+          and b"wasPlaying=(!v.paused || !!v._autoplay)" in wall40,
           "v61/v69: the reconciler also watches the zoom "
           "video while the zoom view is open (the v61 "
           "watchdog's beat, kept), its opening play waits "

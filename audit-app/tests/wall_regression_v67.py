@@ -275,7 +275,7 @@ async def run(page):
                [s for s in st if not (s["dur"] and abs(s["frac"] - 0.26) <= 0.06 and s["vw"] > 0)]))
 
     # ---- P2: Play all, sustained ----
-    await page.click("#playall")
+    await page.click("#playpause")
     await page.wait_for_timeout(3000)
     before = {s["id"]: s["t"] for s in await page.evaluate(STATE_JS)}
     await page.wait_for_timeout(12000)
@@ -313,7 +313,7 @@ async def run(page):
         return handler
 
     # ---- E1: fatal error during a rebuild (no target, no intent) ----
-    await page.click("#pauseall")
+    await page.click("#playpause")
     await page.wait_for_timeout(600)
     st = await page.evaluate(STATE_JS)
     victim = st[5]
@@ -350,7 +350,7 @@ async def run(page):
     # The victim must itself be playing; the whole wall
     # need not be (on v66 the E1 victim is already dead —
     # that is E1's failure, not E2's precondition).
-    await page.click("#playall")
+    await page.click("#playpause")
     st, okp = await wait_until(
         page, """st => st.length >= 3 && !st[2].paused && st[2].rs >= 2""",
         45, "victim2-playing")
@@ -393,7 +393,7 @@ async def run(page):
            "again once its fetches heal (v66: stranded — the "
            "intent branch needs a duration the error destroyed)",
            "" if ok else await digest(page, victim2["id"]))
-    await page.click("#pauseall")
+    await page.click("#playpause")
 
 
 async def main():

@@ -200,7 +200,7 @@ async def run(page, demo_names):
            "hover panel and the transcript block is priv-barred",
            json.dumps(priv))
     await page.mouse.move(5, 5)
-    await page.click("#pauseall")
+    await page.click("#playpause")
     await page.evaluate(
         "() => localStorage.setItem('ta-privacy-v1', '0')")
     await page.reload()
@@ -220,7 +220,7 @@ async def run(page, demo_names):
     n = len(st)
 
     # ---- Phase A: fraction-true group playback ----
-    await page.click("#playall")
+    await page.click("#playpause")
     await page.wait_for_timeout(3000)
     samples = []
     for _ in range(12):
