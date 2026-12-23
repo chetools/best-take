@@ -498,7 +498,9 @@ def main():
     check(all(b'id="' + i + b'"' in dash_v29 for i in
               (b"thflt_student", b"thflt_course", b"thflt_date",
                b"thflt_grade", b"thflt_marks", b"thflt_exam",
-               b"fattempts", b"freset", b"fcount"))
+               b"thflt_attempt", b"freset", b"fcount"))
+          and b'id="fltbar"' not in dash_v29
+          and b'id="fattempts"' not in dash_v29
           and b"function arrangeS" in dash_v29
           and b">Submission <" in dash_v29,
           "dashboard carries the v29 select/sort/filter/group "
@@ -2521,7 +2523,7 @@ def main():
     status, dash33 = call("GET", "/", raw=True)
     check(status == 200
           and all(b'id="' + i + b'"' in dash33 for i in
-                  (b"fattempts", b"selcount", b"selview", b"selclear",
+                  (b"thflt_attempt", b"selcount", b"selview", b"selclear",
                    b"marksmenubtn", b"marksmenu", b"copymarksbtn",
                    b"exportmarksbtn", b"selinvert"))
           and b'class="selbox"' in dash33
@@ -2530,8 +2532,8 @@ def main():
           and b'class="attrow"' in dash33
           and b"previous attempt(s) not downloaded" in dash33,
           "dashboard carries the selection ticks, the View "
-          "selected button, the Attempts control and the attempt "
-          "row rendering (v33)")
+          "selected button, the Attempt column filter and the "
+          "attempt row rendering (v33/P20)")
     status, wall33 = call("GET", "/wall", raw=True)
     check(status == 200
           and b'id="selbar"' in wall33
@@ -4368,13 +4370,13 @@ def main():
     check(b"max-width:1280px" in dash63
           and b"max-width:1280px" in web.PACKAGES_PAGE.encode(),
           "v90: dashboard and Packages cap width at 1280px")
-    check(b'colspan="9"' in dash63 and b'colspan="8"' in dash63,
-          "group rows span all 9 columns and attempt-note rows "
-          "span 8 beside their empty cell")
+    check(b'colspan="10"' in dash63 and b'colspan="9"' in dash63,
+          "group rows span all 10 columns and attempt-note rows "
+          "span 9 beside their empty cell (P20 Attempt column)")
     check(b"<colgroup>" in dash63
           and b"#substbl{table-layout:fixed}" in dash63
-          and dash63.count(b"<col ") + dash63.count(b"<col>") == 9,
-          "submissions table carries a 9-column colgroup with "
+          and dash63.count(b"<col ") + dash63.count(b"<col>") == 10,
+          "submissions table carries a 10-column colgroup with "
           "fixed layout")
     _gi = dash63.find(b"Composite score out of 10")
     check(_gi != -1

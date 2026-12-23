@@ -225,7 +225,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
 
-            # 1. Dashboard (/) layout, width, zero-Test-Student, 9-column Excel UX
+            # 1. Dashboard (/) layout, width, zero-Test-Student, 10-column Excel UX
             page.goto(f"{self.app_url}/", wait_until="networkidle")
             _wait(page, "() => document.querySelector('#subs tr')")
 
@@ -251,24 +251,33 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             self.assertIn("Devon Brooks (Demo)", body_txt)
             self.assertIn("Priya Nair (Demo)", body_txt)
 
-            # Verify 9 columns including dedicated Course and Marks columns
+            # Verify 10 columns including dedicated Course, Attempt and Marks columns
             headers = [th.inner_text().strip() for th in page.locator("#substbl thead th").all()]
-            self.assertEqual(len(headers), 9, f"Expected 9 columns, got {headers}")
+            self.assertEqual(len(headers), 10, f"Expected 10 columns, got {headers}")
             self.assertIn("Student", headers[1])
             self.assertIn("Course", headers[2])
             self.assertIn("Submission", headers[3])
-            self.assertIn("Checks", headers[4])
-            self.assertIn("Grade", headers[5])
-            self.assertIn("Marks", headers[6])
-            self.assertIn("Examined", headers[7])
-            self.assertIn("Warnings", headers[8])
+            self.assertIn("Attempt", headers[4])
+            self.assertIn("Checks", headers[5])
+            self.assertIn("Grade", headers[6])
+            self.assertIn("Marks", headers[7])
+            self.assertIn("Examined", headers[8])
+            self.assertIn("Warnings", headers[9])
+            # P20: no top filter row / Latest-attempt dropdown / pills;
+            # count + Reset ride in the single-row actions toolbar.
+            self.assertEqual(page.locator("#fltbar").count(), 0)
+            self.assertEqual(page.locator("#fattempts").count(), 0)
+            self.assertEqual(page.locator("#fltchips").count(), 0)
+            self.assertEqual(page.locator("#selbar2 #fcount").count(), 1)
+            self.assertEqual(page.locator("#selbar2 #freset").count(), 1)
+            self.assertEqual(page.locator("#selbar2 #marksmenubtn").count(), 1)
 
             # Verify default sort is Student A -> Z
             names_order = [a.inner_text().strip() for a in page.locator("#subs a.stuname").all()]
             self.assertEqual(names_order, sorted(names_order, key=str.lower))
 
             # Verify Marks column shows Maya's mark pill
-            marks_pills = page.locator("#subs td:nth-child(7) a.mark-pill")
+            marks_pills = page.locator("#subs td:nth-child(8) a.mark-pill")
             self.assertGreaterEqual(marks_pills.count(), 1, "Marks column should show seeded mark pill")
 
             # Verify Excel Course popover opens, has search & checkboxes, and CLOSES on scroll (never floats!)
@@ -292,7 +301,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             self.assertEqual(page.locator("#subs a.stuname").count(), 6)
 
             # Verify 500ms-delay hover tooltip opens UPWARD (above header, never covering rows below)
-            grade_th = page.locator("#substbl thead th").nth(5)
+            grade_th = page.locator("#substbl thead th").nth(6)
             grade_th.evaluate("el => el.scrollIntoView({block: 'center'})")
             page.wait_for_timeout(200)
             th_box = grade_th.bounding_box()
@@ -322,13 +331,50 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             _dom_click(page.locator('#colpop .cp-grp[data-grp="course"]'))
             page.wait_for_timeout(100)
             self.assertGreaterEqual(page.locator("#subs tr.grouprow").count(), 1, "Group by course should render group headers")
-            self.assertIn("Grouped by: Course", page.locator("#fltchips").inner_text())
+            # No removable pill: grouping shows on the header badge
+            # and the Course filter button carries the active state.
+            self.assertEqual(page.locator("#fltchips").count(), 0)
             self.assertTrue(page.locator("#thgrp_course").is_visible())
+            self.assertIn("active", page.locator("#thflt_course").get_attribute("class") or "")
             _dom_click(page.locator("#cp_crs_inv"))
             page.wait_for_timeout(100)
             _dom_click(page.locator("#cp_clr"))
             page.wait_for_timeout(100)
             self.assertEqual(page.locator("#subs tr.grouprow").count(), 0)
+
+            # P20 Course popover: one-click Clear / All courses at the top
+            _dom_click(page.locator("#thflt_course"))
+            _wait(page, "() => !document.getElementById('colpop').hidden", timeout=3000)
+            self.assertTrue(page.locator("#cp_crs_clearall").is_visible())
+            self.assertLess(page.locator("#cp_crs_clearall").bounding_box()["y"],
+                            page.locator("#cp_crs_q").bounding_box()["y"])
+            _dom_click(page.locator("#colpop .cp-course").first)
+            page.wait_for_timeout(100)
+            self.assertIn("active", page.locator("#thflt_course").get_attribute("class") or "")
+            _dom_click(page.locator("#cp_crs_clearall"))
+            page.wait_for_timeout(100)
+            self.assertEqual(page.locator("#colpop .cp-course:checked").count(), 0)
+            self.assertNotIn("active", page.locator("#thflt_course").get_attribute("class") or "")
+            _dom_click(page.locator("#cp_done"))
+
+            # P20 Attempt popover: Latest only default (quiet header),
+            # ticking a number switches it off, re-enabling clears ticks
+            self.assertNotIn("active", page.locator("#thflt_attempt").get_attribute("class") or "")
+            _dom_click(page.locator("#thflt_attempt"))
+            _wait(page, "() => !document.getElementById('colpop').hidden", timeout=3000)
+            self.assertTrue(page.locator("#cp_att_latest").is_checked())
+            self.assertGreaterEqual(page.locator("#colpop .cp-att").count(), 1)
+            _dom_click(page.locator("#colpop .cp-att").first)
+            page.wait_for_timeout(500)
+            self.assertFalse(page.locator("#cp_att_latest").is_checked())
+            self.assertIn("active", page.locator("#thflt_attempt").get_attribute("class") or "")
+            _dom_click(page.locator("#cp_att_latest"))
+            page.wait_for_timeout(100)
+            self.assertTrue(page.locator("#cp_att_latest").is_checked())
+            self.assertEqual(page.locator("#colpop .cp-att:checked").count(), 0)
+            self.assertNotIn("active", page.locator("#thflt_attempt").get_attribute("class") or "")
+            _dom_click(page.locator("#cp_done"))
+            page.wait_for_timeout(100)
 
             # Verify Invert ticks flips row checkboxes
             _dom_click(page.locator("#subs .selbox").first)
@@ -347,7 +393,7 @@ class TestPlaywrightTeacherE2E(unittest.TestCase):
             _dom_click(page.locator("#selclear"))
 
             # Verify clicking a Marks pill opens /wall?focus=...&open=marks with marks visible AND Time marks expanded
-            marks_pills = page.locator("#subs td:nth-child(7) a.mark-pill")
+            marks_pills = page.locator("#subs td:nth-child(8) a.mark-pill")
             self.assertIn("open=marks", marks_pills.first.get_attribute("href") or "")
             _dom_click(marks_pills.first)
             _wait(page, "() => { const z = document.getElementById('zoom'); return z && !z.hidden && z.getBoundingClientRect().height > 0; }")

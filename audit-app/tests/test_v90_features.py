@@ -689,8 +689,9 @@ class TestV90TeacherUXAndAutoVideoFixes(unittest.TestCase):
         self.assertNotIn("max-width:1760px", page_html)
         self.assertIn("position:fixed", page_html[page_html.index("#spinner{"):page_html.index("#spinner{")+180])
 
-        # 9-column table with dedicated Course & Marks columns + upward tooltip + scroll close
+        # 10-column table with dedicated Course, Attempt & Marks columns + upward tooltip + scroll close
         self.assertIn('id="thflt_course"', page_html)
+        self.assertIn('id="thflt_attempt"', page_html)
         self.assertIn('id="thflt_marks"', page_html)
         self.assertIn('id="coltip"', page_html)
         self.assertIn("initColTooltips()", page_html)
