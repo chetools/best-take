@@ -314,7 +314,22 @@
 // primary database (binding DB). Other semester databases are not
 // queried.
 
-const SERVICE_VERSION = "2.20.0";
+// 2.21.0: Phase 0 billing and multi-device teacher sign-in. Grading
+// fails closed when a package has no owner (the shared
+// OPENROUTER_API_KEY is never a grading fallback; it remains only
+// for the master-only model probe). Package names are owned:
+// creating under a name another teacher owns is refused 409, and
+// duplicate/version queries are scoped to the caller's ownership.
+// Teachers may register a university email + password (PBKDF2-
+// SHA256, 100k iterations), sign in on several devices (one hashed
+// token per device in teacher_tokens), and reset a password with a
+// single-use code that expires in 24 hours; five failed sign-ins
+// lock the account for 15 minutes. Revoking a teacher kills every
+// device token in one batch and closes their open packages. A
+// one-case trial endpoint runs a single calibration case through
+// the Worker, billed to the signed-in teacher's stored key.
+// Migration: migrate_2210.sql (primary database).
+const SERVICE_VERSION = "2.21.0";
 const FORMAT_V = "2";
 const CLAIM_MINUTES = 15;
 // Proof of work (2.9.0, replaced in 2.10.0). The 2.9.0 form was
@@ -1638,28 +1653,46 @@ function renderOpenRouterCritique(parsed) {
 }
 
 async function recordGradingTelemetry(db, row) {
+  const values = [
+    row.job_id,
+    row.pkg,
+    row.model ?? null,
+    row.prompt_tokens ?? null,
+    row.completion_tokens ?? null,
+    row.cached_tokens ?? null,
+    row.cost ?? null,
+    row.latency_ms ?? null,
+    row.status,
+    row.error_code ?? null,
+    row.created_at,
+  ];
   try {
+    // 2.21.0: owner_id records who was billed. A semester database
+    // that has not had migrate_2210.sql applied yet has no such
+    // column; fall back to the pre-2.21.0 insert there.
     await db.prepare(
       "INSERT OR REPLACE INTO grading_telemetry " +
-        "(job_id, pkg, model, prompt_tokens, completion_tokens, cached_tokens, cost, latency_ms, status, error_code, created_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "(job_id, pkg, model, prompt_tokens, completion_tokens, cached_tokens, cost, latency_ms, status, error_code, created_at, owner_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-      .bind(
-        row.job_id,
-        row.pkg,
-        row.model ?? null,
-        row.prompt_tokens ?? null,
-        row.completion_tokens ?? null,
-        row.cached_tokens ?? null,
-        row.cost ?? null,
-        row.latency_ms ?? null,
-        row.status,
-        row.error_code ?? null,
-        row.created_at,
-      )
+      .bind(...values, row.owner_id ?? null)
       .run();
   } catch (err) {
-    console.error("grading_telemetry write failed:", err);
+    if (!/no column named owner_id/i.test(String(err?.message || err))) {
+      console.error("grading_telemetry write failed:", err);
+      return;
+    }
+    try {
+      await db.prepare(
+        "INSERT OR REPLACE INTO grading_telemetry " +
+          "(job_id, pkg, model, prompt_tokens, completion_tokens, cached_tokens, cost, latency_ms, status, error_code, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(...values)
+        .run();
+    } catch (err2) {
+      console.error("grading_telemetry write failed:", err2);
+    }
   }
 }
 
@@ -1712,12 +1745,13 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
     ...(providerOrder.length ? { order: providerOrder } : {}),
   };
 
-  let apiKey = String(env.OPENROUTER_API_KEY || "").trim();
+  // 2.21.0 fail-closed billing: grading is billed only to the package
+  // owner's stored key. A package with no owner (master-created or
+  // legacy) does not fall back to the shared OPENROUTER_API_KEY; it
+  // fails below as missing_api_key until an owner is assigned. The
+  // shared key remains only for the master-only model probe.
+  let apiKey = "";
   if (pkgRow && pkgRow.owner_id) {
-    // 2.20.0 fail-closed billing: a package with an owner must be billed
-    // only to that teacher's stored key. Clear the shared key first so a
-    // missing, revoked or empty teacher row never falls back to it.
-    apiKey = "";
     if (env.KEY_ENCRYPTION_SECRET) {
       try {
         const tRow = await findTeacherById(env, db, pkgRow.owner_id);
@@ -1740,6 +1774,7 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
       status: "failed",
       error_code: "missing_api_key",
       created_at: new Date().toISOString(),
+      owner_id: pkgRow?.owner_id ?? null,
     });
     return;
   }
@@ -1882,6 +1917,7 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
       status: "ready",
       error_code: null,
       created_at: t,
+      owner_id: pkgRow?.owner_id ?? null,
     });
   } catch (err) {
     const code = err?.name === "AbortError"
@@ -1901,6 +1937,7 @@ async function gradeJobViaOpenRouter(env, db, job, pkgRow) {
       status: "failed",
       error_code: code,
       created_at: new Date().toISOString(),
+      owner_id: pkgRow?.owner_id ?? null,
     });
   } finally {
     clearTimeout(timer);
@@ -3332,6 +3369,17 @@ async function resolveAdminCaller(request, env, db) {
   if (db) {
     try {
       const tokenSha = await sha256Hex(token);
+      // 2.21.0: a signed-in device token (teacher_tokens, primary
+      // database) resolves to its teacher; revocation is checked on
+      // the teacher row, so a revoked teacher's devices all fail
+      // even before their token rows are deleted.
+      const device = await findTeacherByDeviceTokenSha(env, tokenSha);
+      if (device && !device.revoked_at) {
+        return { role: "teacher", teacher_id: device.teacher_id, label: device.label || "", email: device.email || "" };
+      }
+      if (device && device.revoked_at) {
+        return { error: json({ error: "teacher revoked" }, 401) };
+      }
       const row = await findTeacherByTokenSha(env, db, tokenSha);
       if (row && !row.revoked_at) {
         return { role: "teacher", teacher_id: row.teacher_id, label: row.label || "" };
@@ -3396,12 +3444,128 @@ async function handleAdminModelPost(request, env) {
   return json({ ok: true, active_model: model, probe_ok: true, probe_latency_ms: probeLatencyMs });
 }
 
+
+// ---------------------------------------------------------------
+// 2.21.0: university email + password sign-in, multi-device tokens,
+// password reset codes. Passwords are hashed with PBKDF2-SHA256
+// (100,000 iterations, Web Crypto) and a fresh random salt per
+// password; device tokens and reset codes are stored only as
+// SHA-256 hashes, matching teachers.token_sha256. No email is sent:
+// a reset code is issued by the master administrator and relayed
+// to the teacher out of band.
+const PBKDF2_ITERATIONS = 100000;
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const RESET_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function normalizeEmail(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function validEmail(email) {
+  return email.length >= 3 && email.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function pbkdf2Hex(password, saltHex) {
+  const key = await crypto.subtle.importKey(
+    "raw", enc(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(saltHex),
+      iterations: PBKDF2_ITERATIONS },
+    key, 256);
+  return bytesToHex(new Uint8Array(bits));
+}
+
+async function makePasswordRecord(password) {
+  const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  return { password_hash: await pbkdf2Hex(password, salt), password_salt: salt };
+}
+
+async function verifyPassword(password, row) {
+  if (!row || !row.password_hash || !row.password_salt) return false;
+  const candidate = await pbkdf2Hex(password, row.password_salt);
+  return timingSafeEqual(candidate, row.password_hash);
+}
+
+const TEACHER_AUTH_COLUMNS =
+  "teacher_id, label, email, password_hash, password_salt, " +
+  "failed_attempts, locked_until, reset_code_hash, " +
+  "reset_code_expires_at, revoked_at, openrouter_key_enc";
+
+async function findTeacherByEmail(env, email) {
+  if (!env.DB || typeof env.DB.prepare !== "function") return null;
+  try {
+    return await env.DB.prepare(
+      `SELECT ${TEACHER_AUTH_COLUMNS} FROM teachers WHERE lower(email) = ?`,
+    ).bind(email).first();
+  } catch {
+    return null; // pre-2.21.0 database: no email sign-in yet
+  }
+}
+
+async function findTeacherAuthById(env, teacherId) {
+  if (!env.DB || typeof env.DB.prepare !== "function") return null;
+  try {
+    return await env.DB.prepare(
+      `SELECT ${TEACHER_AUTH_COLUMNS} FROM teachers WHERE teacher_id = ?`,
+    ).bind(teacherId).first();
+  } catch {
+    return null;
+  }
+}
+
+async function findTeacherByDeviceTokenSha(env, tokenSha) {
+  if (!env.DB || typeof env.DB.prepare !== "function") return null;
+  let device = null;
+  try {
+    device = await env.DB.prepare(
+      "SELECT teacher_id FROM teacher_tokens WHERE token_sha256 = ?",
+    ).bind(tokenSha).first();
+  } catch {
+    return null; // pre-2.21.0 database: no device tokens yet
+  }
+  if (!device) return null;
+  const row = await findTeacherAuthById(env, device.teacher_id);
+  if (row) return row;
+  // The teacher row may predate the email columns; fall back to the
+  // plain lookup so the device still resolves (and revocation is
+  // still honoured).
+  return findTeacherById(env, null, device.teacher_id);
+}
+
+// Issue one device token. Returns the raw token (shown once, to the
+// signing-in device only); only its hash is stored. Throws when the
+// teacher_tokens table is missing so callers can fail closed.
+async function issueDeviceToken(env, teacherId, deviceLabel) {
+  const raw = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+  const tokenSha = await sha256Hex(raw);
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO teacher_tokens (token_sha256, teacher_id, device_label, created_at, last_used_at) " +
+      "VALUES (?, ?, ?, ?, ?)",
+  ).bind(tokenSha, teacherId,
+    typeof deviceLabel === "string" ? deviceLabel.trim().slice(0, 80) : "",
+    nowIso, nowIso).run();
+  return raw;
+}
+
+function normalizeResetCode(value) {
+  return typeof value === "string"
+    ? value.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+}
+
 async function handleTeacherRegister(request, env) {
   if (!env.TEACHER_INVITE_CODE) {
     return json({ error: "teacher invite code not configured" }, 500);
-  }
-  if (!env.KEY_ENCRYPTION_SECRET) {
-    return json({ error: "key encryption secret not configured" }, 500);
   }
   const badDb = requireDb(env);
   if (badDb) return badDb;
@@ -3413,12 +3577,40 @@ async function handleTeacherRegister(request, env) {
   if (!invite || !timingSafeEqual(invite, env.TEACHER_INVITE_CODE)) {
     return json({ error: "invalid invite code" }, 401);
   }
+  // 2.21.0: an email + password may be registered in the same step.
+  // The invite code still gates registration; the OpenRouter key is
+  // optional on the email path (it can be saved after signing in),
+  // and stays required on the original invite-only path.
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === "string" ? body.password : "";
+  const emailPath = email !== "" || password !== "";
+  if (emailPath) {
+    if (!validEmail(email)) {
+      return json({ error: "a valid university email address is required" }, 400);
+    }
+    if (password.length < 10 || password.length > 256) {
+      return json({ error: "password must be at least 10 characters" }, 400);
+    }
+    if (await findTeacherByEmail(env, email)) {
+      return json({ error: "an account with this email address already exists" }, 409);
+    }
+  }
   const orKey = typeof body.openrouter_api_key === "string" ? body.openrouter_api_key.trim() : "";
-  if (!orKey || orKey.length > 256) {
+  if (!emailPath && (!orKey || orKey.length > 256)) {
     return json({ error: "valid openrouter_api_key is required" }, 400);
   }
-  if (!(await validateOpenRouterKey(orKey, env))) {
-    return json({ error: "openrouter_api_key rejected by OpenRouter" }, 400);
+  if (orKey && orKey.length > 256) {
+    return json({ error: "valid openrouter_api_key is required" }, 400);
+  }
+  let keyEnc = null;
+  if (orKey) {
+    if (!env.KEY_ENCRYPTION_SECRET) {
+      return json({ error: "key encryption secret not configured" }, 500);
+    }
+    if (!(await validateOpenRouterKey(orKey, env))) {
+      return json({ error: "openrouter_api_key rejected by OpenRouter" }, 400);
+    }
+    keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
   }
   const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) : "";
   const cur = await currentDb(env);
@@ -3428,8 +3620,39 @@ async function handleTeacherRegister(request, env) {
   const rawTokenBytes = crypto.getRandomValues(new Uint8Array(32));
   const adminToken = bytesToHex(rawTokenBytes);
   const tokenSha = await sha256Hex(adminToken);
-  const keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
   const nowIso = new Date().toISOString();
+
+  if (emailPath) {
+    const record = await makePasswordRecord(password);
+    try {
+      await env.DB.prepare(
+        "INSERT INTO teachers (teacher_id, label, token_sha256, openrouter_key_enc, created_at, updated_at, " +
+          "email, password_hash, password_salt, failed_attempts) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+      )
+        .bind(teacherId, label, tokenSha, keyEnc, nowIso, nowIso,
+          email, record.password_hash, record.password_salt)
+        .run();
+    } catch (err) {
+      const msg = String(err?.message || err);
+      if (/UNIQUE constraint failed/i.test(msg)) {
+        return json({ error: "an account with this email address already exists" }, 409);
+      }
+      if (/no column named|no such column/i.test(msg)) {
+        return json({ error: "email sign-in is not set up on this server yet" }, 503);
+      }
+      throw err;
+    }
+    // The first device token is the token just minted; registering
+    // it as a device row makes sign-out and revocation cover it.
+    try {
+      await env.DB.prepare(
+        "INSERT INTO teacher_tokens (token_sha256, teacher_id, device_label, created_at, last_used_at) " +
+          "VALUES (?, ?, ?, ?, ?)",
+      ).bind(tokenSha, teacherId, "", nowIso, nowIso).run();
+    } catch { /* teacher row exists; legacy token still resolves */ }
+    return json({ teacher_id: teacherId, admin_token: adminToken, label, email });
+  }
 
   await env.DB.prepare(
     "INSERT INTO teachers (teacher_id, label, token_sha256, openrouter_key_enc, created_at, updated_at) " +
@@ -3437,8 +3660,195 @@ async function handleTeacherRegister(request, env) {
   )
     .bind(teacherId, label, tokenSha, keyEnc, nowIso, nowIso)
     .run();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO teacher_tokens (token_sha256, teacher_id, device_label, created_at, last_used_at) " +
+        "VALUES (?, ?, ?, ?, ?)",
+    ).bind(tokenSha, teacherId, "", nowIso, nowIso).run();
+  } catch { /* pre-2.21.0 database: legacy token only */ }
 
   return json({ teacher_id: teacherId, admin_token: adminToken, label });
+}
+
+// 2.21.0: email + password sign-in. Each sign-in mints a new device
+// token, so the same teacher can stay signed in on several devices;
+// signing out or revocation kills tokens individually or all at
+// once. Five wrong passwords lock the account for 15 minutes; a
+// correct password clears the count. Unknown email and wrong
+// password answer identically (and cost one PBKDF2 run either way).
+async function handleTeacherLogin(request, env) {
+  const badDb = requireDb(env);
+  if (badDb) return badDb;
+  const body = await readJson(request, 10000);
+  if (!body || typeof body !== "object") {
+    return json({ error: "invalid request body" }, 400);
+  }
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!validEmail(email) || !password || password.length > 256) {
+    return json({ error: "email address or password is incorrect" }, 401);
+  }
+  const row = await findTeacherByEmail(env, email);
+  if (!row || !row.password_hash) {
+    await pbkdf2Hex(password, "00".repeat(16)); // equalise timing
+    return json({ error: "email address or password is incorrect" }, 401);
+  }
+  const now = Date.now();
+  if (row.locked_until && Date.parse(row.locked_until) > now) {
+    return json({
+      error: "this account is locked after too many failed sign-ins; try again later",
+      locked_until: row.locked_until,
+    }, 429);
+  }
+  if (!(await verifyPassword(password, row))) {
+    // Count this failure with a compare-and-swap on the stored
+    // count, retrying against the fresh row when a parallel guess
+    // counted first, so concurrent guessing cannot slip past the
+    // lock by all writing the same count.
+    let lockedUntil = null;
+    let current = row;
+    for (let attempt = 0; attempt < 20 && current; attempt++) {
+      const failures = (Number(current.failed_attempts) || 0) + 1;
+      lockedUntil = failures >= LOGIN_MAX_FAILURES
+        ? new Date(now + LOGIN_LOCK_MS).toISOString() : null;
+      let changes = 0;
+      try {
+        const r = await env.DB.prepare(
+          "UPDATE teachers SET failed_attempts = ?, locked_until = ?, updated_at = ? " +
+            "WHERE teacher_id = ? AND failed_attempts = ?",
+        ).bind(failures, lockedUntil, new Date(now).toISOString(),
+          row.teacher_id, Number(current.failed_attempts) || 0).run();
+        changes = (r && r.meta && r.meta.changes) || 0;
+      } catch { break; /* counting is best-effort; refusal stands */ }
+      if (changes) break;
+      current = await findTeacherByEmail(env, email);
+      if (current && current.locked_until &&
+          Date.parse(current.locked_until) > now) {
+        lockedUntil = current.locked_until;
+        break;
+      }
+    }
+    if (lockedUntil) {
+      return json({
+        error: "this account is locked after too many failed sign-ins; try again later",
+        locked_until: lockedUntil,
+      }, 429);
+    }
+    return json({ error: "email address or password is incorrect" }, 401);
+  }
+  if (row.revoked_at) {
+    return json({ error: "teacher revoked" }, 401);
+  }
+  let adminToken;
+  try {
+    adminToken = await issueDeviceToken(env, row.teacher_id, body.device_label);
+  } catch {
+    return json({ error: "email sign-in is not set up on this server yet" }, 503);
+  }
+  try {
+    await env.DB.prepare(
+      "UPDATE teachers SET failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE teacher_id = ?",
+    ).bind(new Date(now).toISOString(), row.teacher_id).run();
+  } catch { /* a stale failure count only shortens the next lockout */ }
+  return json({
+    teacher_id: row.teacher_id,
+    admin_token: adminToken,
+    label: row.label || "",
+    email,
+  });
+}
+
+// 2.21.0: sign out this device only. A legacy shared token is
+// rotated to an undisclosed hash, which signs out every device
+// still using that shared token (device tokens are unaffected).
+async function handleTeacherLogout(request, env) {
+  const cur = await currentDb(env);
+  const caller = await resolveAdminCaller(request, env, cur ? cur.db : env.DB);
+  if (caller.error) return caller.error;
+  if (caller.role !== "teacher") {
+    return json({ error: "only a signed-in teacher can sign out here" }, 400);
+  }
+  const tokenSha = await sha256Hex(extractAdminToken(request));
+  try {
+    await env.DB.prepare(
+      "DELETE FROM teacher_tokens WHERE token_sha256 = ? AND teacher_id = ?",
+    ).bind(tokenSha, caller.teacher_id).run();
+  } catch { /* pre-2.21.0 database */ }
+  // The registration token is stored both as a device token and as
+  // the legacy teachers.token_sha256; rotate the legacy hash too
+  // whenever the presented token matches it, or the signed-out
+  // token would keep resolving through the legacy path.
+  const rotated = await sha256Hex(
+    bytesToHex(crypto.getRandomValues(new Uint8Array(32))));
+  for (const cand of teacherDbCandidates(env, cur ? cur.db : null)) {
+    try {
+      await cand.prepare(
+        "UPDATE teachers SET token_sha256 = ?, updated_at = ? WHERE teacher_id = ? AND token_sha256 = ?",
+      ).bind(rotated, new Date().toISOString(), caller.teacher_id, tokenSha).run();
+    } catch { /* no teachers table in this database */ }
+  }
+  return json({ ok: true, teacher_id: caller.teacher_id });
+}
+
+// 2.21.0: set a new password with a master-issued reset code. The
+// code is single-use (cleared on success), expires 24 hours after
+// issue, and is stored only as a hash. Success signs out every
+// device. A revoked teacher cannot reset (409).
+async function handleTeacherResetPassword(request, env) {
+  const badDb = requireDb(env);
+  if (badDb) return badDb;
+  const body = await readJson(request, 10000);
+  if (!body || typeof body !== "object") {
+    return json({ error: "invalid request body" }, 400);
+  }
+  const email = normalizeEmail(body.email);
+  const code = normalizeResetCode(body.reset_code);
+  const password = typeof body.new_password === "string" ? body.new_password : "";
+  if (!validEmail(email) || !code) {
+    return json({ error: "the reset code is invalid or has expired" }, 400);
+  }
+  if (password.length < 10 || password.length > 256) {
+    return json({ error: "password must be at least 10 characters" }, 400);
+  }
+  const row = await findTeacherByEmail(env, email);
+  if (row && row.revoked_at) {
+    return json({ error: "this teacher account has been revoked" }, 409);
+  }
+  const codeHash = await sha256Hex(code);
+  if (!row || !row.reset_code_hash ||
+      !timingSafeEqual(codeHash, row.reset_code_hash) ||
+      !row.reset_code_expires_at ||
+      Date.parse(row.reset_code_expires_at) <= Date.now()) {
+    return json({ error: "the reset code is invalid or has expired" }, 400);
+  }
+  const record = await makePasswordRecord(password);
+  const rotated = await sha256Hex(
+    bytesToHex(crypto.getRandomValues(new Uint8Array(32))));
+  const nowIso = new Date().toISOString();
+  const stmts = [
+    env.DB.prepare(
+      "UPDATE teachers SET password_hash = ?, password_salt = ?, " +
+        "reset_code_hash = NULL, reset_code_expires_at = NULL, " +
+        "failed_attempts = 0, locked_until = NULL, token_sha256 = ?, " +
+        "updated_at = ? WHERE teacher_id = ? AND reset_code_hash = ?",
+    ).bind(record.password_hash, record.password_salt, rotated,
+      nowIso, row.teacher_id, codeHash),
+    env.DB.prepare(
+      "DELETE FROM teacher_tokens WHERE teacher_id = ?",
+    ).bind(row.teacher_id),
+  ];
+  let results;
+  if (typeof env.DB.batch === "function") {
+    results = await env.DB.batch(stmts);
+  } else {
+    results = [];
+    for (const stmt of stmts) results.push(await stmt.run());
+  }
+  const changed = (results[0] && results[0].meta && results[0].meta.changes) || 0;
+  if (!changed) {
+    return json({ error: "the reset code is invalid or has expired" }, 400);
+  }
+  return json({ ok: true, teacher_id: row.teacher_id });
 }
 
 async function handleTeacherUpdateKey(request, env) {
@@ -3458,13 +3868,19 @@ async function handleTeacherUpdateKey(request, env) {
   const orKey = body && typeof body.openrouter_api_key === "string"
     ? body.openrouter_api_key.trim()
     : "";
-  if (!orKey || orKey.length > 256) {
+  // 2.21.0: {clear: true} removes the stored key, so grading and
+  // trials stop billing it. Without this, removing the key in the
+  // audit app only removed the local copy.
+  const clearing = !!(body && body.clear === true);
+  if (!clearing && (!orKey || orKey.length > 256)) {
     return json({ error: "valid openrouter_api_key is required" }, 400);
   }
-  if (!(await validateOpenRouterKey(orKey, env))) {
+  if (!clearing && !(await validateOpenRouterKey(orKey, env))) {
     return json({ error: "openrouter_api_key rejected by OpenRouter" }, 400);
   }
-  const keyEnc = await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
+  const keyEnc = clearing
+    ? null
+    : await encryptSecret(env.KEY_ENCRYPTION_SECRET, orKey);
   const nowIso = new Date().toISOString();
   // 2.20.0: the primary database is the teachers home; update it first,
   // and fall back to the current-semester database when the row lives
@@ -3494,14 +3910,23 @@ async function handleAdminTeachersList(request, env) {
   }
   const seen = new Map();
   for (const cand of teacherDbCandidates(env, cur ? cur.db : null)) {
+    let rows = null;
     try {
       const res = await cand.prepare(
-        "SELECT teacher_id, label, revoked_at, created_at, updated_at FROM teachers",
+        "SELECT teacher_id, label, email, revoked_at, created_at, updated_at FROM teachers",
       ).all();
-      for (const row of (res.results || [])) {
-        if (!seen.has(row.teacher_id)) seen.set(row.teacher_id, row);
-      }
-    } catch { /* no teachers table in this database */ }
+      rows = res.results || [];
+    } catch {
+      try {
+        const res = await cand.prepare(
+          "SELECT teacher_id, label, revoked_at, created_at, updated_at FROM teachers",
+        ).all();
+        rows = (res.results || []).map((r) => ({ ...r, email: null }));
+      } catch { /* no teachers table in this database */ }
+    }
+    for (const row of rows || []) {
+      if (!seen.has(row.teacher_id)) seen.set(row.teacher_id, row);
+    }
   }
   return json([...seen.values()]);
 }
@@ -3514,17 +3939,107 @@ async function handleAdminTeacherRevoke(request, env, teacherId) {
     return json({ error: "only master admin can revoke teachers" }, 403);
   }
   const nowIso = new Date().toISOString();
+  // 2.21.0: revocation kills every credential in one batch per
+  // database — the teacher row is marked revoked, the legacy shared
+  // token is rotated to an undisclosed hash, any reset code is
+  // cleared, and every device token row is deleted. A database
+  // without the 2.21.0 columns/table falls back to the plain
+  // revoked_at update so legacy rows still revoke.
   let changed = 0;
   for (const cand of teacherDbCandidates(env, cur ? cur.db : null)) {
+    const rotated = await sha256Hex(
+      bytesToHex(crypto.getRandomValues(new Uint8Array(32))));
+    const full = [
+      cand.prepare(
+        "UPDATE teachers SET revoked_at = ?, updated_at = ?, token_sha256 = ?, " +
+          "reset_code_hash = NULL, reset_code_expires_at = NULL WHERE teacher_id = ?",
+      ).bind(nowIso, nowIso, rotated, teacherId),
+      cand.prepare(
+        "DELETE FROM teacher_tokens WHERE teacher_id = ?",
+      ).bind(teacherId),
+    ];
+    try {
+      let results;
+      if (typeof cand.batch === "function") {
+        results = await cand.batch(full);
+      } else {
+        results = [];
+        for (const stmt of full) results.push(await stmt.run());
+      }
+      if (results[0] && results[0].meta && results[0].meta.changes) {
+        changed += results[0].meta.changes;
+      }
+      continue;
+    } catch { /* pre-2.21.0 database: fall through to the plain update */ }
     try {
       const r = await cand.prepare(
-        "UPDATE teachers SET revoked_at = ?, updated_at = ? WHERE teacher_id = ?",
-      ).bind(nowIso, nowIso, teacherId).run();
+        "UPDATE teachers SET revoked_at = ?, updated_at = ?, token_sha256 = ? WHERE teacher_id = ?",
+      ).bind(nowIso, nowIso, rotated, teacherId).run();
       if (r && r.meta && r.meta.changes) changed += r.meta.changes;
     } catch { /* no teachers table / no revoked_at column in this database */ }
   }
   if (!changed) return json({ error: "teacher not found" }, 404);
-  return json({ ok: true, teacher_id: teacherId, revoked_at: nowIso });
+  // Close the teacher's open packages in the current-semester
+  // database so students stop creating jobs that can no longer be
+  // graded. This cannot be atomic with the primary-database batch
+  // above; it runs after revocation, so a failure here leaves the
+  // teacher revoked (grading already fails closed) with packages
+  // still open, and packages_closed reports null.
+  let packagesClosed = null;
+  if (cur && cur.db) {
+    try {
+      const r = await cur.db.prepare(
+        "UPDATE packages SET status = ? WHERE owner_id = ? AND status = ?",
+      ).bind("closed", teacherId, "open").run();
+      packagesClosed = (r && r.meta && r.meta.changes) || 0;
+    } catch { /* packages table without owner_id: nothing to close */ }
+  }
+  return json({
+    ok: true, teacher_id: teacherId, revoked_at: nowIso,
+    packages_closed: packagesClosed,
+  });
+}
+
+// 2.21.0: master-issued password reset code. The code is returned
+// once, stored only as a hash, expires in 24 hours, and is cleared
+// on use. A revoked teacher cannot be issued a code (409); no email
+// is sent — the administrator relays the code to the teacher.
+async function handleAdminTeacherResetCode(request, env, teacherId) {
+  const cur = await currentDb(env);
+  const caller = await resolveAdminCaller(request, env, cur ? cur.db : env.DB);
+  if (caller.error) return caller.error;
+  if (caller.role !== "master") {
+    return json({ error: "only master admin can reset teacher passwords" }, 403);
+  }
+  const row = await findTeacherAuthById(env, teacherId);
+  if (!row) {
+    const legacy = await findTeacherById(env, cur ? cur.db : null, teacherId);
+    if (!legacy) return json({ error: "teacher not found" }, 404);
+    if (legacy.revoked_at) {
+      return json({ error: "this teacher account has been revoked" }, 409);
+    }
+    return json({
+      error: "this teacher has no email sign-in to reset",
+    }, 400);
+  }
+  if (row.revoked_at) {
+    return json({ error: "this teacher account has been revoked" }, 409);
+  }
+  if (!row.email) {
+    return json({ error: "this teacher has no email sign-in to reset" }, 400);
+  }
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const raw = [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+  const code = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+  const expiresAt = new Date(Date.now() + RESET_CODE_TTL_MS).toISOString();
+  await env.DB.prepare(
+    "UPDATE teachers SET reset_code_hash = ?, reset_code_expires_at = ?, updated_at = ? WHERE teacher_id = ?",
+  ).bind(await sha256Hex(raw), expiresAt, new Date().toISOString(), teacherId).run();
+  return json({
+    ok: true, teacher_id: teacherId, email: row.email,
+    reset_code: code, expires_at: expiresAt,
+  });
 }
 
 async function handlePackageCreate(request, env) {
@@ -3562,18 +4077,34 @@ async function handlePackageCreate(request, env) {
   const db = cur.db;
   const ownerId = caller.role === "teacher" ? caller.teacher_id : null;
   const contentSha256 = await sha256Hex(body.text);
-  const dupe = await db.prepare(
-    "SELECT version FROM packages WHERE pkg = ? AND content_sha256 = ?",
+  // 2.21.0: a package name belongs to one owner (the master account
+  // is the null owner). Student links resolve by name alone, so a
+  // second teacher creating under the same name would hijack the
+  // newest-open resolution and its billing; refuse it 409. The
+  // duplicate-text and version queries are scoped to the caller's
+  // ownership (owner_id IS ? matches NULL for the master).
+  const crossOwner = await db.prepare(
+    "SELECT version FROM packages WHERE pkg = ? AND owner_id IS NOT ?",
   )
-    .bind(body.pkg_name, contentSha256)
+    .bind(body.pkg_name, ownerId)
+    .first();
+  if (crossOwner) {
+    return json({
+      error: "a package with this name already belongs to another teacher",
+    }, 409);
+  }
+  const dupe = await db.prepare(
+    "SELECT version FROM packages WHERE pkg = ? AND content_sha256 = ? AND owner_id IS ?",
+  )
+    .bind(body.pkg_name, contentSha256, ownerId)
     .first();
   if (dupe) {
     return json({ error: "identical package text already stored" }, 409);
   }
   const maxRow = await db.prepare(
-    "SELECT MAX(version) AS max_version FROM packages WHERE pkg = ?",
+    "SELECT MAX(version) AS max_version FROM packages WHERE pkg = ? AND owner_id IS ?",
   )
-    .bind(body.pkg_name)
+    .bind(body.pkg_name, ownerId)
     .first();
   let version = (maxRow && maxRow.max_version ? maxRow.max_version : 0) + 1;
   const createdAt = new Date().toISOString();
@@ -3599,22 +4130,12 @@ async function handlePackageCreate(request, env) {
     } catch (err) {
       const msg = String(err?.message || err);
       if (/no column named owner_id/i.test(msg)) {
-        await db.prepare(
-          "INSERT INTO packages (pkg, version, text, content_sha256, status, " +
-            "trial_json, override_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-          .bind(
-            body.pkg_name,
-            version,
-            body.text,
-            contentSha256,
-            "draft",
-            null,
-            null,
-            createdAt,
-          )
-          .run();
-        break;
+        // 2.21.0: never create a silently ownerless package — it
+        // would grade against nobody's key and fail closed. The
+        // owner_id column has existed since 2.18.0; its absence is
+        // a server setup error, reported as such.
+        console.error("packages.owner_id column missing:", err);
+        return json({ error: "package storage is not set up on this server yet" }, 500);
       }
       if (!/UNIQUE constraint failed/i.test(msg)) {
         console.error("package creation INSERT failed:", err);
@@ -3623,18 +4144,28 @@ async function handlePackageCreate(request, env) {
       if (attempt >= 1) {
         return json({ error: "package version conflict" }, 409);
       }
-      const dupeNow = await db.prepare(
-        "SELECT version FROM packages WHERE pkg = ? AND content_sha256 = ?",
+      const crossNow = await db.prepare(
+        "SELECT version FROM packages WHERE pkg = ? AND owner_id IS NOT ?",
       )
-        .bind(body.pkg_name, contentSha256)
+        .bind(body.pkg_name, ownerId)
+        .first();
+      if (crossNow) {
+        return json({
+          error: "a package with this name already belongs to another teacher",
+        }, 409);
+      }
+      const dupeNow = await db.prepare(
+        "SELECT version FROM packages WHERE pkg = ? AND content_sha256 = ? AND owner_id IS ?",
+      )
+        .bind(body.pkg_name, contentSha256, ownerId)
         .first();
       if (dupeNow) {
         return json({ error: "identical package text already stored" }, 409);
       }
       const maxNow = await db.prepare(
-        "SELECT MAX(version) AS max_version FROM packages WHERE pkg = ?",
+        "SELECT MAX(version) AS max_version FROM packages WHERE pkg = ? AND owner_id IS ?",
       )
-        .bind(body.pkg_name)
+        .bind(body.pkg_name, ownerId)
         .first();
       version = (maxNow && maxNow.max_version ? maxNow.max_version : 0) + 1;
     }
@@ -3845,6 +4376,236 @@ async function handlePackageStatus(request, env, pkgId) {
   return json(await packageMeta(db, updated));
 }
 
+
+// 2.21.0: one-case calibration trial, proxied by the Worker and
+// billed to the signed-in teacher's stored OpenRouter key (never the
+// shared key, never another teacher's). Exactly one case runs per
+// request: the audit app sends the three cases as three requests.
+// The generation and grading payloads, case prompts, and pass gates
+// match audit-app/web.py hw_package_trial_openrouter, so a case run
+// here scores the same as the same case run from the audit app.
+const TRIAL_CASES = {
+  case1_mastered: {
+    prompt: "Write a short, spoken-style student whiteboard explanation (with [mm:ss] timestamps, ~200-300 words) demonstrating complete mastery using ONLY the homework description and lecture portions below. Return only the transcript.",
+    gate: (g) => g.completeness === 5 && g.accuracy === 5,
+  },
+  case2_violation: {
+    prompt: "Write a short, spoken-style student whiteboard explanation (with [mm:ss] timestamps, ~200-300 words) that is otherwise mastered BUT contains EXACTLY ONE deliberate physical-invariant violation (wrong sign, broken balance, bound error, or wrong definition). Return only the transcript.",
+    gate: (g) => (g.completeness < 5 || g.accuracy < 5) && (g.points || []).some(
+      (pt) => String(pt?.socratic_probe || "").trim().endsWith("?")),
+  },
+  case3_borderline: {
+    prompt: "Write a short, spoken-style student whiteboard explanation (with [mm:ss] timestamps, ~200-300 words) complete and correct in substance, with one minor ASR sound-alike word and one isolated slip immediately self-corrected. Return only the transcript.",
+    gate: (g) => g.completeness === 5 && g.accuracy === 5,
+  },
+};
+
+async function handleTeacherTrial(request, env) {
+  const badDb = requireDb(env);
+  if (badDb) return badDb;
+  const cur = await currentDb(env);
+  if (!cur) return json({ error: "database not configured" }, 500);
+  const caller = await resolveAdminCaller(request, env, cur.db);
+  if (caller.error) return caller.error;
+  if (caller.role !== "teacher") {
+    return json({
+      error: "sign in with a teacher account to run a trial; " +
+        "trials are billed to that teacher's OpenRouter key",
+    }, 403);
+  }
+  const body = await readJson(request, 4000000);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ error: "invalid request body" }, 400);
+  }
+  if (Array.isArray(body.cases) || Array.isArray(body.case)) {
+    return json({ error: "send one trial case at a time" }, 400);
+  }
+  const caseId = typeof body.case === "string" ? body.case : "";
+  const trialCase = TRIAL_CASES[caseId];
+  if (!trialCase) {
+    return json({ error: "unknown trial case" }, 400);
+  }
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text || text.length > MAX_PACKAGE_CHARS) {
+    return json({ error: "package text is required" }, 400);
+  }
+  const hwMatch = /## Homework description\s*([\s\S]*?)(?=\r?\n## )/.exec(text);
+  const lecMatch = /## Lecture transcript portions[^\n]*\s*([\s\S]*?)(?=\r?\n## )/.exec(text);
+  if (!hwMatch || !lecMatch) {
+    return json({
+      error: "package must include '## Homework description' and " +
+        "'## Lecture transcript portions' sections",
+    }, 400);
+  }
+  let model = await getActiveOpenRouterModel(env);
+  if (body.model !== undefined && body.model !== null && body.model !== "") {
+    if (typeof body.model !== "string" ||
+        !getAllowedOpenRouterModels(env).includes(body.model.trim())) {
+      return json({ error: "model is not in the curated allowlist" }, 400);
+    }
+    model = body.model.trim();
+  }
+  // Bill only the signed-in teacher's stored key.
+  let apiKey = "";
+  if (env.KEY_ENCRYPTION_SECRET) {
+    try {
+      const tRow = await findTeacherById(env, cur.db, caller.teacher_id);
+      if (tRow && !tRow.revoked_at && tRow.openrouter_key_enc) {
+        apiKey = await decryptSecret(env.KEY_ENCRYPTION_SECRET, tRow.openrouter_key_enc);
+      }
+    } catch (err) {
+      console.error("trial key decrypt failed:", caller.teacher_id, err?.message || err);
+      apiKey = "";
+    }
+  }
+  if (!apiKey) {
+    return json({
+      error: "save your OpenRouter key first before running a trial",
+    }, 400);
+  }
+  // Rate cap: at most 30 trial cases per teacher per hour (ten
+  // full 3-case trials), counted from grading telemetry. A stolen
+  // device token cannot drain the teacher's key unboundedly.
+  try {
+    const since = Date.now() - 60 * 60 * 1000;
+    const recent = await cur.db.prepare(
+      "SELECT pkg, created_at FROM grading_telemetry WHERE owner_id = ?",
+    ).bind(caller.teacher_id).all();
+    const trialCount = (recent.results || []).filter((r) =>
+      typeof r.pkg === "string" && r.pkg.startsWith("trial:") &&
+      Date.parse(r.created_at) > since).length;
+    if (trialCount >= 30) {
+      return json({
+        error: "too many trial cases in the last hour; try again later",
+      }, 429);
+    }
+  } catch { /* pre-2.21.0 telemetry without owner_id: no cap data */ }
+  const sourceOnly =
+    `## Homework description\n${hwMatch[1].trim()}\n\n` +
+    `## Lecture transcript portions\n${lecMatch[1].trim()}`;
+  const fetchFn = (env && typeof env.__fetch === "function") ? env.__fetch : globalThis.fetch;
+  const startMs = Date.now();
+  const telemetryId = `trial:${caller.teacher_id}:${crypto.randomUUID()}`;
+  let totalCost = 0;
+  const callOpenRouter = async (payload) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120000);
+    try {
+      const res = await fetchFn(OPENROUTER_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://best-take.pages.dev",
+          "X-Title": "Best Take Teacher Audit Trial",
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`openrouter_http_${res.status}`);
+      const raw = await res.json();
+      totalCost += Number(raw?.usage?.cost) || 0;
+      return raw;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  try {
+    const genRaw = await callOpenRouter({
+      model,
+      provider: { data_collection: "deny", allow_fallbacks: true },
+      temperature: 0,
+      seed: 42,
+      max_tokens: 6000,
+      usage: { include: true },
+      messages: [
+        { role: "user", content: `${trialCase.prompt}\n\n${sourceOnly}` },
+      ],
+    });
+    const transcript = String(
+      genRaw?.choices?.[0]?.message?.content || "").trim();
+    if (!transcript) throw new Error("openrouter_empty_transcript");
+    const grdRaw = await callOpenRouter({
+      model,
+      provider: { data_collection: "deny", allow_fallbacks: true },
+      temperature: 0,
+      seed: 42,
+      max_tokens: 24000,
+      usage: { include: true },
+      response_format: OPENROUTER_RESPONSE_SCHEMA,
+      messages: [
+        {
+          role: "system",
+          content: [
+            { type: "text", text: OPENROUTER_SYSTEM_PREAMBLE },
+            {
+              type: "text",
+              text: `<prompt_package>\n${text}\n</prompt_package>`,
+              cache_control: { type: "ephemeral" },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: `<student_transcript>\n${transcript}\n</student_transcript>`,
+        },
+      ],
+    });
+    const content = grdRaw?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+      throw new Error("openrouter_empty_content");
+    }
+    const parsed = JSON.parse(content);
+    const invalid = validateOpenRouterGrade(parsed);
+    if (invalid) throw new Error("openrouter_schema_" + invalid);
+    await recordGradingTelemetry(cur.db, {
+      job_id: telemetryId,
+      pkg: `trial:${caseId}`,
+      model: grdRaw?.model || model,
+      prompt_tokens: grdRaw?.usage?.prompt_tokens ?? null,
+      completion_tokens: grdRaw?.usage?.completion_tokens ?? null,
+      cached_tokens: grdRaw?.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+      cost: totalCost || null,
+      latency_ms: Date.now() - startMs,
+      status: "ready",
+      error_code: null,
+      created_at: new Date().toISOString(),
+      owner_id: caller.teacher_id,
+    });
+    return json({
+      case: caseId,
+      pass: !!trialCase.gate(parsed),
+      completeness: parsed.completeness,
+      accuracy: parsed.accuracy,
+      critique: renderOpenRouterCritique(parsed),
+      points: (parsed.points || []).length,
+      has_probe: (parsed.points || []).some(
+        (pt) => String(pt?.socratic_probe || "").trim().endsWith("?")),
+      injection_flags: parsed.injection_flags || [],
+      text_sha256: await sha256Hex(text),
+      model,
+      cost_usd: Math.round(totalCost * 100000) / 100000,
+    });
+  } catch (err) {
+    const code = err?.name === "AbortError"
+      ? "openrouter_timeout"
+      : String(err?.message || err).slice(0, 120);
+    console.error("trial failed:", caller.teacher_id, caseId, code);
+    await recordGradingTelemetry(cur.db, {
+      job_id: telemetryId,
+      pkg: `trial:${caseId}`,
+      model,
+      cost: totalCost || null,
+      latency_ms: Date.now() - startMs,
+      status: "failed",
+      error_code: code,
+      created_at: new Date().toISOString(),
+      owner_id: caller.teacher_id,
+    });
+    return json({ error: `trial failed: ${code}` }, 502);
+  }
+}
+
 // --------------------------------------------------------------- router
 
 export default {
@@ -3893,6 +4654,18 @@ export default {
     if (request.method === "POST" && path === "/teachers/register") {
       return handleTeacherRegister(request, env);
     }
+    if (request.method === "POST" && path === "/teachers/login") {
+      return handleTeacherLogin(request, env);
+    }
+    if (request.method === "POST" && path === "/teachers/logout") {
+      return handleTeacherLogout(request, env);
+    }
+    if (request.method === "POST" && path === "/teachers/reset-password") {
+      return handleTeacherResetPassword(request, env);
+    }
+    if (request.method === "POST" && path === "/teachers/trial") {
+      return handleTeacherTrial(request, env);
+    }
     if (request.method === "POST" && path === "/teachers/openrouter-key") {
       return handleTeacherUpdateKey(request, env);
     }
@@ -3903,6 +4676,11 @@ export default {
       let tid;
       try { tid = decodeURIComponent(path.slice("/admin/teachers/".length, -"/revoke".length)); } catch { return json({ error: "malformed teacher id" }, 400); }
       return handleAdminTeacherRevoke(request, env, tid);
+    }
+    if (request.method === "POST" && path.startsWith("/admin/teachers/") && path.endsWith("/reset-code")) {
+      let tid;
+      try { tid = decodeURIComponent(path.slice("/admin/teachers/".length, -"/reset-code".length)); } catch { return json({ error: "malformed teacher id" }, 400); }
+      return handleAdminTeacherResetCode(request, env, tid);
     }
     if (request.method === "GET" && path === "/admin/model") {
       return handleAdminModelGet(request, env);

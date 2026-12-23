@@ -206,14 +206,81 @@ class Handler(_web.BaseHTTPRequestHandler):
     def _cfg(self):
         return _web.load_web_config()
 
+    # Routes that act on the signed-in grading account. A tab sends
+    # the account it loaded (X-Profile-Id); when another tab has
+    # since switched accounts, the stale tab is refused with 409
+    # instead of acting as the wrong teacher. Signing in, creating
+    # an account, switching, and reconnecting change or check the
+    # account itself, so they are exempt from the mismatch guard.
+    _ACCOUNT_GUARDED_PREFIXES = ("/api/hw-packages", "/api/admin-teachers")
+    _ACCOUNT_GUARD_EXEMPT = (
+        "/api/hw-packages/login",
+        "/api/hw-packages/reset-password",
+        "/api/hw-packages/register-teacher",
+        "/api/hw-packages/switch-account",
+        "/api/hw-packages/reconnect",
+    )
+    # Changes refused while the active account is view-only.
+    _VIEW_ONLY_BLOCKED = (
+        "/api/settings",
+        "/api/hw-packages/token",
+        "/api/hw-packages/openrouter-key",
+        "/api/hw-packages/model",
+        "/api/hw-packages/close",
+        "/api/hw-packages/trial-run",
+        "/api/hw-packages/publish",
+        "/api/hw-packages/post-canvas",
+        "/api/admin-teachers/revoke",
+        "/api/admin-teachers/reset-password",
+    )
+
+    def _guard_account(self, path, cfg, mutating):
+        """True when the request may proceed; sends the refusal and
+        returns False otherwise."""
+        if not path.startswith(self._ACCOUNT_GUARDED_PREFIXES) \
+                and path not in self._VIEW_ONLY_BLOCKED:
+            return True
+        if path not in self._ACCOUNT_GUARD_EXEMPT:
+            sent = (self.headers.get("x-profile-id") or "").strip()
+            active = cfg.get("active_grading_profile_id") or ""
+            if not active:
+                profile = _web.active_grading_profile(cfg)
+                active = profile["id"] if profile else ""
+            if sent and active and sent != active:
+                self._send(409, {
+                    "error": "This tab is using a different grading "
+                             "account from the account now selected. "
+                             "Refresh this tab before making changes.",
+                    "code": "account_changed",
+                    "active_profile_id": active,
+                })
+                return False
+        if mutating and path in self._VIEW_ONLY_BLOCKED \
+                and _web.grading_profile_is_read_only(cfg):
+            self._send(403, {
+                "error": "This account is view-only on this computer, "
+                         "so changes are turned off. Switch accounts "
+                         "or turn off view-only to make changes.",
+                "code": "view_only",
+            })
+            return False
+        return True
+
+    def _send_error(self, e):
+        status = getattr(e, "status", None)
+        if isinstance(status, int) and 400 <= status <= 599:
+            self._send(status, {"error": str(e)})
+        else:
+            self._send(400, {"error": str(e) if isinstance(e, ValueError)
+                             else f"{type(e).__name__}: {e}"})
+
     def do_GET(self):
         if not self._guard_local():
             return
         try:
             self._get()
         except Exception as e:  # noqa: BLE001 - surface to the page
-            self._send(400, {"error": str(e) if isinstance(e, ValueError)
-                             else f"{type(e).__name__}: {e}"})
+            self._send_error(e)
 
     def _serve_sandbox_file(self, rel_path: str):
         if not _sandbox.sandbox_available():
@@ -252,6 +319,8 @@ class Handler(_web.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         cfg = self._cfg()
+        if not self._guard_account(u.path, cfg, mutating=False):
+            return
         if u.path == "/":
             self._send(200, _web.PAGE, "text/html; charset=utf-8",
                        cache="no-cache")
@@ -263,6 +332,9 @@ class Handler(_web.BaseHTTPRequestHandler):
                        cache="no-cache")
         elif u.path == "/packages":
             self._send(200, _web.PACKAGES_PAGE, "text/html; charset=utf-8",
+                       cache="no-cache")
+        elif u.path == "/admin/teachers":
+            self._send(200, _web.TEACHERS_PAGE, "text/html; charset=utf-8",
                        cache="no-cache")
         elif u.path == "/setup":
             self._send(200, _web.SETUP_PAGE, "text/html; charset=utf-8",
@@ -283,6 +355,8 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(200, _web.hw_packages_model_get(cfg))
         elif u.path == "/api/hw-packages/show":
             self._send(200, _web.hw_package_show(cfg, q["pkg"][0]))
+        elif u.path == "/api/admin-teachers":
+            self._send(200, _web.hw_admin_teachers(cfg))
         elif u.path == "/api/cleanup/inventory":
             self._send(200, _web.cleanup_inventory(cfg))
         elif u.path == "/api/disk-usage":
@@ -456,13 +530,14 @@ class Handler(_web.BaseHTTPRequestHandler):
         try:
             self._post()
         except Exception as e:  # noqa: BLE001
-            self._send(400, {"error": str(e) if isinstance(e, ValueError)
-                             else f"{type(e).__name__}: {e}"})
+            self._send_error(e)
 
     def _post(self):
         u = urllib.parse.urlparse(self.path)
         body = self._body()
         cfg = self._cfg()
+        if not self._guard_account(u.path, cfg, mutating=True):
+            return
         if u.path == "/api/update/check":
             self._send(200, _web.run_update_check(cfg))
         elif u.path == "/api/update/apply":
@@ -539,10 +614,24 @@ class Handler(_web.BaseHTTPRequestHandler):
             if body.get("clear"):
                 cfg["grading_admin_token"] = ""
                 cfg["teacher_id"] = ""
+                profile = _web.active_grading_profile(cfg)
+                if profile is not None:
+                    profile["grading_admin_token"] = ""
+                    profile["teacher_id"] = ""
             elif body.get("grading_admin_token"):
                 if not isinstance(body["grading_admin_token"], str):
                     raise ValueError("the admin token must be text")
                 cfg["grading_admin_token"] = body["grading_admin_token"]
+                # A pasted access code is its own account: it must
+                # not inherit the previous teacher's identity.
+                cfg["teacher_id"] = ""
+                _web._upsert_grading_profile(
+                    cfg, name="Saved access code",
+                    grading_admin_token=body["grading_admin_token"])
+                cfg["teacher_id"] = ""
+                profile = _web.active_grading_profile(cfg)
+                if profile is not None:
+                    profile["teacher_id"] = ""
             else:
                 raise ValueError(
                     "a blank field keeps the saved token — enter the "
@@ -559,7 +648,31 @@ class Handler(_web.BaseHTTPRequestHandler):
                 body.get("invite_code"),
                 body.get("openrouter_api_key"),
                 body.get("label") or "",
+                email=body.get("email") or "",
+                password=body.get("password") or "",
             ))
+        elif u.path == "/api/hw-packages/login":
+            self._send(200, _web.hw_teacher_login(
+                cfg, body.get("email"), body.get("password")))
+        elif u.path == "/api/hw-packages/reset-password":
+            self._send(200, _web.hw_teacher_reset_password(
+                cfg, body.get("email"), body.get("reset_code"),
+                body.get("new_password")))
+        elif u.path == "/api/hw-packages/logout":
+            self._send(200, _web.hw_teacher_logout(cfg))
+        elif u.path == "/api/hw-packages/switch-account":
+            self._send(200, _web.hw_grading_profile_switch(
+                cfg, body.get("profile_id"),
+                read_only=body.get("read_only")))
+        elif u.path == "/api/hw-packages/reconnect":
+            self._send(200, _web.hw_grading_reconnect(
+                cfg, body.get("profile_id")))
+        elif u.path == "/api/admin-teachers/revoke":
+            self._send(200, _web.hw_admin_teacher_revoke(
+                cfg, body.get("teacher_id")))
+        elif u.path == "/api/admin-teachers/reset-password":
+            self._send(200, _web.hw_admin_teacher_reset_code(
+                cfg, body.get("teacher_id")))
         elif u.path == "/api/hw-packages/openrouter-key":
             self._send(200, _web.hw_teacher_update_key(
                 cfg,

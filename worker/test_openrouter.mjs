@@ -18,6 +18,7 @@ function createDb() {
     job_creation_counts: [],
     grading_telemetry: [],
     teachers: [],
+    teacher_tokens: [],
   };
 
   function resolveToken(tok, args, ptr) {
@@ -33,7 +34,17 @@ function createDb() {
     if (!condStr) return true;
     return condStr.split(/\s+AND\s+/i).every((c) => {
       c = c.trim();
-      let m = /^(\w+)\s+IS\s+NOT\s+NULL$/i.exec(c);
+      let m = /^lower\((\w+)\)\s*=\s*(.+)$/i.exec(c);
+      if (m) {
+        const val = resolveToken(m[2], args, ptr);
+        return typeof row[m[1]] === "string" &&
+          row[m[1]].toLowerCase() === val;
+      }
+      m = /^(\w+)\s+IS\s+NOT\s+\?$/i.exec(c);
+      if (m) return (row[m[1]] ?? null) !== args[ptr.i++];
+      m = /^(\w+)\s+IS\s+\?$/i.exec(c);
+      if (m) return (row[m[1]] ?? null) === args[ptr.i++];
+      m = /^(\w+)\s+IS\s+NOT\s+NULL$/i.exec(c);
       if (m) return row[m[1]] !== null && row[m[1]] !== undefined;
       m = /^(\w+)\s+IS\s+NULL$/i.exec(c);
       if (m) return row[m[1]] === null || row[m[1]] === undefined;
@@ -137,6 +148,20 @@ function createDb() {
           throw new Error("UNIQUE constraint failed: index 'jobs_one_per_recording'");
         }
       }
+      if (table === "teachers") {
+        if (tables.teachers.some((r) => r.token_sha256 === row.token_sha256)) {
+          throw new Error("UNIQUE constraint failed: teachers.token_sha256");
+        }
+        if (row.email != null && tables.teachers.some(
+          (r) => typeof r.email === "string" &&
+            r.email.toLowerCase() === String(row.email).toLowerCase())) {
+          throw new Error("UNIQUE constraint failed: index 'teachers_email_lower'");
+        }
+      }
+      if (table === "teacher_tokens" &&
+          tables.teacher_tokens.some((r) => r.token_sha256 === row.token_sha256)) {
+        throw new Error("UNIQUE constraint failed: teacher_tokens.token_sha256");
+      }
       if (table === "packages" && tables.packages.some((r) => r.pkg === row.pkg && r.version === row.version)) {
         throw new Error("UNIQUE constraint failed: packages.pkg, packages.version");
       }
@@ -238,7 +263,7 @@ m1 + m2 = m3 and m1*w1 + m2*w2 = m3*w3.
 Score 0-5 completeness and accuracy.`;
 const PKG_HASH = sha256(PKG_TEXT);
 
-function seedOpenPkg(db) {
+function seedOpenPkg(db, ownerId = null) {
   db._tables.packages.push({
     pkg: "meb-hw1",
     version: 1,
@@ -248,6 +273,38 @@ function seedOpenPkg(db) {
     trial_json: JSON.stringify({ completeness: 5, accuracy: 5 }),
     override_reason: null,
     created_at: new Date().toISOString(),
+    owner_id: ownerId,
+  });
+}
+
+// 2.21.0: grading bills only the package owner's stored key, so the
+// happy-path packages need an owner. Seed one directly, encrypting
+// the key exactly as the Worker does (AES-GCM, SHA-256-derived key
+// from KEY_ENCRYPTION_SECRET, v1:<iv>:<ciphertext> base64url).
+async function seedOwnerTeacher(db, env, teacherId, orKey) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(env.KEY_ENCRYPTION_SECRET));
+  const key = await crypto.subtle.importKey(
+    "raw", digest, { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv }, key, new TextEncoder().encode(orKey));
+  const b64url = (bytes) => Buffer.from(bytes).toString("base64url");
+  db._tables.teachers.push({
+    teacher_id: teacherId,
+    label: "Seeded",
+    token_sha256: sha256("seeded-token-" + teacherId),
+    openrouter_key_enc: `v1:${b64url(iv)}:${b64url(new Uint8Array(ct))}`,
+    revoked_at: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    email: null,
+    password_hash: null,
+    password_salt: null,
+    failed_attempts: 0,
+    locked_until: null,
+    reset_code_hash: null,
+    reset_code_expires_at: null,
   });
 }
 
@@ -263,12 +320,12 @@ const realFetch = globalThis.fetch;
 
 try {
   // 1. Health check reports version 2.20.0 and last_grader_seen_s: 0 in openrouter mode
-  await check("root reports 2.20.0 and last_grader_seen_s=0 in openrouter mode", async () => {
+  await check("root reports 2.21.0 and last_grader_seen_s=0 in openrouter mode", async () => {
     const db = createDb();
     const env = makeEnv(db);
     const { status, data } = await req(env, "GET", "/");
     assert.equal(status, 200);
-    assert.equal(data.version, "2.20.0");
+    assert.equal(data.version, "2.21.0");
     assert.equal(data.active_openrouter_model, "anthropic/claude-sonnet-5.5");
     assert.equal(data.last_grader_seen_s, 0);
   });
@@ -276,8 +333,9 @@ try {
   // 2. Full OpenRouter happy path (no injection flags) + static-prefix contract + C5 verify
   await check("openrouter happy path: static prefix, cache_control, HMAC+C5 verify, telemetry", async () => {
     const db = createDb();
-    seedOpenPkg(db);
     const env = makeEnv(db);
+    await seedOwnerTeacher(db, env, "t_owner", "sk-or-owner-key");
+    seedOpenPkg(db, "t_owner");
     let capturedUrl = null;
     let capturedBody = null;
     globalThis.fetch = async (url, init) => {
@@ -370,8 +428,9 @@ try {
   // 3. Injection flags C5 binding check
   await check("openrouter C5 signs non-empty injection_flags_sha256 and detects tampering", async () => {
     const db = createDb();
-    seedOpenPkg(db);
     const env = makeEnv(db);
+    await seedOwnerTeacher(db, env, "t_owner", "sk-or-owner-key");
+    seedOpenPkg(db, "t_owner");
     const flags = [{ pattern: "instruction override", at: "[01:10]" }];
     globalThis.fetch = async () =>
       new Response(
@@ -422,8 +481,9 @@ try {
   // 4. Seam Hazard 1: OpenRouter 500 -> clean status='failed' -> retry re-queues in place
   await check("openrouter failure sets status=failed and resubmission retries in place", async () => {
     const db = createDb();
-    seedOpenPkg(db);
     const env = makeEnv(db);
+    await seedOwnerTeacher(db, env, "t_owner", "sk-or-owner-key");
+    seedOpenPkg(db, "t_owner");
     let callCount = 0;
     globalThis.fetch = async () => {
       callCount++;
@@ -708,7 +768,9 @@ try {
 
     // (e) Passing probe saves to db_meta and grading picks up the saved model
     {
-      const db = createDb(); seedOpenPkg(db); const env = makeEnv(db);
+      const db = createDb(); const env = makeEnv(db);
+      await seedOwnerTeacher(db, env, "t_owner", "sk-or-owner-key");
+      seedOpenPkg(db, "t_owner");
       globalThis.fetch = async () => validGrade();
       const r = await req(env, "POST", "/admin/model", { model: "deepseek/deepseek-v4.1-flash" }, hdrM);
       assert.equal(r.status, 200);
@@ -740,8 +802,9 @@ try {
   // 8. Single-row /jobs/status (2.19.1, preserved in 2.20.0): no table-wide sweep on status polls
   await check("status poll executes 0 UPDATEs for live jobs and 1 single-row UPDATE on expiry", async () => {
     const db = createDb();
-    seedOpenPkg(db);
     const env = makeEnv(db);
+    await seedOwnerTeacher(db, env, "t_owner", "sk-or-owner-key");
+    seedOpenPkg(db, "t_owner");
     const origPrepare = db.prepare.bind(db);
     let updateCalls = 0;
     db.prepare = (sql) => {
@@ -953,6 +1016,438 @@ try {
       assert.equal(chatCalls.length, 0, mode + ": OpenRouter must not be called (no shared-key fallback)");
       assert.equal(db._tables.jobs[0].status, "failed", mode + ": job must fail closed");
     }
+  });
+
+
+  // 10. 2.21.0: ownerless package fails closed; no shared-key grading.
+  await check("2.21.0: missing owner_id fails closed, telemetry owner null", async () => {
+    const db = createDb(); seedOpenPkg(db, null); const env = makeEnv(db);
+    let called = false;
+    globalThis.fetch = async () => { called = true; throw new Error("must not call OpenRouter"); };
+    const tr = "Steady state mixing tee balance with two aqueous salt streams entering the system.";
+    const job = await req(env, "POST", "/jobs", {
+      pkg: "meb-hw1 v1", pkg_content_sha256: PKG_HASH, transcript: tr,
+      transcript_sha256: sha256(tr), audio_sha256: "9".repeat(64),
+      retrieval_code: "NOOWNER12345", run_id: "run-noowner",
+      versions: { webapp: "1", model: "parakeet", glossary: "v1" },
+    });
+    assert.equal(job.status, 200);
+    await Promise.all(job.pending);
+    assert.equal(called, false, "shared key must never grade an ownerless package");
+    assert.equal(db._tables.jobs[0].status, "failed");
+    assert.equal(db._tables.grading_telemetry[0].error_code, "missing_api_key");
+    assert.equal(db._tables.grading_telemetry[0].owner_id, null);
+  });
+
+  // 11. 2.21.0: package names are owned; cross-teacher create is 409.
+  await check("2.21.0: cross-teacher duplicate pkg 409, owner-scoped versions", async () => {
+    const db = createDb(); const env = makeEnv(db);
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/api/v1/key")) {
+        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+      }
+      throw new Error("unexpected fetch: " + url);
+    };
+    const reg = async (label) => (await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1",
+      openrouter_api_key: "sk-or-" + label, label,
+    })).data;
+    const a = await reg("a"); const b = await reg("b");
+    const hdrA = { "x-admin-token": a.admin_token };
+    const hdrB = { "x-admin-token": b.admin_token };
+    const hdrM = { "x-admin-token": env.ADMIN_TOKEN };
+    const c1 = await req(env, "POST", "/admin/packages",
+      { pkg_name: "shared-name", text: PKG_TEXT }, hdrA);
+    assert.equal(c1.status, 200); assert.equal(c1.data.version, 1);
+    // Another teacher, same name, different text: 409.
+    const cross = await req(env, "POST", "/admin/packages",
+      { pkg_name: "shared-name", text: PKG_TEXT + "\nMore." }, hdrB);
+    assert.equal(cross.status, 409);
+    // Another teacher, same name, identical text: also 409 (no leak
+    // distinguishing identical from different).
+    const crossSame = await req(env, "POST", "/admin/packages",
+      { pkg_name: "shared-name", text: PKG_TEXT }, hdrB);
+    assert.equal(crossSame.status, 409);
+    // Master under a teacher-owned name: 409.
+    const crossMaster = await req(env, "POST", "/admin/packages",
+      { pkg_name: "shared-name", text: PKG_TEXT + "\nMaster." }, hdrM);
+    assert.equal(crossMaster.status, 409);
+    // Owner's own duplicate text: 409; own new text: version 2.
+    const ownDupe = await req(env, "POST", "/admin/packages",
+      { pkg_name: "shared-name", text: PKG_TEXT }, hdrA);
+    assert.equal(ownDupe.status, 409);
+    const c2 = await req(env, "POST", "/admin/packages",
+      { pkg_name: "shared-name", text: PKG_TEXT + "\nVersion two." }, hdrA);
+    assert.equal(c2.status, 200); assert.equal(c2.data.version, 2);
+    // Teacher under a master-owned (null owner) name: 409.
+    const m1 = await req(env, "POST", "/admin/packages",
+      { pkg_name: "master-name", text: PKG_TEXT }, hdrM);
+    assert.equal(m1.status, 200); assert.equal(m1.data.owner_id, null);
+    const crossNull = await req(env, "POST", "/admin/packages",
+      { pkg_name: "master-name", text: PKG_TEXT + "\nTeacher." }, hdrA);
+    assert.equal(crossNull.status, 409);
+    const m2 = await req(env, "POST", "/admin/packages",
+      { pkg_name: "master-name", text: PKG_TEXT + "\nMaster two." }, hdrM);
+    assert.equal(m2.status, 200); assert.equal(m2.data.version, 2);
+  });
+
+  // 12. 2.21.0: email register/login, multi-device, lockout, logout.
+  await check("2.21.0: email sign-in, multi-device tokens, 5-strike lockout, logout", async () => {
+    const db = createDb(); const env = makeEnv(db);
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/api/v1/key")) {
+        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+      }
+      throw new Error("unexpected fetch: " + url);
+    };
+    const reg = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1",
+      email: "Prof.Smith@UC.edu", password: "correct horse battery",
+      label: "Prof Smith",
+    });
+    assert.equal(reg.status, 200);
+    assert.equal(reg.data.email, "prof.smith@uc.edu");
+    const row = db._tables.teachers[0];
+    assert.ok(row.password_hash && row.password_salt, "password stored hashed with salt");
+    assert.ok(!JSON.stringify(row).includes("correct horse"), "no plaintext password at rest");
+    // Duplicate email, different case: 409.
+    const dupe = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1",
+      email: "prof.smith@uc.EDU", password: "another password 1",
+    });
+    assert.equal(dupe.status, 409);
+    // Short password and bad email refused.
+    assert.equal((await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "x@uc.edu", password: "short",
+    })).status, 400);
+    assert.equal((await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "not-an-email",
+      password: "long enough password",
+    })).status, 400);
+    // Two sign-ins = two device tokens, both resolve.
+    const login1 = await req(env, "POST", "/teachers/login", {
+      email: "prof.smith@uc.edu", password: "correct horse battery",
+      device_label: "Office computer",
+    });
+    const login2 = await req(env, "POST", "/teachers/login", {
+      email: "PROF.SMITH@uc.edu", password: "correct horse battery",
+      device_label: "Laptop",
+    });
+    assert.equal(login1.status, 200); assert.equal(login2.status, 200);
+    assert.notEqual(login1.data.admin_token, login2.data.admin_token);
+    for (const tok of [reg.data.admin_token, login1.data.admin_token, login2.data.admin_token]) {
+      const list = await req(env, "GET", "/admin/packages", undefined,
+        { "x-admin-token": tok });
+      assert.equal(list.status, 200, "every device token resolves");
+    }
+    assert.equal(db._tables.teacher_tokens.length, 3);
+    assert.ok(db._tables.teacher_tokens.every(
+      (t) => /^[0-9a-f]{64}$/.test(t.token_sha256)), "device tokens hashed at rest");
+    // Sign out one device; the others keep working.
+    const out = await req(env, "POST", "/teachers/logout", {},
+      { "x-admin-token": login1.data.admin_token });
+    assert.equal(out.status, 200);
+    assert.equal((await req(env, "GET", "/admin/packages", undefined,
+      { "x-admin-token": login1.data.admin_token })).status, 401);
+    assert.equal((await req(env, "GET", "/admin/packages", undefined,
+      { "x-admin-token": login2.data.admin_token })).status, 200);
+    // Unknown email and wrong password answer identically.
+    const unknown = await req(env, "POST", "/teachers/login", {
+      email: "nobody@uc.edu", password: "correct horse battery",
+    });
+    const wrong = await req(env, "POST", "/teachers/login", {
+      email: "prof.smith@uc.edu", password: "wrong password here",
+    });
+    assert.equal(unknown.status, 401); assert.equal(wrong.status, 401);
+    assert.equal(unknown.data.error, wrong.data.error);
+    // Four more wrong passwords (five in all) lock the account; the
+    // correct password is then refused with 429 until the lock ends.
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await req(env, "POST", "/teachers/login", {
+        email: "prof.smith@uc.edu", password: "wrong password here",
+      })).status, 401);
+    }
+    const fifth = await req(env, "POST", "/teachers/login", {
+      email: "prof.smith@uc.edu", password: "wrong password here",
+    });
+    assert.equal(fifth.status, 429);
+    const locked = await req(env, "POST", "/teachers/login", {
+      email: "prof.smith@uc.edu", password: "correct horse battery",
+    });
+    assert.equal(locked.status, 429, "correct password refused while locked");
+    // Lock expiry restores sign-in and clears the failure count.
+    db._tables.teachers[0].locked_until = new Date(Date.now() - 1000).toISOString();
+    const again = await req(env, "POST", "/teachers/login", {
+      email: "prof.smith@uc.edu", password: "correct horse battery",
+    });
+    assert.equal(again.status, 200);
+    assert.equal(db._tables.teachers[0].failed_attempts, 0);
+    assert.equal(db._tables.teachers[0].locked_until, null);
+  });
+
+  // 13. 2.21.0: reset codes — master issue, single use, expiry,
+  // revoked refusal, device kill.
+  await check("2.21.0: reset code lifecycle and revoked-teacher 409", async () => {
+    const db = createDb(); const env = makeEnv(db);
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ data: {} }), { status: 200 });
+    const reg = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "reset@uc.edu",
+      password: "first password 123", label: "Resettable",
+    });
+    assert.equal(reg.status, 200);
+    const tid = reg.data.teacher_id;
+    const hdrM = { "x-admin-token": env.ADMIN_TOKEN };
+    const hdrT = { "x-admin-token": reg.data.admin_token };
+    // Teacher cannot issue their own reset code.
+    assert.equal((await req(env, "POST",
+      `/admin/teachers/${tid}/reset-code`, {}, hdrT)).status, 403);
+    const issued = await req(env, "POST",
+      `/admin/teachers/${tid}/reset-code`, {}, hdrM);
+    assert.equal(issued.status, 200);
+    assert.match(issued.data.reset_code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const row = db._tables.teachers[0];
+    assert.ok(row.reset_code_hash && !row.reset_code_hash.includes(issued.data.reset_code),
+      "reset code hashed at rest");
+    assert.ok(Date.parse(issued.data.expires_at) - Date.now() > 23 * 3600 * 1000,
+      "reset code lasts about 24 hours");
+    // Wrong code refused; right code (lowercase, no dashes) works.
+    assert.equal((await req(env, "POST", "/teachers/reset-password", {
+      email: "reset@uc.edu", reset_code: "AAAA-AAAA-AAAA",
+      new_password: "second password 456",
+    })).status, 400);
+    const reset = await req(env, "POST", "/teachers/reset-password", {
+      email: "reset@uc.edu",
+      reset_code: issued.data.reset_code.toLowerCase().replaceAll("-", ""),
+      new_password: "second password 456",
+    });
+    assert.equal(reset.status, 200);
+    // Single use: the same code never works again.
+    assert.equal((await req(env, "POST", "/teachers/reset-password", {
+      email: "reset@uc.edu", reset_code: issued.data.reset_code,
+      new_password: "third password 789",
+    })).status, 400);
+    // Every old device token is dead; old password dead; new works.
+    assert.equal(db._tables.teacher_tokens.length, 0);
+    assert.equal((await req(env, "GET", "/admin/packages", undefined, hdrT)).status, 401);
+    assert.equal((await req(env, "POST", "/teachers/login", {
+      email: "reset@uc.edu", password: "first password 123",
+    })).status, 401);
+    assert.equal((await req(env, "POST", "/teachers/login", {
+      email: "reset@uc.edu", password: "second password 456",
+    })).status, 200);
+    // Expired code refused.
+    const issued2 = await req(env, "POST",
+      `/admin/teachers/${tid}/reset-code`, {}, hdrM);
+    db._tables.teachers[0].reset_code_expires_at =
+      new Date(Date.now() - 1000).toISOString();
+    assert.equal((await req(env, "POST", "/teachers/reset-password", {
+      email: "reset@uc.edu", reset_code: issued2.data.reset_code,
+      new_password: "third password 789",
+    })).status, 400);
+    // Revoked teacher: issuing and using a code both answer 409.
+    const issued3 = await req(env, "POST",
+      `/admin/teachers/${tid}/reset-code`, {}, hdrM);
+    assert.equal(issued3.status, 200);
+    const rev = await req(env, "POST", `/admin/teachers/${tid}/revoke`, {}, hdrM);
+    assert.equal(rev.status, 200);
+    assert.equal((await req(env, "POST",
+      `/admin/teachers/${tid}/reset-code`, {}, hdrM)).status, 409);
+    assert.equal((await req(env, "POST", "/teachers/reset-password", {
+      email: "reset@uc.edu", reset_code: issued3.data.reset_code,
+      new_password: "third password 789",
+    })).status, 409);
+    assert.equal((await req(env, "POST", "/teachers/login", {
+      email: "reset@uc.edu", password: "second password 456",
+    })).status, 401, "revoked teacher cannot sign in");
+  });
+
+  // 14. 2.21.0: revoke kills device tokens and closes open packages.
+  await check("2.21.0: revoke batch kills tokens and closes open packages", async () => {
+    const db = createDb(); const env = makeEnv(db);
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ data: {} }), { status: 200 });
+    const reg = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "revoke@uc.edu",
+      password: "revoke password 123",
+      openrouter_api_key: "sk-or-revoke-key", label: "Revocable",
+    });
+    assert.equal(reg.status, 200);
+    const login = await req(env, "POST", "/teachers/login", {
+      email: "revoke@uc.edu", password: "revoke password 123",
+    });
+    const hdrT = { "x-admin-token": login.data.admin_token };
+    const created = await req(env, "POST", "/admin/packages",
+      { pkg_name: "revoke-hw", text: PKG_TEXT }, hdrT);
+    assert.equal(created.status, 200);
+    const enc = encodeURIComponent(created.data.pkg);
+    await req(env, "POST", `/admin/packages/${enc}/status`,
+      { status: "trialled", trial: { completeness: 5, accuracy: 5 } }, hdrT);
+    await req(env, "POST", `/admin/packages/${enc}/status`,
+      { status: "open" }, hdrT);
+    assert.equal(db._tables.teacher_tokens.length, 2);
+    const rev = await req(env, "POST",
+      `/admin/teachers/${reg.data.teacher_id}/revoke`, {},
+      { "x-admin-token": env.ADMIN_TOKEN });
+    assert.equal(rev.status, 200);
+    assert.equal(rev.data.packages_closed, 1);
+    assert.equal(db._tables.teacher_tokens.length, 0, "all device tokens deleted");
+    assert.equal(db._tables.packages[0].status, "closed", "open package closed");
+    for (const tok of [reg.data.admin_token, login.data.admin_token]) {
+      assert.equal((await req(env, "GET", "/admin/packages", undefined,
+        { "x-admin-token": tok })).status, 401);
+    }
+    // Unknown teacher still 404.
+    assert.equal((await req(env, "POST",
+      "/admin/teachers/t_missing/revoke", {},
+      { "x-admin-token": env.ADMIN_TOKEN })).status, 404);
+  });
+
+  // 15. 2.21.0: one-case trial endpoint, billed to the teacher.
+  await check("2.21.0: trial endpoint runs one case on the teacher key", async () => {
+    const db = createDb(); const env = makeEnv(db);
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("/api/v1/key")) {
+        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+      }
+      calls.push({ url: String(url), init, body: JSON.parse(init.body) });
+      const isGrade = JSON.stringify(calls[calls.length - 1].body)
+        .includes("response_format");
+      const content = isGrade
+        ? JSON.stringify({
+            completeness: 5, accuracy: 5, points: [],
+            not_penalised: [], how_i_read_it: [], injection_flags: [],
+          })
+        : "[00:01] At steady state total mass in equals total mass out.";
+      return new Response(JSON.stringify({
+        model: "anthropic/claude-haiku-5.5",
+        choices: [{ message: { content } }],
+        usage: { prompt_tokens: 100, completion_tokens: 50, cost: 0.001 },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const reg = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "trial@uc.edu",
+      password: "trial password 123",
+      openrouter_api_key: "sk-or-trial-teacher-key", label: "Trial",
+    });
+    assert.equal(reg.status, 200);
+    const hdrT = { "x-admin-token": reg.data.admin_token };
+    const hdrM = { "x-admin-token": env.ADMIN_TOKEN };
+    const one = await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: PKG_TEXT }, hdrT);
+    assert.equal(one.status, 200);
+    assert.equal(one.data.case, "case1_mastered");
+    assert.equal(one.data.pass, true);
+    assert.equal(one.data.completeness, 5);
+    assert.equal(one.data.text_sha256, PKG_HASH);
+    assert.equal(calls.length, 2, "one generation + one grading call");
+    for (const c of calls) {
+      assert.equal(c.init.headers.Authorization,
+        "Bearer sk-or-trial-teacher-key", "billed to the teacher key");
+    }
+    assert.equal(calls[0].body.max_tokens, 6000);
+    assert.ok(calls[0].body.messages[0].content.includes("complete mastery"));
+    assert.ok(calls[0].body.messages[0].content.includes("## Homework description"));
+    assert.ok(!calls[0].body.messages[0].content.includes("## Grading basis"),
+      "generation sees homework + lecture only");
+    assert.equal(calls[1].body.max_tokens, 24000);
+    assert.equal(calls[1].body.response_format.type, "json_schema");
+    assert.ok(JSON.stringify(calls[1].body).includes("<student_transcript>"));
+    const tel = db._tables.grading_telemetry.at(-1);
+    assert.equal(tel.owner_id, reg.data.teacher_id);
+    assert.equal(tel.pkg, "trial:case1_mastered");
+    // Multi-case payloads, unknown case, master caller, no auth.
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { cases: ["case1_mastered", "case2_violation"], text: PKG_TEXT }, hdrT)).status, 400);
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: ["case1_mastered"], text: PKG_TEXT }, hdrT)).status, 400);
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case9_nope", text: PKG_TEXT }, hdrT)).status, 400);
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: PKG_TEXT }, hdrM)).status, 403);
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: PKG_TEXT })).status, 401);
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: "no sections here" }, hdrT)).status, 400);
+    // Teacher without a saved key cannot trial (no shared fallback).
+    const reg2 = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "nokey@uc.edu",
+      password: "nokey password 123",
+    });
+    assert.equal(reg2.status, 200);
+    const before = calls.length;
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: PKG_TEXT },
+      { "x-admin-token": reg2.data.admin_token })).status, 400);
+    assert.equal(calls.length, before, "no OpenRouter call without a teacher key");
+  });
+
+
+  // 16. Review fixes: registration-token logout, parallel lockout,
+  // stored-key clearing, trial rate cap.
+  await check("2.21.0 review fixes: logout, parallel lockout, key clear, trial cap", async () => {
+    const db = createDb(); const env = makeEnv(db);
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/api/v1/key")) {
+        return new Response(JSON.stringify({ data: {} }), { status: 200 });
+      }
+      throw new Error("unexpected fetch: " + url);
+    };
+    const reg = await req(env, "POST", "/teachers/register", {
+      invite_code: "uc-invite-secret-v1", email: "fix@uc.edu",
+      password: "fix password 12345",
+      openrouter_api_key: "sk-or-fix-key",
+    });
+    assert.equal(reg.status, 200);
+    // Signing out with the registration token kills it for good,
+    // even though it is also the legacy token.
+    const out = await req(env, "POST", "/teachers/logout", {},
+      { "x-admin-token": reg.data.admin_token });
+    assert.equal(out.status, 200);
+    assert.equal((await req(env, "GET", "/admin/packages", undefined,
+      { "x-admin-token": reg.data.admin_token })).status, 401,
+      "registration token must not survive sign-out");
+    // Parallel wrong passwords still engage the lock.
+    const attempts = await Promise.all(Array.from({ length: 8 }, () =>
+      req(env, "POST", "/teachers/login", {
+        email: "fix@uc.edu", password: "wrong password here",
+      })));
+    assert.ok(attempts.some((r) => r.status === 429),
+      "parallel guessing must hit the lockout");
+    assert.ok(db._tables.teachers[0].failed_attempts >= 5,
+      "every parallel failure counted");
+    assert.equal((await req(env, "POST", "/teachers/login", {
+      email: "fix@uc.edu", password: "fix password 12345",
+    })).status, 429);
+    db._tables.teachers[0].locked_until =
+      new Date(Date.now() - 1000).toISOString();
+    db._tables.teachers[0].failed_attempts = 0;
+    const login = await req(env, "POST", "/teachers/login", {
+      email: "fix@uc.edu", password: "fix password 12345",
+    });
+    assert.equal(login.status, 200);
+    // Clearing the stored key stops billing it.
+    const hdr = { "x-admin-token": login.data.admin_token };
+    const cleared = await req(env, "POST", "/teachers/openrouter-key",
+      { clear: true }, hdr);
+    assert.equal(cleared.status, 200);
+    assert.equal(db._tables.teachers[0].openrouter_key_enc, null);
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: PKG_TEXT }, hdr)).status, 400,
+      "no trial billing after the key is removed");
+    // Trial cap: 30 cases in the last hour refuses the next.
+    await req(env, "POST", "/teachers/openrouter-key",
+      { openrouter_api_key: "sk-or-fix-key" }, hdr);
+    for (let i = 0; i < 30; i++) {
+      db._tables.grading_telemetry.push({
+        job_id: "trial:seed:" + i, pkg: "trial:case1_mastered",
+        owner_id: reg.data.teacher_id, status: "ready",
+        created_at: new Date().toISOString(),
+      });
+    }
+    assert.equal((await req(env, "POST", "/teachers/trial",
+      { case: "case1_mastered", text: PKG_TEXT }, hdr)).status, 429);
   });
 
   console.log(`\nALL ${passed} OPENROUTER TESTS PASSED`);

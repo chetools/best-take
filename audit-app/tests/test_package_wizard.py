@@ -163,7 +163,10 @@ class TestPackagesReadOnly(unittest.TestCase):
             "All packages",
             "Student link",
             "copyStudentLink",
-            "Activate with Teacher Invite Code",
+            "Create account with Teacher Invite Code",
+            "Sign in",
+            "University email address",
+            "Manage teachers",
             "Package Editor",
             "OpenRouter",
         ):

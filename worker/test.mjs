@@ -17,7 +17,7 @@ import worker from "./worker.js";
 // fingerprint + transcript hash + run identifier), the spent_tokens
 // primary key and the job_creation_counts primary key.
 function createDb() {
-  const tables = { packages: [], jobs: [], db_meta: [], spent_tokens: [], job_creation_counts: [], grading_telemetry: [] };
+  const tables = { packages: [], jobs: [], db_meta: [], spent_tokens: [], job_creation_counts: [], grading_telemetry: [], teachers: [], teacher_tokens: [] };
 
   function resolveToken(tok, args, ptr) {
     tok = tok.trim();
@@ -32,7 +32,17 @@ function createDb() {
     if (!condStr) return true;
     return condStr.split(/\s+AND\s+/i).every((c) => {
       c = c.trim();
-      let m = /^(\w+)\s+IS\s+NOT\s+NULL$/i.exec(c);
+      let m = /^lower\((\w+)\)\s*=\s*(.+)$/i.exec(c);
+      if (m) {
+        const val = resolveToken(m[2], args, ptr);
+        return typeof row[m[1]] === "string" &&
+          row[m[1]].toLowerCase() === val;
+      }
+      m = /^(\w+)\s+IS\s+NOT\s+\?$/i.exec(c);
+      if (m) return (row[m[1]] ?? null) !== args[ptr.i++];
+      m = /^(\w+)\s+IS\s+\?$/i.exec(c);
+      if (m) return (row[m[1]] ?? null) === args[ptr.i++];
+      m = /^(\w+)\s+IS\s+NOT\s+NULL$/i.exec(c);
       if (m) return row[m[1]] !== null && row[m[1]] !== undefined;
       m = /^(\w+)\s+IS\s+NULL$/i.exec(c);
       if (m) return row[m[1]] === null || row[m[1]] === undefined;

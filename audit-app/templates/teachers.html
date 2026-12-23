@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage Teachers: Teacher Audit</title>
+<style>
+:root{--nav:#141518;--brand:#e00122;--brand-dark:#b8001b;--bg:#f4f5f7;--surface:#ffffff;--surface-2:#f8f9fb;--border:#d8dde4;--ink:#14171c;--ink-2:#4f5866;--ok-bg:#def3e4;--ok-ink:#14532d;--bad-bg:#fde4e4;--bad-ink:#8a1622;--warn-bg:#fef3d6;--warn-ink:#6b4400}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+header{background:var(--nav);color:#fff;padding:14px 20px;border-bottom:3px solid var(--brand)}
+header h1{font-size:19px;margin:0} header p{margin:4px 0 0;font-size:13px;color:#cbd5e1}
+header a{color:#fca5a5;text-decoration:none} header a:hover{text-decoration:underline}
+header .appver{font-size:12px;font-weight:400;opacity:.75}
+main{width:96%;max-width:1280px;margin:0 auto;padding:16px 20px 60px;box-sizing:border-box}
+section{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin:14px 0;box-shadow:0 1px 2px rgba(20,23,28,.04)}
+h2{font-size:16px;margin:0 0 10px}
+button{background:var(--brand);color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:13.5px;font-weight:600;cursor:pointer;margin:4px 6px 4px 0}
+button:hover:not(:disabled){background:var(--brand-dark)}
+button.secondary{background:#eef0f4;color:var(--ink);border:1px solid #c5ccd6;font-weight:500}
+button.danger{background:#991b1b;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid #e5e9ef;padding:7px 8px;text-align:left;vertical-align:top}
+th{background:var(--surface-2);color:var(--ink-2)}
+.badge{display:inline-block;padding:2px 8px;border-radius:9px;font-size:12px;font-weight:600;background:#eef0f4}
+.ok{background:var(--ok-bg);color:var(--ok-ink)}.bad{background:var(--bad-bg);color:var(--bad-ink)}
+.mut{color:var(--ink-2);font-size:12.5px}.err{color:var(--bad-ink);white-space:pre-wrap}
+#spinner{display:none;position:fixed;top:12px;right:18px;z-index:250;pointer-events:none;background:var(--nav);color:#fff;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600}
+.modal-backdrop{display:none;position:fixed;inset:0;background:rgba(20,21,24,.62);z-index:200}
+.modal-backdrop.open{display:flex;align-items:center;justify-content:center;padding:18px}
+.modal{background:var(--surface);border-radius:10px;max-width:560px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.modal h2{margin-top:0}
+.reset-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:700;letter-spacing:1px;background:var(--surface-2);border:1px dashed var(--border);border-radius:8px;padding:12px;text-align:center;margin:12px 0}
+</style></head><body>
+<header><h1>Manage Teachers: Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
+<p><a href="/packages">← Back to homework packages</a> · Main administrator only.</p></header>
+<main>
+<p id="spinner">Working…</p><p id="globalerr" class="err"></p>
+<section><h2>Teachers</h2>
+<p class="mut">Every teacher who has created a grading account. <strong>Revoke access</strong> signs the teacher out everywhere, stops their grading, and closes their open homework packages. <strong>Reset password</strong> gives you a one-time code to pass to the teacher; it works for 24 hours and can be used once.</p>
+<p><button class="secondary" id="refreshBtn">Refresh list</button> <span id="listresult" class="mut"></span></p>
+<table><thead><tr><th>Name</th><th>University email</th><th>Status</th><th>Account created</th><th>Actions</th></tr></thead>
+<tbody id="teachers"></tbody></table>
+</section>
+</main>
+
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+    <p id="modalButtons" style="margin-top:16px"></p>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let TEACHERS=[], lastFocus=null;
+async function api(path, body){
+  $("spinner").style.display="block"; $("globalerr").textContent="";
+  try{
+    const headers={"content-type":"application/json"};
+    const tabAccount=sessionStorage.getItem("gradingAccountId");
+    if(tabAccount) headers["X-Profile-Id"]=tabAccount;
+    const r=await fetch(path,{method:body?"POST":"GET",headers,
+      body:body?JSON.stringify(body):undefined});
+    const j=await r.json();
+    if(!r.ok){ const err=new Error(j.error||("HTTP "+r.status));
+      err.code=j.code||""; err.status=r.status; throw err; }
+    return j;
+  }catch(e){ $("globalerr").textContent=String(e.message||e); throw e; }
+  finally{ $("spinner").style.display="none"; }
+}
+function esc(s){return String(s??"").replace(/[&<>\"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function fmtDate(iso){
+  if(!iso) return "";
+  const d=new Date(iso);
+  return isNaN(d)?String(iso):d.toLocaleDateString(undefined,
+    {year:"numeric",month:"short",day:"numeric"});
+}
+function render(){
+  const tb=$("teachers");
+  if(!TEACHERS.length){
+    tb.innerHTML='<tr><td colspan="5" class="mut">No teacher accounts yet.</td></tr>';
+    return;
+  }
+  tb.innerHTML=TEACHERS.map((t,i)=>{
+    const revoked=!!t.revoked_at;
+    const status=revoked
+      ? '<span class="badge bad">Revoked '+esc(fmtDate(t.revoked_at))+"</span>"
+      : '<span class="badge ok">Active</span>';
+    const actions=revoked
+      ? '<span class="mut">No actions available</span>'
+      : '<button class="secondary" onclick="askReset('+i+')">Reset password</button>'
+        +'<button class="danger" onclick="askRevoke('+i+')">Revoke access</button>';
+    return "<tr><td>"+esc(t.label||"Not set")+"</td><td>"+esc(t.email||"Not set")
+      +"</td><td>"+status+"</td><td>"+esc(fmtDate(t.created_at))
+      +"</td><td>"+actions+"</td></tr>";
+  }).join("");
+}
+async function load(){
+  try{
+    TEACHERS=await api("/api/admin-teachers");
+    render();
+    $("listresult").textContent=TEACHERS.length+" teacher account"
+      +(TEACHERS.length===1?"":"s")+".";
+  }catch(e){
+    TEACHERS=[]; render();
+    $("listresult").textContent=(e.status===403)
+      ? "This page is for the main administrator only. Sign in with the main administrator account on the packages page."
+      : "Could not load the teacher list.";
+  }
+}
+function openModal(title, bodyHtml, buttons){
+  lastFocus=document.activeElement;
+  $("modalTitle").textContent=title;
+  $("modalBody").innerHTML=bodyHtml;
+  const host=$("modalButtons");
+  host.innerHTML="";
+  for(const b of buttons){
+    const btn=document.createElement("button");
+    btn.textContent=b.label;
+    if(b.className) btn.className=b.className;
+    btn.onclick=b.onClick;
+    host.appendChild(btn);
+  }
+  $("modalBackdrop").classList.add("open");
+  const first=host.querySelector("button");
+  if(first) first.focus();
+}
+function closeModal(){
+  $("modalBackdrop").classList.remove("open");
+  if(lastFocus && lastFocus.focus) lastFocus.focus();
+}
+$("modalBackdrop").addEventListener("click",e=>{
+  if(e.target===$("modalBackdrop")) closeModal();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape") closeModal();
+});
+function teacherName(t){ return t.label||t.email||"this teacher"; }
+window.askRevoke=i=>{
+  const t=TEACHERS[i];
+  openModal("Revoke access for "+teacherName(t)+"?",
+    "<p>This signs "+esc(teacherName(t))+" out on every computer, "
+    +"stops grading for their packages, and closes their open "
+    +"homework packages so students cannot submit new work. "
+    +"Past grades stay available until they expire.</p>"
+    +"<p>This cannot be undone from this page.</p>",
+    [
+      {label:"Cancel", className:"secondary", onClick:closeModal},
+      {label:"Revoke access", className:"danger", onClick:async ()=>{
+        try{
+          const res=await api("/api/admin-teachers/revoke",
+            {teacher_id:t.teacher_id});
+          closeModal();
+          $("listresult").textContent="Access revoked for "
+            +teacherName(t)+". "
+            +((res.packages_closed===null||res.packages_closed===undefined)
+              ? ""
+              : res.packages_closed+" open package"
+                +(res.packages_closed===1?"":"s")+" closed.");
+          await load();
+        }catch(e){ /* the error line carries it */ }
+      }},
+    ]);
+};
+window.askReset=i=>{
+  const t=TEACHERS[i];
+  if(!t.email){
+    openModal("Reset password for "+teacherName(t),
+      "<p>This teacher has no university email sign-in, so there "
+      +"is no password to reset.</p>",
+      [{label:"Close", className:"secondary", onClick:closeModal}]);
+    return;
+  }
+  openModal("Reset password for "+teacherName(t)+"?",
+    "<p>You will get a one-time code to pass to "
+    +esc(teacherName(t))+" ("+esc(t.email)+"). The code works "
+    +"for 24 hours and can be used once. After the password is "
+    +"changed, the teacher is signed out on every computer and "
+    +"signs in again with the new password.</p>",
+    [
+      {label:"Cancel", className:"secondary", onClick:closeModal},
+      {label:"Create reset code", onClick:async ()=>{
+        try{
+          const res=await api("/api/admin-teachers/reset-password",
+            {teacher_id:t.teacher_id});
+          openModal("Reset code for "+teacherName(t),
+            "<p>Pass this code to "+esc(teacherName(t))
+            +" now. It is shown only once, works for 24 hours, "
+            +"and can be used once:</p>"
+            +'<div class="reset-code">'+esc(res.reset_code)+"</div>"
+            +"<p class=\"mut\">On the packages page, the teacher "
+            +"enters their university email address, this code, "
+            +"and a new password under “Sign in”.</p>",
+            [{label:"Done", onClick:closeModal}]);
+        }catch(e){ closeModal(); }
+      }},
+    ]);
+};
+$("refreshBtn").onclick=load;
+// Record which saved account this tab is using, so the server can
+// refuse actions from a tab left open across an account switch.
+api("/api/status").then(st=>{
+  if(st.active_grading_profile_id)
+    sessionStorage.setItem("gradingAccountId",
+      st.active_grading_profile_id);
+}).catch(()=>{}).finally(load);
+(function(){function hb(){fetch("/api/heartbeat",{method:"POST",keepalive:true}).then(r=>r.text()).catch(()=>{});}hb();setInterval(hb,3000);})();
+</script></body></html>

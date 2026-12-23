@@ -182,7 +182,8 @@ CREATE TABLE IF NOT EXISTS grading_telemetry (
   latency_ms INTEGER,
   status TEXT,
   error_code TEXT,
-  created_at TEXT
+  created_at TEXT,
+  owner_id TEXT
 );
 
 -- Multi-professor accounts (2.18.0, additive).
@@ -196,5 +197,28 @@ CREATE TABLE IF NOT EXISTS teachers (
   openrouter_key_enc TEXT,
   revoked_at TEXT,
   created_at TEXT,
-  updated_at TEXT
+  updated_at TEXT,
+  email TEXT,
+  password_hash TEXT,
+  password_salt TEXT,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  reset_code_hash TEXT,
+  reset_code_expires_at TEXT
 );
+
+-- Email sign-in (2.21.0): one account per email address, compared
+-- case-insensitively; legacy rows without an email never clash.
+CREATE UNIQUE INDEX IF NOT EXISTS teachers_email_lower
+  ON teachers (lower(email)) WHERE email IS NOT NULL;
+
+-- One row per signed-in device (2.21.0); only token hashes stored.
+CREATE TABLE IF NOT EXISTS teacher_tokens (
+  token_sha256 TEXT PRIMARY KEY,
+  teacher_id TEXT NOT NULL,
+  device_label TEXT,
+  created_at TEXT,
+  last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS teacher_tokens_teacher
+  ON teacher_tokens (teacher_id);

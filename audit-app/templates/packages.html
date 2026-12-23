@@ -47,17 +47,46 @@ th{white-space:nowrap;font-size:12px}
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
 <section><h2>Your grading account</h2>
-<p class="mut">Each teacher has a personal grading account. Your OpenRouter key is kept private and is not shown again after you save it.</p>
+<p class="mut">Each teacher has a personal grading account. Sign in with your university email and password on any computer; grading is billed to your own OpenRouter key, which is kept private and is not shown again after you save it.</p>
 <p class="mut">Status: <span id="admintokenstate"></span> · <span id="orkeystate"></span> · <span id="teacheridstate"></span></p>
-<details id="activateBox" open>
-  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Activate with Teacher Invite Code</summary>
+<div id="accountSwitcher" style="display:none;margin:8px 0">
+  <label style="display:inline-block;margin-right:8px">Saved account
+    <select id="accountSelect" style="width:auto;min-width:240px"></select>
+  </label>
+  <label style="display:inline-block;margin-right:8px"><input type="checkbox" id="viewOnlyBox"> View only (do not make changes)</label>
+  <p style="margin:4px 0">
+    <button class="secondary" id="switchAccountBtn">Use this account</button>
+    <button class="secondary" id="reconnectBtn">Reconnect without changing saved settings</button>
+    <button class="secondary" id="signOutBtn">Sign out on this computer</button>
+    <span id="accountresult" class="mut"></span>
+  </p>
+</div>
+<details id="signInBox" open>
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Sign in</summary>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
+    <label>University email address<input type="text" id="login_email" autocomplete="username" placeholder="you@uc.edu"></label>
+    <label>Password<input type="password" id="login_password" autocomplete="current-password"></label>
+  </div>
+  <p><button id="signInBtn">Sign in</button> <span id="signinresult" class="mut"></span></p>
+  <p class="mut">Forgot your password? Ask the main administrator for a reset code, then use “Reset password” below.</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
+    <label>Reset code<input type="text" id="reset_code" autocomplete="off" placeholder="XXXX-XXXX-XXXX"></label>
+    <label>New password (at least 10 characters)<input type="password" id="reset_password" autocomplete="new-password"></label>
+  </div>
+  <p><button class="secondary" id="resetPasswordBtn">Reset password</button> <span id="resetresult" class="mut"></span></p>
+</details>
+<details id="activateBox">
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Create account with Teacher Invite Code</summary>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
     <label>Teacher Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Invite code from your administrator"></label>
-    <label>Your OpenRouter API Key<input type="password" id="reg_orkey" autocomplete="off" placeholder="sk-or-v1-..."></label>
+    <label>University email address<input type="text" id="reg_email" autocomplete="username" placeholder="you@uc.edu"></label>
+    <label>Choose a password (at least 10 characters)<input type="password" id="reg_password" autocomplete="new-password"></label>
+    <label>Your OpenRouter API Key (can be added later)<input type="password" id="reg_orkey" autocomplete="off" placeholder="sk-or-v1-..."></label>
     <label>Your name (optional)<input type="text" id="reg_label" placeholder="e.g. Prof. Smith"></label>
   </div>
-  <p><button id="activateBtn">Activate My Account</button> <span id="activateresult" class="mut"></span></p>
+  <p><button id="activateBtn">Create My Account</button> <span id="activateresult" class="mut"></span></p>
 </details>
+<p class="mut"><a href="/admin/teachers">Manage teachers</a> <span class="mut">(main administrator only)</span></p>
 <details style="margin-top:8px">
   <summary style="cursor:pointer;font-size:13px;color:var(--brand-dark)">Update your OpenRouter key or use an existing access code</summary>
   <label>OpenRouter API key <span class="mut">(used for package trials and grading)</span></label>
@@ -135,11 +164,18 @@ let PKGS=[], STATUS=null;
 async function api(path, body){
   $("spinner").style.display="block"; $("globalerr").textContent="";
   try{
+    const headers={"content-type":"application/json"};
+    // Tell the app which saved account this tab loaded, so a tab
+    // left open across an account switch cannot act as the wrong
+    // teacher. Kept per tab, never shared between tabs.
+    const tabAccount=sessionStorage.getItem("gradingAccountId");
+    if(tabAccount) headers["X-Profile-Id"]=tabAccount;
     const r=await fetch(path,{method:body?"POST":"GET",
-      headers:{"content-type":"application/json"},
+      headers,
       body:body?JSON.stringify(body):undefined});
     const j=await r.json();
-    if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    if(!r.ok){ const err=new Error(j.error||("HTTP "+r.status));
+      err.code=j.code||""; err.status=r.status; throw err; }
     return j;
   }catch(e){ placeErr(String(e.message||e)); throw e; }
   finally{ $("spinner").style.display="none"; }
@@ -477,7 +513,7 @@ $("savetoken").onclick=async ()=>{
   if(!v){ $("tokenresult").textContent="Enter an access code first. Leaving the field blank keeps the saved code."; return; }
   const st=await api("/api/hw-packages/token",{grading_admin_token:v});
   $("admin_token").value="";
-  $("admintokenstate").textContent="Access code: saved";
+  updateAuthUI(st);
   $("tokenresult").textContent="Saved.";
   if(st) await loadPkgs().catch(()=>{});
 };
@@ -493,18 +529,101 @@ let LAST_TRIAL=null, DRAFT_DIRTY=false, CURRENT_TEXT_SHA=null;
 function updateAuthUI(st){
   if(!st) return;
   STATUS=st;
-  $("admintokenstate").textContent=st.admin_token_set?"Access code: saved":"Access code: not set";
+  if(st.active_grading_profile_id)
+    sessionStorage.setItem("gradingAccountId", st.active_grading_profile_id);
+  $("admintokenstate").textContent=st.admin_token_set?"Signed in":"Not signed in";
   $("orkeystate").textContent=st.openrouter_key_set?"OpenRouter key: saved":"OpenRouter key: not set";
-  $("teacheridstate").textContent=st.teacher_id?"Account: active":"Account: administrator or not set";
-  if(st.admin_token_set && $("activateBox")) $("activateBox").open=false;
+  const who=st.teacher_name||st.teacher_email||"";
+  $("teacheridstate").textContent=who?("Account: "+who)
+    :(st.teacher_id?"Account: active":"Account: administrator or not set");
+  if(st.grading_read_only)
+    $("teacheridstate").textContent+=" · View only: changes are turned off for this account";
+  const profiles=st.grading_profiles||[];
+  const switcher=$("accountSwitcher");
+  if(switcher){
+    switcher.style.display=profiles.length?"":"none";
+    const sel=$("accountSelect");
+    sel.innerHTML=profiles.map(p=>
+      '<option value="'+esc(p.id)+'"'+(p.active?" selected":"")+'>'
+      +esc(p.name||p.email||"Grading account")
+      +(p.email&&p.name&&p.name!==p.email?" ("+esc(p.email)+")":"")
+      +(p.signed_in?"":" (signed out)")
+      +(p.read_only?" (view only)":"")+"</option>").join("");
+    const active=profiles.find(p=>p.active);
+    if(active) $("viewOnlyBox").checked=!!active.read_only;
+    sel.onchange=()=>{
+      const chosen=profiles.find(p=>p.id===sel.value);
+      if(chosen) $("viewOnlyBox").checked=!!chosen.read_only;
+    };
+  }
+  if(st.admin_token_set && $("signInBox")) $("signInBox").open=false;
 }
-$("activateBtn").onclick=async ()=>{
-  const invite=$("reg_invite").value.trim(), key=$("reg_orkey").value.trim(), label=$("reg_label").value.trim();
-  if(!invite || !key){ $("activateresult").textContent="Enter both the Invite Code and your OpenRouter API key."; return; }
-  $("activateBtn").disabled=true; $("activateresult").textContent="Activating…";
+$("signInBtn").onclick=async ()=>{
+  const email=$("login_email").value.trim(), password=$("login_password").value;
+  if(!email || !password){ $("signinresult").textContent="Enter your university email address and password."; return; }
+  $("signInBtn").disabled=true; $("signinresult").textContent="Signing in…";
   try{
-    const st=await api("/api/hw-packages/register-teacher",{invite_code:invite,openrouter_api_key:key,label});
-    $("reg_invite").value=""; $("reg_orkey").value="";
+    const st=await api("/api/hw-packages/login",{email,password});
+    $("login_password").value="";
+    updateAuthUI(st);
+    $("signinresult").textContent="Signed in.";
+    await loadPkgs().catch(()=>{});
+  }catch(e){ $("signinresult").textContent="Error: "+(e.message||e); }
+  finally{ $("signInBtn").disabled=false; }
+};
+$("resetPasswordBtn").onclick=async ()=>{
+  const email=$("login_email").value.trim(), code=$("reset_code").value.trim(),
+        password=$("reset_password").value;
+  if(!email || !code || !password){
+    $("resetresult").textContent="Enter your university email address above, the reset code, and a new password."; return; }
+  $("resetPasswordBtn").disabled=true; $("resetresult").textContent="Resetting…";
+  try{
+    await api("/api/hw-packages/reset-password",
+      {email,reset_code:code,new_password:password});
+    $("reset_code").value=""; $("reset_password").value="";
+    $("resetresult").textContent="Password changed. Sign in with your new password.";
+  }catch(e){ $("resetresult").textContent="Error: "+(e.message||e); }
+  finally{ $("resetPasswordBtn").disabled=false; }
+};
+$("switchAccountBtn").onclick=async ()=>{
+  const id=$("accountSelect").value;
+  if(!id) return;
+  try{
+    const st=await api("/api/hw-packages/switch-account",
+      {profile_id:id, read_only:$("viewOnlyBox").checked});
+    updateAuthUI(st);
+    $("accountresult").textContent="Now using the selected account.";
+    await loadPkgs().catch(()=>{});
+  }catch(e){ $("accountresult").textContent="Error: "+(e.message||e); }
+};
+$("reconnectBtn").onclick=async ()=>{
+  const id=$("accountSelect").value;
+  try{
+    const info=await api("/api/hw-packages/reconnect",{profile_id:id||undefined});
+    $("accountresult").textContent="Connected as "+(info.name||info.email||"the selected account")
+      +(info.read_only?" (view only).":".")+" Nothing was changed.";
+  }catch(e){ $("accountresult").textContent="Error: "+(e.message||e); }
+};
+$("signOutBtn").onclick=async ()=>{
+  if(!confirm("Sign out on this computer? Other computers stay signed in.")) return;
+  try{
+    const st=await api("/api/hw-packages/logout",{});
+    updateAuthUI(st);
+    $("accountresult").textContent="Signed out on this computer.";
+    PKGS=[]; renderPkgs();
+  }catch(e){ $("accountresult").textContent="Error: "+(e.message||e); }
+};
+$("activateBtn").onclick=async ()=>{
+  const invite=$("reg_invite").value.trim(), key=$("reg_orkey").value.trim(),
+        label=$("reg_label").value.trim(), email=$("reg_email").value.trim(),
+        password=$("reg_password").value;
+  if(!invite){ $("activateresult").textContent="Enter the Teacher Invite Code."; return; }
+  if(!email || !password){ $("activateresult").textContent="Enter your university email address and choose a password."; return; }
+  $("activateBtn").disabled=true; $("activateresult").textContent="Creating your account…";
+  try{
+    const st=await api("/api/hw-packages/register-teacher",
+      {invite_code:invite,openrouter_api_key:key,label,email,password});
+    $("reg_invite").value=""; $("reg_orkey").value=""; $("reg_password").value="";
     updateAuthUI(st);
     $("activateresult").textContent="Your account is ready.";
     await loadPkgs().catch(()=>{});

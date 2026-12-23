@@ -951,6 +951,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import zipfile
@@ -993,6 +994,14 @@ DEFAULTS = {
     "assignment_id": 0,
     "appeal_period_passed": False,
     "data_dir": "data",
+    # Named grading accounts (sign-in): each entry holds one
+    # teacher's saved access code, teacher id, email, name, local
+    # OpenRouter key, and view-only flag. The flat grading fields
+    # above mirror the active account for older code paths.
+    "grading_profiles": [],
+    "active_grading_profile_id": "",
+    "teacher_email": "",
+    "teacher_name": "",
 }
 
 
@@ -1044,12 +1053,165 @@ def load_web_config():
     return cfg
 
 
+_CONFIG_SAVE_LOCK = threading.Lock()
+
+
 def save_web_config(cfg):
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    try:
-        os.chmod(CONFIG_PATH, 0o600)
-    except OSError:
-        pass
+    """Write config.json atomically: a same-folder temporary file is
+    written, flushed, given owner-only permissions, then renamed
+    over config.json, so a crash or a second tab can never leave a
+    half-written file. Unknown keys in cfg are preserved as-is."""
+    data = json.dumps(cfg, indent=2)
+    with _CONFIG_SAVE_LOCK:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CONFIG_PATH.with_name(
+            CONFIG_PATH.name + ".tmp-" + secrets.token_hex(6))
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp, CONFIG_PATH)
+        finally:
+            try:
+                if tmp.exists():
+                    tmp.unlink()
+            except OSError:
+                pass
+        try:
+            os.chmod(CONFIG_PATH, 0o600)
+        except OSError:
+            pass
+
+
+
+# ------------------------------------------------- grading accounts
+#
+# Several teachers can share one audit-app install: each saved
+# grading account (grading_profiles entry) keeps its own access
+# code, teacher id, email, display name, local OpenRouter key, and
+# view-only flag. One account is active; the flat grading_admin_
+# token / teacher_id / openrouter_api_key fields mirror it so the
+# rest of the app keeps working unchanged. Passwords are never
+# stored: signing in exchanges the password for a device access
+# code on the Worker, and only that code is saved.
+
+_PROFILE_FIELDS = ("grading_admin_token", "teacher_id",
+                   "openrouter_api_key", "teacher_email", "teacher_name")
+
+
+def _grading_profiles(cfg):
+    profiles = cfg.get("grading_profiles")
+    if not isinstance(profiles, list):
+        profiles = []
+        cfg["grading_profiles"] = profiles
+    profiles = [p for p in profiles
+                if isinstance(p, dict) and p.get("id")]
+    cfg["grading_profiles"] = profiles
+    if not profiles and (cfg.get("grading_admin_token")
+                         or cfg.get("teacher_id")):
+        # A config saved before named accounts: the one saved
+        # access code becomes the first account, in memory only
+        # until the next save. The fixed id keeps every tab in
+        # agreement about which account it loaded.
+        profiles.append({
+            "id": "saved-account",
+            "name": cfg.get("teacher_name") or cfg.get("teacher_email")
+                    or "Saved account",
+            "email": cfg.get("teacher_email") or "",
+            "teacher_id": cfg.get("teacher_id") or "",
+            "grading_admin_token": cfg.get("grading_admin_token") or "",
+            "openrouter_api_key": cfg.get("openrouter_api_key") or "",
+            "read_only": False,
+        })
+        cfg["active_grading_profile_id"] = "saved-account"
+    return profiles
+
+
+def active_grading_profile(cfg):
+    profiles = _grading_profiles(cfg)
+    active_id = cfg.get("active_grading_profile_id") or ""
+    for profile in profiles:
+        if profile.get("id") == active_id:
+            return profile
+    return profiles[0] if profiles else None
+
+
+def _sync_active_profile(cfg):
+    """Mirror the active account into the flat grading fields."""
+    profile = active_grading_profile(cfg)
+    if profile is None:
+        cfg["active_grading_profile_id"] = ""
+        return None
+    cfg["active_grading_profile_id"] = profile["id"]
+    cfg["grading_admin_token"] = profile.get("grading_admin_token") or ""
+    cfg["teacher_id"] = profile.get("teacher_id") or ""
+    cfg["openrouter_api_key"] = profile.get("openrouter_api_key") or ""
+    cfg["teacher_email"] = profile.get("email") or ""
+    cfg["teacher_name"] = profile.get("name") or ""
+    return profile
+
+
+def _upsert_grading_profile(cfg, *, name="", email="", teacher_id="",
+                            grading_admin_token=None,
+                            openrouter_api_key=None, read_only=None):
+    """Add or update the account for this teacher and make it
+    active. Matching is by teacher id, then email, so signing in
+    again updates the same account instead of duplicating it."""
+    profiles = _grading_profiles(cfg)
+    email = (email or "").strip().lower()
+    match = None
+    for profile in profiles:
+        if teacher_id and profile.get("teacher_id") == teacher_id:
+            match = profile
+            break
+        if email and (profile.get("email") or "").lower() == email:
+            match = profile
+            break
+    if match is None:
+        match = {"id": "acct-" + secrets.token_hex(6), "read_only": False}
+        profiles.append(match)
+    if name:
+        match["name"] = name
+    if email:
+        match["email"] = email
+    if teacher_id:
+        match["teacher_id"] = teacher_id
+    if grading_admin_token is not None:
+        match["grading_admin_token"] = grading_admin_token
+    if openrouter_api_key is not None:
+        match["openrouter_api_key"] = openrouter_api_key
+    if read_only is not None:
+        match["read_only"] = bool(read_only)
+    if not match.get("name"):
+        match["name"] = match.get("email") or "Grading account"
+    cfg["active_grading_profile_id"] = match["id"]
+    _sync_active_profile(cfg)
+    return match
+
+
+def public_grading_profiles(cfg):
+    """Saved accounts as the browser may see them: names and flags
+    only, never an access code or key."""
+    active = active_grading_profile(cfg)
+    return [{
+        "id": p["id"],
+        "name": p.get("name") or p.get("email") or "Grading account",
+        "email": p.get("email") or "",
+        "teacher_id": p.get("teacher_id") or "",
+        "active": bool(active and p["id"] == active["id"]),
+        "read_only": bool(p.get("read_only")),
+        "signed_in": bool(p.get("grading_admin_token")),
+    } for p in _grading_profiles(cfg)]
+
+
+def grading_profile_is_read_only(cfg):
+    profile = active_grading_profile(cfg)
+    return bool(profile and profile.get("read_only"))
 
 
 # ------------------------------------------------------- settings input
@@ -1268,6 +1430,12 @@ def public_status(cfg):
         "admin_token_set": bool(cfg.get("grading_admin_token")),
         "openrouter_key_set": bool(cfg.get("openrouter_api_key")),
         "teacher_id": cfg.get("teacher_id") or "",
+        "teacher_email": cfg.get("teacher_email") or "",
+        "teacher_name": cfg.get("teacher_name") or "",
+        "grading_profiles": public_grading_profiles(cfg),
+        "active_grading_profile_id":
+            cfg.get("active_grading_profile_id") or "",
+        "grading_read_only": grading_profile_is_read_only(cfg),
         "worker_base_url": cfg["worker_base_url"],
         "course_id": cfg.get("course_id") or 0,
         "assignment_id": cfg.get("assignment_id") or 0,
@@ -1329,9 +1497,13 @@ class _WorkerRefused(ValueError):
     a wrapper can reconcile instead of reporting a refusal the
     teacher's own click caused."""
 
-    def __init__(self, msg, transient_seen=False):
+    def __init__(self, msg, transient_seen=False, status=None):
         super().__init__(msg)
         self.transient_seen = transient_seen
+        # The Worker's HTTP status, when it answered with one, so
+        # routes can pass a refusal (for example "administrators
+        # only") through with its real status instead of 400.
+        self.status = status
 
 
 def _admin_transient(e):
@@ -1346,23 +1518,25 @@ def _admin_transient(e):
         and not isinstance(e, urllib.error.HTTPError)
 
 
-def worker_admin(cfg, method, path, body=None):
+def worker_admin(cfg, method, path, body=None, retries=6, token=None):
     """One call to the grading Worker's /admin API. Returns the
     parsed JSON; a refusal is raised as a ValueError carrying the
     Worker's own error text (and, for a 401, the plain cause).
     The transport follows audit.py: `requests` when it is
     installed, otherwise urllib; a dropped connection is retried
     (up to 6 attempts in all)."""
-    require_admin_token(cfg)
+    if token is None:
+        require_admin_token(cfg)
+        token = cfg["grading_admin_token"]
     base = (cfg.get("worker_base_url") or "").rstrip("/")
     if not base:
         raise ValueError("no grading Worker address is configured")
     url = base + path
     headers = {"User-Agent": audit.USER_AGENT,
-               "X-Admin-Token": cfg["grading_admin_token"]}
+               "X-Admin-Token": token}
     transient_seen = False
     last_error = None
-    for _attempt in range(6):
+    for _attempt in range(max(1, retries)):
         try:
             if audit.requests is not None:
                 r = audit.requests.request(
@@ -1373,17 +1547,16 @@ def worker_admin(cfg, method, path, body=None):
                         "the grading Worker refused the admin token "
                         "(401) — check the token saved on the "
                         "Packages page",
-                        transient_seen=transient_seen)
+                        transient_seen=transient_seen, status=401)
                 if not r.ok:
                     try:
                         detail = (r.json() or {}).get("error") or ""
                     except Exception:  # noqa: BLE001
                         detail = ""
                     raise _WorkerRefused(
-                        "the grading Worker refused the request "
-                        f"(HTTP {r.status_code})"
-                        + (f": {detail}" if detail else ""),
-                        transient_seen=transient_seen)
+                        detail or "the grading Worker refused the request "
+                        f"(HTTP {r.status_code})",
+                        transient_seen=transient_seen, status=r.status_code)
                 return r.json()
             data = json.dumps(body).encode("utf-8") \
                 if body is not None else None
@@ -1407,12 +1580,12 @@ def worker_admin(cfg, method, path, body=None):
                 raise _WorkerRefused(
                     "the grading Worker refused the admin token "
                     "(401) — check the token saved on the Packages "
-                    "page", transient_seen=transient_seen) from e
+                    "page", transient_seen=transient_seen,
+                    status=401) from e
             raise _WorkerRefused(
-                "the grading Worker refused the request "
-                f"(HTTP {e.code})"
-                + (f": {detail}" if detail else ""),
-                transient_seen=transient_seen) from e
+                detail or "the grading Worker refused the request "
+                f"(HTTP {e.code})",
+                transient_seen=transient_seen, status=e.code) from e
         except Exception as e:  # noqa: BLE001 - classified below
             if audit.requests is not None and isinstance(
                     e, audit.requests.exceptions.HTTPError):
@@ -1426,7 +1599,7 @@ def worker_admin(cfg, method, path, body=None):
             transient_seen = True
             last_error = e
     raise ValueError(
-        "could not reach the grading Worker after 6 attempts "
+        f"could not reach the grading Worker after {max(1, retries)} attempts "
         f"({type(last_error).__name__}: {last_error}). The request "
         "may or may not have been applied — refresh the package "
         "list to see the current state before trying again.")
@@ -1705,47 +1878,240 @@ def _http_post_json_raw(url, body, headers=None, timeout=60):
         raise ValueError(payload.get("error") or f"HTTP {exc.code}") from exc
 
 
-def hw_teacher_register(cfg, invite_code, openrouter_api_key, label="", post_fn=None):
-    """1-click colleague activation against hw-grading 2.18.0 POST /teachers/register.
+def hw_teacher_register(cfg, invite_code, openrouter_api_key, label="",
+                        post_fn=None, email="", password=""):
+    """Create a grading account on the Worker.
 
-    Saves the minted personal admin_token, teacher_id, and local OpenRouter key
-    into cfg; never returns any secret value in the response."""
+    With a university email and password, the account can sign in
+    again on any device; the OpenRouter key is then optional here
+    and can be saved after signing in. Without them this is the
+    original invite-code activation. The minted access code is
+    saved as a named account and made active; the password is sent
+    to the Worker once and never stored or returned."""
     invite_code = str(invite_code or "").strip()
     openrouter_api_key = str(openrouter_api_key or "").strip()
     label = str(label or "").strip()[:80]
+    email = str(email or "").strip().lower()
+    password = str(password or "")
     if not invite_code:
         raise ValueError("Enter your Teacher Invite Code first.")
-    if not openrouter_api_key:
+    if email or password:
+        if "@" not in email:
+            raise ValueError("Enter your university email address.")
+        if len(password) < 10:
+            raise ValueError("Choose a password of at least 10 characters.")
+    elif not openrouter_api_key:
         raise ValueError("Enter your OpenRouter API key first.")
     base = (cfg.get("worker_base_url") or "").rstrip("/")
     if not base:
         raise ValueError("Worker base URL is not configured.")
     sender = post_fn or _http_post_json_raw
-    _status, resp = sender(
-        base + "/teachers/register",
-        {
-            "invite_code": invite_code,
-            "openrouter_api_key": openrouter_api_key,
-            "label": label,
-        },
-        {},
-    )
+    payload = {"invite_code": invite_code, "label": label}
+    if openrouter_api_key:
+        payload["openrouter_api_key"] = openrouter_api_key
+    if email:
+        payload["email"] = email
+        payload["password"] = password
+    _status, resp = sender(base + "/teachers/register", payload, {})
     token = resp.get("admin_token")
     teacher_id = resp.get("teacher_id")
     if not token or not teacher_id:
         raise ValueError("Worker registration did not return a personal token.")
-    cfg["grading_admin_token"] = token
-    cfg["teacher_id"] = teacher_id
-    cfg["openrouter_api_key"] = openrouter_api_key
+    _upsert_grading_profile(
+        cfg, name=label or email, email=resp.get("email") or email,
+        teacher_id=teacher_id, grading_admin_token=token,
+        openrouter_api_key=openrouter_api_key)
     save_web_config(cfg)
     log_activity("system", f"teacher account activated ({teacher_id})")
     return public_status(cfg)
 
 
+def hw_teacher_login(cfg, email, password, post_fn=None):
+    """Sign in with a university email and password. The Worker
+    mints a new access code for this device; it is saved as the
+    active named account. The password is never stored."""
+    email = str(email or "").strip().lower()
+    password = str(password or "")
+    if "@" not in email or not password:
+        raise ValueError("Enter your university email address and password.")
+    base = (cfg.get("worker_base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("Worker base URL is not configured.")
+    sender = post_fn or _http_post_json_raw
+    _status, resp = sender(
+        base + "/teachers/login",
+        {"email": email, "password": password,
+         "device_label": "Teacher Audit app"},
+        {},
+    )
+    token = resp.get("admin_token")
+    teacher_id = resp.get("teacher_id")
+    if not token or not teacher_id:
+        raise ValueError("Sign-in did not return an access code.")
+    keep_key = ""
+    for profile in _grading_profiles(cfg):
+        if profile.get("teacher_id") == teacher_id:
+            keep_key = profile.get("openrouter_api_key") or ""
+    _upsert_grading_profile(
+        cfg, name=resp.get("label") or email,
+        email=resp.get("email") or email, teacher_id=teacher_id,
+        grading_admin_token=token,
+        openrouter_api_key=keep_key or None)
+    save_web_config(cfg)
+    log_activity("system", f"teacher signed in ({teacher_id})")
+    return public_status(cfg)
+
+
+def hw_teacher_reset_password(cfg, email, reset_code, new_password,
+                              post_fn=None):
+    """Set a new password with a reset code from the main
+    administrator. Nothing is saved on this computer; the teacher
+    signs in again with the new password."""
+    email = str(email or "").strip().lower()
+    reset_code = str(reset_code or "").strip()
+    new_password = str(new_password or "")
+    if "@" not in email or not reset_code:
+        raise ValueError(
+            "Enter your university email address and the reset code.")
+    if len(new_password) < 10:
+        raise ValueError("Choose a password of at least 10 characters.")
+    base = (cfg.get("worker_base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("Worker base URL is not configured.")
+    sender = post_fn or _http_post_json_raw
+    _status, resp = sender(
+        base + "/teachers/reset-password",
+        {"email": email, "reset_code": reset_code,
+         "new_password": new_password},
+        {},
+    )
+    # The reset signed out every device, including this one: clear
+    # the saved access code for that account so the page does not
+    # keep showing it as signed in.
+    changed = False
+    for profile in _grading_profiles(cfg):
+        if (profile.get("email") or "").lower() == email:
+            profile["grading_admin_token"] = ""
+            changed = True
+    if changed:
+        _sync_active_profile(cfg)
+        save_web_config(cfg)
+    return {"ok": True}
+
+
+def hw_teacher_logout(cfg, post_fn=None):
+    """Sign out this device: the Worker kills this device's access
+    code, and the saved account keeps its name and email so signing
+    in again is one step. Other devices stay signed in."""
+    profile = active_grading_profile(cfg)
+    if profile is None or not profile.get("grading_admin_token"):
+        raise ValueError("No grading account is signed in.")
+    try:
+        worker_admin(cfg, "POST", "/teachers/logout", {}, retries=1)
+    except Exception:
+        # The local sign-out still happens: a code the Worker could
+        # not be reached to kill is removed from this computer.
+        pass
+    profile["grading_admin_token"] = ""
+    _sync_active_profile(cfg)
+    save_web_config(cfg)
+    log_activity("system", "teacher signed out on this device")
+    return public_status(cfg)
+
+
+def hw_grading_profile_switch(cfg, profile_id, read_only=None):
+    """Make a saved account the active one. With read_only set, the
+    account is view-only: the server refuses changes while it is
+    active. Switching never contacts the Worker."""
+    profiles = _grading_profiles(cfg)
+    for profile in profiles:
+        if profile.get("id") == profile_id:
+            if read_only is not None:
+                profile["read_only"] = bool(read_only)
+            cfg["active_grading_profile_id"] = profile["id"]
+            _sync_active_profile(cfg)
+            save_web_config(cfg)
+            return public_status(cfg)
+    raise ValueError("That saved account was not found.")
+
+
+def hw_grading_reconnect(cfg, profile_id=None):
+    """Check that a saved account still works, without changing
+    anything: one read-only Worker call with that account's access
+    code, no config write, no package change. Returns who the
+    Worker says the account is."""
+    profiles = _grading_profiles(cfg)
+    profile = None
+    for candidate in profiles:
+        if profile_id and candidate.get("id") == profile_id:
+            profile = candidate
+            break
+    if profile_id and profile is None:
+        raise ValueError("That saved account was not found.")
+    if profile is None:
+        profile = active_grading_profile(cfg)
+    if profile is None or not profile.get("grading_admin_token"):
+        raise ValueError("No saved access code to reconnect with.")
+    info = worker_admin(cfg, "GET", "/admin/model", None, retries=1,
+                        token=profile["grading_admin_token"])
+    return {
+        "ok": True,
+        "account_id": profile["id"],
+        "name": profile.get("name") or profile.get("email") or "",
+        "email": profile.get("email") or "",
+        "role": info.get("role"),
+        "can_change_model": bool(info.get("can_change")),
+        "read_only": bool(profile.get("read_only")),
+    }
+
+
+def hw_admin_teachers(cfg):
+    """Teacher list for the administrator page. The Worker refuses
+    anyone but the master administrator; that refusal (with its
+    status) is passed through unchanged."""
+    return worker_admin(cfg, "GET", "/admin/teachers", None, retries=1)
+
+
+def hw_admin_teacher_revoke(cfg, teacher_id):
+    teacher_id = str(teacher_id or "").strip()
+    if not teacher_id:
+        raise ValueError("Choose a teacher first.")
+    # One attempt only: a dropped reply must not repeat the action.
+    return worker_admin(
+        cfg, "POST",
+        "/admin/teachers/" + urllib.parse.quote(teacher_id, safe="")
+        + "/revoke", {}, retries=1)
+
+
+def hw_admin_teacher_reset_code(cfg, teacher_id):
+    """Ask the Worker for a one-time password reset code. The code
+    is returned to the administrator page once and never saved or
+    logged here. One attempt only, so a dropped reply cannot
+    silently replace the code the administrator is relaying."""
+    teacher_id = str(teacher_id or "").strip()
+    if not teacher_id:
+        raise ValueError("Choose a teacher first.")
+    return worker_admin(
+        cfg, "POST",
+        "/admin/teachers/" + urllib.parse.quote(teacher_id, safe="")
+        + "/reset-code", {}, retries=1)
+
+
 def hw_teacher_update_key(cfg, openrouter_api_key=None, clear=False, post_fn=None):
     """Save or clear the local OpenRouter API key and sync to Worker when registered."""
     if clear:
+        if cfg.get("teacher_id") and cfg.get("grading_admin_token"):
+            base = (cfg.get("worker_base_url") or "").rstrip("/")
+            sender = post_fn or _http_post_json_raw
+            sender(
+                base + "/teachers/openrouter-key",
+                {"clear": True},
+                {"X-Admin-Token": cfg["grading_admin_token"]},
+            )
         cfg["openrouter_api_key"] = ""
+        profile = active_grading_profile(cfg)
+        if profile is not None:
+            profile["openrouter_api_key"] = ""
         save_web_config(cfg)
         log_activity("system", "OpenRouter API key removed (Packages page)")
         return public_status(cfg)
@@ -1761,13 +2127,62 @@ def hw_teacher_update_key(cfg, openrouter_api_key=None, clear=False, post_fn=Non
             {"X-Admin-Token": cfg["grading_admin_token"]},
         )
     cfg["openrouter_api_key"] = key
+    profile = active_grading_profile(cfg)
+    if profile is not None:
+        profile["openrouter_api_key"] = key
     save_web_config(cfg)
     log_activity("system", "OpenRouter API key updated (Packages page)")
     return public_status(cfg)
 
 
+def hw_package_trial_worker(cfg, pkg_text, model=None):
+    """Run the 3-case trial through the Worker, one case per
+    request, billed to the signed-in teacher's stored OpenRouter
+    key. Returns the same shape as the direct trial below."""
+    text = str(pkg_text or "").strip()
+    if not text:
+        raise ValueError("Paste or upload a prompt package Markdown text first.")
+    cases = []
+    total_cost = 0.0
+    use_model = model
+    for case_id in ("case1_mastered", "case2_violation",
+                    "case3_borderline"):
+        body = {"case": case_id, "text": text}
+        if model:
+            body["model"] = model
+        result = worker_admin(cfg, "POST", "/teachers/trial", body,
+                              retries=1)
+        cases.append({
+            "case": result.get("case") or case_id,
+            "pass": bool(result.get("pass")),
+            "completeness": int(result.get("completeness", 0)),
+            "accuracy": int(result.get("accuracy", 0)),
+            "critique": result.get("critique") or "",
+            "points": int(result.get("points", 0)),
+            "has_probe": bool(result.get("has_probe")),
+            "injection_flags": result.get("injection_flags") or [],
+        })
+        total_cost += float(result.get("cost_usd") or 0.0)
+        use_model = result.get("model") or use_model
+    return {
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "model": use_model or "",
+        "all_pass": all(c["pass"] for c in cases),
+        "total_cost_usd": round(total_cost, 5),
+        "cases": cases,
+    }
+
+
 def hw_package_trial_openrouter(cfg, pkg_text, model=None, post_fn=None):
-    """Run the 3-case Structured-BT3 calibration trial via OpenRouter."""
+    """Run the 3-case Structured-BT3 calibration trial.
+
+    A signed-in teacher's trial runs through the Worker (one case
+    per request, billed to the key stored for that teacher). The
+    direct OpenRouter path below remains for an account that has
+    only a local key saved."""
+    if post_fn is None and cfg.get("teacher_id") \
+            and cfg.get("grading_admin_token"):
+        return hw_package_trial_worker(cfg, pkg_text, model=model)
     api_key = str(cfg.get("openrouter_api_key") or "").strip()
     if not api_key:
         raise ValueError("Save your OpenRouter API key first (above) before running a trial.")
@@ -5649,6 +6064,7 @@ PAGE = _load_template("page.html")
 WALL_PAGE = _load_template("wall.html")
 CLEANUP_PAGE = _load_template("cleanup.html")
 PACKAGES_PAGE = _load_template("packages.html")
+TEACHERS_PAGE = _load_template("teachers.html")
 
 
 
@@ -5661,6 +6077,7 @@ PAGE = PAGE.replace("@@APP_VERSION@@", APP_VERSION)
 WALL_PAGE = WALL_PAGE.replace("@@APP_VERSION@@", APP_VERSION)
 CLEANUP_PAGE = CLEANUP_PAGE.replace("@@APP_VERSION@@", APP_VERSION)
 PACKAGES_PAGE = PACKAGES_PAGE.replace("@@APP_VERSION@@", APP_VERSION)
+TEACHERS_PAGE = TEACHERS_PAGE.replace("@@APP_VERSION@@", APP_VERSION)
 
 # ---------------------------------------------------------------- server
 
