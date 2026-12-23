@@ -1,0 +1,10 @@
+pkg: meb-hw1-mixing
+
+## Homework description
+Two aqueous salt streams enter a steady-state mixing tee: Stream 1 is 100 kg/h at 10 wt% salt, and Stream 2 is 150 kg/h at 30 wt% salt. Explain on the whiteboard how to find the outlet mass flow rate and outlet salt mass fraction.
+
+## Lecture transcript portions
+For a steady-state non-reacting mixer, accumulation is zero: total mass in equals total mass out (m1 + m2 = m3), and component mass in equals component mass out (m1*w1 + m2*w2 = m3*w3). Always check that the outlet mass fraction lies strictly between the two inlet mass fractions.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5) based on physical invariants: (1) steady-state zero-accumulation total mass balance m3 = 250 kg/h, (2) salt component balance m1*w1 + m2*w2 = m3*w3 giving 10 + 45 = 55 kg/h salt and w3 = 0.22 (22 wt%), (3) sanity check that 22% is between 10% and 30%. Do not penalize ASR slips or board deictics.

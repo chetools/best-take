@@ -1,0 +1,10 @@
+pkg: meb-hw3-splitter
+
+## Homework description
+A feed stream of 200 mol/h containing 40 mol% ethanol and 60 mol% water enters a stream splitter. 25% of the feed goes to Stream 2 and the rest to Stream 3. Explain the flow rates and compositions of both outlet streams.
+
+## Lecture transcript portions
+A physical splitter divides a single stream into two identical-composition streams without separation. Thus x2 = x3 = x1 = 0.40 ethanol, while molar flows obey n2 = 0.25*n1 and n3 = 0.75*n1.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) total molar balance n2 = 50 mol/h and n3 = 150 mol/h summing to 200 mol/h, (2) splitter invariant: compositions do NOT change across a splitter (both outlets remain 40 mol% ethanol, 60 mol% water).

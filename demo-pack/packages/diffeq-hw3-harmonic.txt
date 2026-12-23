@@ -1,0 +1,10 @@
+pkg: diffeq-hw3-harmonic
+
+## Homework description
+Solve y'' + 9*y = 0 with initial conditions y(0) = 2 and y'(0) = 0, and state the oscillation frequency.
+
+## Lecture transcript portions
+Characteristic equation r^2 + 9 = 0 gives r = +/- 3i, so y(t) = C1*cos(3t) + C2*sin(3t). Applying y(0) = 2 gives C1 = 2; y'(0) = 3*C2 = 0 gives C2 = 0, so y(t) = 2*cos(3t) with angular frequency omega = 3 rad/s.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) characteristic equation r^2 + 9 = 0 -> r = +/- 3i, (2) general solution C1*cos(3t) + C2*sin(3t), (3) initial conditions give y(t) = 2*cos(3t) and angular frequency omega = 3 rad/s.

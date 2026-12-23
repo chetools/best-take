@@ -1,0 +1,10 @@
+pkg: thermo-hw1-firstlaw
+
+## Homework description
+A gas in a frictionless piston-cylinder expands at constant pressure P = 200 kPa from 0.10 m^3 to 0.25 m^3 while absorbing Q = 50 kJ of heat. Explain how to find the boundary work W and internal energy change deltaU.
+
+## Lecture transcript portions
+For a closed stationary system, deltaU = Q - W (with W > 0 as work done by the gas). At constant pressure, boundary work is W = integral(P dV) = P*(V2 - V1).
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) closed-system First Law with consistent sign convention (deltaU = Q - W), (2) isobaric work W = 200 kPa * (0.25 - 0.10) m^3 = 30 kJ, (3) deltaU = 50 - 30 = +20 kJ.

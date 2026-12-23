@@ -1,0 +1,232 @@
+{
+  "packages": [
+    {
+      "slug": "meb-hw1-mixing",
+      "sandbox": "MEB",
+      "course_label": "CHE 2010 (MEB Sandbox)",
+      "asg": "HW 1: Steady-State Mixing Mass Balance",
+      "file": "demo-pack/packages/meb-hw1-mixing.txt"
+    },
+    {
+      "slug": "meb-hw2-heater",
+      "sandbox": "MEB",
+      "course_label": "CHE 2010 (MEB Sandbox)",
+      "asg": "HW 2: Steady-State Heater Energy Balance",
+      "file": "demo-pack/packages/meb-hw2-heater.txt"
+    },
+    {
+      "slug": "meb-hw3-splitter",
+      "sandbox": "MEB",
+      "course_label": "CHE 2010 (MEB Sandbox)",
+      "asg": "HW 3: Steady-State Stream Splitter",
+      "file": "demo-pack/packages/meb-hw3-splitter.txt"
+    },
+    {
+      "slug": "thermo-hw1-firstlaw",
+      "sandbox": "Thermo",
+      "course_label": "CHE 2020 (Thermo Sandbox)",
+      "asg": "HW 1: Closed-System First Law & Isobaric Work",
+      "file": "demo-pack/packages/thermo-hw1-firstlaw.txt"
+    },
+    {
+      "slug": "thermo-hw2-isothermal",
+      "sandbox": "Thermo",
+      "course_label": "CHE 2020 (Thermo Sandbox)",
+      "asg": "HW 2: Ideal Gas Isothermal Expansion Work",
+      "file": "demo-pack/packages/thermo-hw2-isothermal.txt"
+    },
+    {
+      "slug": "thermo-hw3-carnot",
+      "sandbox": "Thermo",
+      "course_label": "CHE 2020 (Thermo Sandbox)",
+      "asg": "HW 3: Carnot Heat Engine Efficiency",
+      "file": "demo-pack/packages/thermo-hw3-carnot.txt"
+    },
+    {
+      "slug": "diffeq-hw1-decay",
+      "sandbox": "DiffEq",
+      "course_label": "MATH 2073 (DiffEq Sandbox)",
+      "asg": "HW 1: Separable First-Order Exponential Decay",
+      "file": "demo-pack/packages/diffeq-hw1-decay.txt"
+    },
+    {
+      "slug": "diffeq-hw2-tank",
+      "sandbox": "DiffEq",
+      "course_label": "MATH 2073 (DiffEq Sandbox)",
+      "asg": "HW 2: First-Order Mixing Tank ODE",
+      "file": "demo-pack/packages/diffeq-hw2-tank.txt"
+    },
+    {
+      "slug": "diffeq-hw3-harmonic",
+      "sandbox": "DiffEq",
+      "course_label": "MATH 2073 (DiffEq Sandbox)",
+      "asg": "HW 3: Simple Harmonic Oscillator ODE",
+      "file": "demo-pack/packages/diffeq-hw3-harmonic.txt"
+    },
+    {
+      "slug": "seminar-live-evaporator",
+      "sandbox": "LIVE_SEMINAR",
+      "course_label": "CHE 2010 (MEB Sandbox)",
+      "asg": "LIVE DEMO: Steady-State Evaporator Mass Balance",
+      "file": "demo-pack/packages/seminar-live-evaporator.txt"
+    }
+  ],
+  "videos": [
+    {
+      "filename": "00-DEMO-Do-Dont-FloorNotes-and-Portfolio.mp4",
+      "pkg": "meb-hw1-mixing",
+      "persona": "Maya",
+      "setting": "classroom",
+      "mode": "orientation_reel",
+      "title": "Best Take Rules: No Floor Notes vs. Stop & Restart vs. Portfolio Export",
+      "duration_s": 28.7,
+      "size_kb": 611,
+      "file": "demo-pack/videos/00-DEMO-Do-Dont-FloorNotes-and-Portfolio.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "01-MEB-HW1-Maya-A-Classroom.mp4",
+      "pkg": "meb-hw1-mixing",
+      "persona": "Maya",
+      "setting": "classroom",
+      "mode": "standard",
+      "title": "MEB HW 1 \u2014 Steady-State Mixing Balance (Maya, Classroom)",
+      "duration_s": 35.7,
+      "size_kb": 662,
+      "file": "demo-pack/videos/01-MEB-HW1-Maya-A-Classroom.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "02-MEB-HW2-Devon-Bplus-DormErase.mp4",
+      "pkg": "meb-hw2-heater",
+      "persona": "Devon",
+      "setting": "dorm",
+      "mode": "dorm_erase",
+      "title": "MEB HW 2 \u2014 Heater Energy Balance (Devon, Dorm Mini-Board + Erase)",
+      "duration_s": 26.7,
+      "size_kb": 454,
+      "file": "demo-pack/videos/02-MEB-HW2-Devon-Bplus-DormErase.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "03-MEB-HW3-Priya-Take1-BelowFloor.mp4",
+      "pkg": "meb-hw3-splitter",
+      "persona": "Priya",
+      "setting": "study_room",
+      "mode": "standard",
+      "title": "MEB HW 3 \u2014 Stream Splitter Take 1 (Priya, Study Room, Below 6/10)",
+      "duration_s": 15.1,
+      "size_kb": 259,
+      "file": "demo-pack/videos/03-MEB-HW3-Priya-Take1-BelowFloor.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "04-MEB-HW3-Priya-Take2-A-StudyRoom.mp4",
+      "pkg": "meb-hw3-splitter",
+      "persona": "Priya",
+      "setting": "study_room",
+      "mode": "standard",
+      "title": "MEB HW 3 \u2014 Stream Splitter Take 2 (Priya, Study Room, Revised A)",
+      "duration_s": 25.5,
+      "size_kb": 441,
+      "file": "demo-pack/videos/04-MEB-HW3-Priya-Take2-A-StudyRoom.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "05-Thermo-HW1-Maya-A-Classroom.mp4",
+      "pkg": "thermo-hw1-firstlaw",
+      "persona": "Maya",
+      "setting": "classroom",
+      "mode": "standard",
+      "title": "Thermo HW 1 \u2014 Closed-System First Law (Maya, Classroom)",
+      "duration_s": 28.3,
+      "size_kb": 503,
+      "file": "demo-pack/videos/05-Thermo-HW1-Maya-A-Classroom.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "06-Thermo-HW2-Alex-Raw-WalkToStop.mp4",
+      "pkg": "thermo-hw2-isothermal",
+      "persona": "Alex",
+      "setting": "study_room",
+      "mode": "walk_to_stop",
+      "title": "Thermo HW 2 \u2014 Isothermal Work (Alex, RAW with Walk-to-Stop Interruption)",
+      "duration_s": 19.4,
+      "size_kb": 355,
+      "file": "demo-pack/videos/06-Thermo-HW2-Alex-Raw-WalkToStop.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "07-Thermo-HW2-Alex-Trimmed-BestTake.mp4",
+      "pkg": "thermo-hw2-isothermal",
+      "persona": "Alex",
+      "setting": "study_room",
+      "mode": "standard",
+      "title": "Thermo HW 2 \u2014 Isothermal Work (Alex, Trimmed Best Take)",
+      "duration_s": 33.2,
+      "size_kb": 591,
+      "file": "demo-pack/videos/07-Thermo-HW2-Alex-Trimmed-BestTake.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "08-Thermo-HW3-Devon-Bplus-Dorm.mp4",
+      "pkg": "thermo-hw3-carnot",
+      "persona": "Devon",
+      "setting": "dorm",
+      "mode": "standard",
+      "title": "Thermo HW 3 \u2014 Carnot Efficiency (Devon, Dorm Mini-Board)",
+      "duration_s": 21.7,
+      "size_kb": 396,
+      "file": "demo-pack/videos/08-Thermo-HW3-Devon-Bplus-Dorm.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "09-DiffEq-HW1-Maya-A-PortfolioCut.mp4",
+      "pkg": "diffeq-hw1-decay",
+      "persona": "Maya",
+      "setting": "classroom",
+      "mode": "portfolio",
+      "title": "DiffEq HW 1 \u2014 Exponential Decay (Maya, Clean Portfolio Export)",
+      "duration_s": 30.3,
+      "size_kb": 513,
+      "file": "demo-pack/videos/09-DiffEq-HW1-Maya-A-PortfolioCut.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "10-DiffEq-HW2-Devon-Bplus-Dorm.mp4",
+      "pkg": "diffeq-hw2-tank",
+      "persona": "Devon",
+      "setting": "dorm",
+      "mode": "standard",
+      "title": "DiffEq HW 2 \u2014 Mixing Tank ODE (Devon, Dorm Mini-Board)",
+      "duration_s": 23.4,
+      "size_kb": 444,
+      "file": "demo-pack/videos/10-DiffEq-HW2-Devon-Bplus-Dorm.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "11-DiffEq-HW3-Alex-LateExcuse-StudyRoom.mp4",
+      "pkg": "diffeq-hw3-harmonic",
+      "persona": "Alex",
+      "setting": "study_room",
+      "mode": "standard",
+      "title": "DiffEq HW 3 \u2014 Harmonic Oscillator (Alex, Study Room \u2014 Late/Excuse Demo)",
+      "duration_s": 33.5,
+      "size_kb": 582,
+      "file": "demo-pack/videos/11-DiffEq-HW3-Alex-LateExcuse-StudyRoom.mp4",
+      "youtube_url": ""
+    },
+    {
+      "filename": "12-SEMINAR-LIVE-Evaporator-Maya.mp4",
+      "pkg": "seminar-live-evaporator",
+      "persona": "Maya",
+      "setting": "classroom",
+      "mode": "standard",
+      "title": "LIVE SEMINAR DEMO \u2014 Evaporator Mass Balance (Maya, Classroom)",
+      "duration_s": 31.1,
+      "size_kb": 561,
+      "file": "demo-pack/videos/12-SEMINAR-LIVE-Evaporator-Maya.mp4",
+      "youtube_url": ""
+    }
+  ]
+}

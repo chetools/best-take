@@ -1,0 +1,10 @@
+pkg: diffeq-hw2-tank
+
+## Homework description
+A well-mixed 100 L tank initially holds pure water. Brine at 2 g/L enters at 5 L/min and well-mixed solution leaves at 5 L/min. Set up and solve the ODE for salt mass m(t) in the tank.
+
+## Lecture transcript portions
+Salt balance: dm/dt = rate_in - rate_out = (5 L/min)*(2 g/L) - (5 L/min)*(m/100 L) = 10 - 0.05*m. With m(0) = 0, the solution is m(t) = 200*(1 - exp(-0.05*t)) g, approaching 200 g as t -> infinity.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) constant volume V = 100 L and ODE dm/dt + 0.05*m = 10, (2) apply m(0) = 0 to get m(t) = 200*(1 - exp(-0.05*t)), (3) steady-state check m(inf) = 200 g (2 g/L * 100 L).

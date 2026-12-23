@@ -1,0 +1,10 @@
+pkg: diffeq-hw1-decay
+
+## Homework description
+Solve the initial value problem dy/dt = -k*y with y(0) = y0 (where k > 0) by separation of variables, and explain the physical meaning of the half-life t_half = ln(2)/k.
+
+## Lecture transcript portions
+Separate variables: dy/y = -k dt. Integrate both sides: ln|y| = -kt + C. Exponentiate and apply y(0) = y0 to obtain y(t) = y0 * exp(-kt). Setting y = y0/2 gives t_half = ln(2)/k.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) correct separation dy/y = -k dt and integration ln|y| = -kt + C, (2) apply initial condition y(0) = y0 -> y(t) = y0*exp(-kt), (3) derive half-life ln(2)/k and note it is independent of y0.

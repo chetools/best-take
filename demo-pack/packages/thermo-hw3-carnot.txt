@@ -1,0 +1,10 @@
+pkg: thermo-hw3-carnot
+
+## Homework description
+A reversible Carnot heat engine operates between a hot reservoir at 327 C and a cold reservoir at 27 C. Explain how to calculate its maximum thermal efficiency.
+
+## Lecture transcript portions
+Carnot efficiency eta_max = 1 - T_C / T_H requires absolute temperatures in Kelvin (T_K = T_C + 273.15). Using Celsius directly is a classic physics error.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) convert both temperatures to Kelvin: T_H = 600 K, T_C = 300 K, (2) apply eta = 1 - T_C/T_H = 1 - 300/600 = 0.50 (50%), (3) note that this is the Second Law upper bound.

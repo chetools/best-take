@@ -1,0 +1,10 @@
+pkg: thermo-hw2-isothermal
+
+## Homework description
+One mole of an ideal gas expands reversibly and isothermally at T = 300 K from V1 to V2 = 2*V1. Derive and evaluate the work W done by the gas and the heat transfer Q.
+
+## Lecture transcript portions
+For an ideal gas, internal energy depends only on temperature, so deltaU = 0 at constant T, meaning Q = W. Substituting P = nRT/V into W = integral(P dV) yields W = nRT * ln(V2/V1).
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) ideal gas EOS P = nRT/V substituted into integral(P dV) -> W = nRT ln(V2/V1), (2) numerical value W = 1 * 8.314 * 300 * ln(2) approx 1729 J (1.73 kJ), (3) state deltaU = 0 for isothermal ideal gas so Q = W.

@@ -1,0 +1,10 @@
+pkg: seminar-live-evaporator
+
+## Homework description
+An aqueous feed of 1000 kg/h at 10 wt% solids enters a steady-state evaporator. Pure water vapor leaves overhead and concentrated product leaves at 40 wt% solids. Explain how to find the product and vapor flow rates.
+
+## Lecture transcript portions
+Only the liquid product carries solids (vapor is 0% solids): solids balance 1000*0.10 = P*0.40 gives P = 250 kg/h. Total mass balance 1000 = V + P gives vapor V = 750 kg/h.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) solids balance F*wF = P*wP -> 100 = 0.40*P -> P = 250 kg/h, (2) total mass balance V = F - P = 750 kg/h, (3) verify vapor has 0% solids and mass sums to 1000 kg/h.

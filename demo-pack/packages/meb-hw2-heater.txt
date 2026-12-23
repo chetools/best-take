@@ -1,0 +1,10 @@
+pkg: meb-hw2-heater
+
+## Homework description
+Liquid water flows at 2.0 kg/s through a steady-state electric heater, warming from 25 C to 75 C (Cp = 4.18 kJ/(kg*K)). Explain on the whiteboard how to compute the required heat duty Q_dot in kW.
+
+## Lecture transcript portions
+For an open steady-state heater with negligible kinetic/potential energy changes and no shaft work, the First Law reduces to Q_dot = m_dot * Cp * (T_out - T_in). Because a temperature difference in Celsius equals the same difference in Kelvin, deltaT = 50 K.
+
+## Grading basis
+Holistic completeness (0-5) and accuracy (0-5): (1) state assumptions (steady state, no shaft work, negligible KE/PE, constant Cp), (2) write Q_dot = m_dot * Cp * (T_out - T_in) with correct sign (positive heat in), (3) evaluate 2.0 * 4.18 * 50 = 418 kJ/s = 418 kW with consistent units.
