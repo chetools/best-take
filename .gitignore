@@ -23,3 +23,7 @@ dist/
 # Combined Pages staging bundle (webapp/ + clickrec/dist/ at record/)
 .pages-bundle/
 !audit-app/demo-zips/*.zip
+
+# Wrangler local cache & demo scratch
+.wrangler/
+demo-pack/_tmp/
