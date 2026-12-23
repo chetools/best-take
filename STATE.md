@@ -6,9 +6,10 @@ Last updated: 2026-12-22 | Parent: [BestTake Program State](https://docs.google.
 Own the engineering state for the BestTake application suite in `chetools/best-take`: Student Submission (`webapp/`), BestTake Record (`clickrec/`), Grading Worker + D1 (`worker/`), and Teacher Audit (`audit-app/`). Cross-surface contracts, canonical metrics, and presentation status live in the Parent Hub.
 
 ## Active Artifacts (Pointers)
-- Student Submission & Record: `https://best-take.pages.dev/` and `https://best-take.pages.dev/record/` (live, COOP/COEP credentialless)
-- Grading Worker + D1: `hw-grading.carloscomail.workers.dev` (live `v2.20.0`, `main @ 10b3ba85b7db`, pure OpenRouter API grader with colleague onboarding, `revoked_at` migrated on `hw-grading` and `hw-grading-2027sp`, `test_openrouter.mjs` 9/9)
-- Teacher Audit CDN: `best-take-audit-updates.pages.dev/manifest.json` (tag `audit-v93`, carries `audit-app/` P17 auth hardening from `75bcfa29646b`)
+- Student Submission & Record (production, outside `*-chetools`): `https://besttake.stemunleashed.org/` and `https://besttake.stemunleashed.org/record/` (alias `https://best-take.pages.dev/`, strict COOP/COEP credentialless)
+- Grading Worker + D1: `hw-grading.carloscomail.workers.dev` (live P17 auth hardening, pure OpenRouter API grader with colleague onboarding, `tryit-evaporator v1` open under `$5` Public Demo profile, `test_openrouter.mjs` 9/9)
+- Teacher Audit CDN (production, outside `*-chetools`): `https://best-take-audit-updates.pages.dev/manifest.json` (Ed25519-signed CDN, `v93` carrying P17 auth hardening)
+- Teacher Presentation Deck (Drive-published `*-chetools` boundary): `https://best-take-slides-chetools.pages.dev/` (`v10` live; replaces deleted `besttake-chetools.pages.dev`; do not deploy to or link `besttake-chetools`)
 - Playwright E2E Suite: `audit-app/tests/test_playwright_teacher_e2e.py` (desktop/laptop viewports `768x900` through `1920x1080`, verified on `nvidia4060` venv `~/.cache/besttake-pw-e2e/venv`)
 
 ## Locked State (Verified Today)
