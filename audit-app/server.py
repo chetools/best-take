@@ -283,6 +283,8 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(200, _web.hw_packages_model_get(cfg))
         elif u.path == "/api/hw-packages/show":
             self._send(200, _web.hw_package_show(cfg, q["pkg"][0]))
+        elif u.path == "/api/admin/teachers":
+            self._send(200, _web.hw_admin_teachers_list(cfg))
         elif u.path == "/api/cleanup/inventory":
             self._send(200, _web.cleanup_inventory(cfg))
         elif u.path == "/api/disk-usage":
@@ -455,9 +457,18 @@ class Handler(_web.BaseHTTPRequestHandler):
             return
         try:
             self._post()
+        except _web.ProfileConflictError as e:
+            self._send(409, e.payload)
         except Exception as e:  # noqa: BLE001
             self._send(400, {"error": str(e) if isinstance(e, ValueError)
                              else f"{type(e).__name__}: {e}"})
+
+    def _guard_profile(self, cfg):
+        _web.check_profile_guard(
+            cfg,
+            self.headers.get("X-Profile-Id"),
+            self.headers.get("X-Profile-Version"),
+        )
 
     def _post(self):
         u = urllib.parse.urlparse(self.path)
@@ -536,49 +547,76 @@ class Handler(_web.BaseHTTPRequestHandler):
                 _web.kick_auto("course selection changed")
             self._send(200, _web.public_status(cfg))
         elif u.path == "/api/hw-packages/token":
-            if body.get("clear"):
-                cfg["grading_admin_token"] = ""
-                cfg["teacher_id"] = ""
-            elif body.get("grading_admin_token"):
-                if not isinstance(body["grading_admin_token"], str):
-                    raise ValueError("the admin token must be text")
-                cfg["grading_admin_token"] = body["grading_admin_token"]
-            else:
-                raise ValueError(
-                    "a blank field keeps the saved token — enter the "
-                    "admin token to save it, or Remove to clear it")
-            _web.save_web_config(cfg)
-            _web.log_activity("system", "grading admin token "
-                                   + ("removed" if body.get("clear")
-                                      else "saved")
-                                   + " (Packages page)")
-            self._send(200, _web.public_status(cfg))
+            self._send(200, _web.hw_profile_save_token(
+                cfg,
+                body.get("grading_admin_token"),
+                clear=bool(body.get("clear")),
+            ))
+        elif u.path == "/api/hw-packages/profiles/switch":
+            self._send(200, _web.hw_profile_switch(
+                cfg, body.get("profile_id"), label=body.get("label")))
+        elif u.path == "/api/hw-packages/profiles/clear":
+            self._send(200, _web.hw_profile_clear(
+                cfg, profile_id=body.get("profile_id")))
         elif u.path == "/api/hw-packages/register-teacher":
             self._send(200, _web.hw_teacher_register(
                 cfg,
                 body.get("invite_code"),
                 body.get("openrouter_api_key"),
                 body.get("label") or "",
+                email=body.get("email"),
+                password=body.get("password"),
+                device_label=body.get("device_label") or "",
+            ))
+        elif u.path == "/api/hw-packages/login":
+            self._send(200, _web.hw_teacher_login(
+                cfg,
+                body.get("email"),
+                body.get("password"),
+                device_label=body.get("device_label") or "",
+            ))
+        elif u.path == "/api/hw-packages/logout":
+            self._send(200, _web.hw_teacher_logout(cfg))
+        elif u.path == "/api/hw-packages/reset-password":
+            self._send(200, _web.hw_teacher_reset_password(
+                cfg,
+                body.get("email"),
+                body.get("reset_code"),
+                body.get("new_password"),
+                device_label=body.get("device_label") or "",
             ))
         elif u.path == "/api/hw-packages/openrouter-key":
+            self._guard_profile(cfg)
             self._send(200, _web.hw_teacher_update_key(
                 cfg,
                 body.get("openrouter_api_key"),
                 clear=bool(body.get("clear")),
             ))
         elif u.path == "/api/hw-packages/model":
+            self._guard_profile(cfg)
             self._send(200, _web.hw_packages_model_set(
                 cfg, body.get("model")))
         elif u.path == "/api/hw-packages/close":
+            self._guard_profile(cfg)
             self._send(200, _web.hw_package_close(
                 cfg, body.get("pkg")))
         elif u.path == "/api/hw-packages/trial-run":
+            self._guard_profile(cfg)
             self._send(200, _web.hw_package_trial_openrouter(
                 cfg,
                 body.get("text"),
                 model=body.get("model"),
             ))
+        elif u.path == "/api/hw-packages/trial-case":
+            self._guard_profile(cfg)
+            self._send(200, _web.hw_package_trial_case(
+                cfg,
+                body.get("text"),
+                body.get("case_id"),
+                model=body.get("model"),
+            ))
         elif u.path == "/api/hw-packages/publish":
+            self._guard_profile(cfg)
             self._send(200, _web.hw_package_create_and_open(
                 cfg,
                 body.get("pkg_name"),
@@ -589,6 +627,14 @@ class Handler(_web.BaseHTTPRequestHandler):
                 trial_text_sha256=body.get("trial_text_sha256"),
                 open_now=bool(body.get("open_now", True)),
             ))
+        elif u.path == "/api/admin/teachers/revoke":
+            self._guard_profile(cfg)
+            self._send(200, _web.hw_admin_teacher_revoke(
+                cfg, body.get("teacher_id")))
+        elif u.path == "/api/admin/teachers/reset-password":
+            self._guard_profile(cfg)
+            self._send(200, _web.hw_admin_teacher_reset_password(
+                cfg, body.get("teacher_id")))
         elif u.path == "/api/hw-packages/link":
             self._send(200, _web.hw_package_link(
                 cfg, body.get("pkg"), body.get("course"),

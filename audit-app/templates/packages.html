@@ -40,6 +40,11 @@ th{white-space:nowrap;font-size:12px}
 #authorBackdrop.open{display:block}
 .author-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 #new_pkg_text{width:100%;max-width:100%;min-height:50vh;resize:vertical}
+.confirm-backdrop{display:none;position:fixed;inset:0;background:rgba(20,21,24,.58);z-index:260;align-items:center;justify-content:center;padding:16px}
+.confirm-backdrop.open{display:flex}
+.confirm-modal{background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:480px;width:100%;padding:18px 20px;box-shadow:0 18px 48px rgba(0,0,0,.35)}
+.confirm-modal h3{margin:0 0 8px;font-size:16px}
+.profile-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px}
 </style></head><body>
 <header><h1>Homework Packages: Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
 <p><a href="/">← Back to the dashboard</a> · Activate your grading account, test homework packages with your own OpenRouter key, publish versions, and post assignments to Canvas.</p></header>
@@ -47,16 +52,43 @@ th{white-space:nowrap;font-size:12px}
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
 <section><h2>Your grading account</h2>
-<p class="mut">Each teacher has a personal grading account. Your OpenRouter key is kept private and is not shown again after you save it.</p>
+<p class="mut">Each instructor has a personal grading account. Your OpenRouter key is kept private and is never shown again after you save it.</p>
+<div class="profile-bar">
+  <label style="margin:0;display:inline-flex;align-items:center;gap:6px">Profile:
+    <select id="profileSelect" style="width:auto;min-width:160px"></select>
+  </label>
+  <button type="button" class="secondary" id="newProfileBtn">+ New profile</button>
+  <button type="button" class="secondary" id="logoutBtn" style="display:none">Sign out</button>
+  <span id="profileNotice" class="mut"></span>
+</div>
 <p class="mut">Status: <span id="admintokenstate"></span> · <span id="orkeystate"></span> · <span id="teacheridstate"></span></p>
-<details id="activateBox" open>
-  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Activate with Teacher Invite Code</summary>
+<details id="signInBox" open>
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Sign in with your UC email and password</summary>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:760px">
+    <label>UC Email<input type="text" id="login_email" autocomplete="username" placeholder="name@uc.edu"></label>
+    <label>Password<input type="password" id="login_password" autocomplete="current-password" placeholder="Your account password"></label>
+  </div>
+  <p><button id="loginBtn">Sign in</button> <span id="loginresult" class="mut"></span></p>
+</details>
+<details id="activateBox" style="margin-top:8px">
+  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">New instructor: Activate with Teacher Invite Code</summary>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:960px">
+    <label>UC Email<input type="text" id="reg_email" autocomplete="username" placeholder="name@uc.edu"></label>
+    <label>Create Password <span class="mut">(at least 8 characters)</span><input type="password" id="reg_password" autocomplete="new-password" placeholder="Choose a password"></label>
     <label>Teacher Invite Code<input type="password" id="reg_invite" autocomplete="off" placeholder="Invite code from your administrator"></label>
     <label>Your OpenRouter API Key<input type="password" id="reg_orkey" autocomplete="off" placeholder="sk-or-v1-..."></label>
     <label>Your name (optional)<input type="text" id="reg_label" placeholder="e.g. Prof. Smith"></label>
   </div>
   <p><button id="activateBtn">Activate My Account</button> <span id="activateresult" class="mut"></span></p>
+</details>
+<details id="resetPwBox" style="margin-top:8px">
+  <summary style="cursor:pointer;font-size:13px;color:var(--ink-2)">Use a 24-hour password reset code</summary>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:760px">
+    <label>UC Email<input type="text" id="reset_email" autocomplete="username" placeholder="name@uc.edu"></label>
+    <label>24-Hour Reset Code<input type="text" id="reset_code" autocomplete="off" placeholder="Code from your administrator"></label>
+    <label>New Password <span class="mut">(at least 8 characters)</span><input type="password" id="reset_new_pw" autocomplete="new-password"></label>
+  </div>
+  <p><button type="button" class="secondary" id="completeResetBtn">Set new password &amp; sign in</button> <span id="resetresult" class="mut"></span></p>
 </details>
 <details style="margin-top:8px">
   <summary style="cursor:pointer;font-size:13px;color:var(--brand-dark)">Update your OpenRouter key or use an existing access code</summary>
@@ -68,6 +100,30 @@ th{white-space:nowrap;font-size:12px}
   <p><button class="secondary" id="savetoken">Save access code</button> <button class="secondary" id="cleartoken">Remove saved access code</button> <span id="tokenresult" class="mut"></span></p>
 </details>
 </section>
+
+<section id="adminTeachersSection" style="display:none">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <h2 style="margin:0">Administrator: Instructor accounts</h2>
+    <button type="button" class="secondary" id="refreshTeachersBtn">Refresh accounts</button>
+  </div>
+  <p class="mut">Manage colleague grading accounts. Revoking an account signs the instructor out on all devices and closes their open homework packages. Resetting a password creates a single-use code valid for 24 hours.</p>
+  <div id="resetCodeBanner"></div>
+  <table>
+    <thead><tr><th>Instructor</th><th>Email</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+    <tbody id="teachersList"></tbody>
+  </table>
+</section>
+
+<div id="confirmBackdrop" class="confirm-backdrop" role="dialog" aria-modal="true">
+  <div class="confirm-modal">
+    <h3 id="confirmTitle">Confirm action</h3>
+    <p id="confirmBody" class="mut"></p>
+    <p style="margin-top:14px">
+      <button type="button" id="confirmOkBtn">Confirm</button>
+      <button type="button" class="secondary" id="confirmCancelBtn">Cancel</button>
+    </p>
+  </div>
+</div>
 
 <section><h2>All packages</h2>
 <p class="mut">This list shows your packages. The main administrator can see every teacher’s packages. Click <strong>New version</strong> to load an existing version into the editor below, or <strong>Student link</strong> / <strong>Post to Canvas</strong> for open packages.</p>
@@ -132,13 +188,53 @@ th{white-space:nowrap;font-size:12px}
 <script>
 const $=id=>document.getElementById(id);
 let PKGS=[], STATUS=null;
+const PROFILE_CH=(typeof BroadcastChannel!=="undefined") ? new BroadcastChannel("besttake-profile-sync") : null;
+function broadcastProfileChange(st){
+  if(!PROFILE_CH || !st) return;
+  try{
+    PROFILE_CH.postMessage({
+      type:"profile_updated",
+      profile_id:st.active_grading_profile||"default",
+      profile_version:st.profile_version||1
+    });
+  }catch(_){}
+}
+if(PROFILE_CH){
+  PROFILE_CH.onmessage=async ev=>{
+    const d=ev && ev.data;
+    if(!d || d.type!=="profile_updated") return;
+    if(STATUS && STATUS.active_grading_profile===d.profile_id && STATUS.profile_version===d.profile_version) return;
+    try{
+      const st=await fetch("/api/status").then(r=>r.json());
+      updateAuthUI(st);
+      if($("profileNotice")) $("profileNotice").textContent="Synced with another open tab.";
+      loadModel().catch(()=>{});
+      if(st.admin_token_set) await loadPkgs().catch(()=>{});
+      else { PKGS=[]; renderPkgs(); }
+    }catch(_){}
+  };
+}
 async function api(path, body){
   $("spinner").style.display="block"; $("globalerr").textContent="";
   try{
+    const hdrs={"content-type":"application/json"};
+    if(body && STATUS){
+      if(STATUS.active_grading_profile) hdrs["X-Profile-Id"]=String(STATUS.active_grading_profile);
+      if(STATUS.profile_version) hdrs["X-Profile-Version"]=String(STATUS.profile_version);
+    }
     const r=await fetch(path,{method:body?"POST":"GET",
-      headers:{"content-type":"application/json"},
+      headers:hdrs,
       body:body?JSON.stringify(body):undefined});
     const j=await r.json();
+    if(r.status===409 && j && j.code==="profile_conflict"){
+      try{
+        const fresh=await fetch("/api/status").then(x=>x.json());
+        updateAuthUI(fresh);
+        loadModel().catch(()=>{});
+        if(fresh.admin_token_set) await loadPkgs().catch(()=>{});
+      }catch(_){}
+      throw new Error(j.error||"Another tab changed the active profile. Please try again.");
+    }
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
     return j;
   }catch(e){ placeErr(String(e.message||e)); throw e; }
@@ -477,15 +573,19 @@ $("savetoken").onclick=async ()=>{
   if(!v){ $("tokenresult").textContent="Enter an access code first. Leaving the field blank keeps the saved code."; return; }
   const st=await api("/api/hw-packages/token",{grading_admin_token:v});
   $("admin_token").value="";
-  $("admintokenstate").textContent="Access code: saved";
+  updateAuthUI(st);
+  broadcastProfileChange(st);
   $("tokenresult").textContent="Saved.";
+  loadModel().catch(()=>{});
   if(st) await loadPkgs().catch(()=>{});
 };
 $("cleartoken").onclick=async ()=>{
-  if(!confirm("Remove the saved access code from this computer? You will need to activate your account or save another access code before managing packages.")) return;
+  if(!confirm("Remove the saved credentials for this profile? You will need to sign in or save an access code before managing packages.")) return;
   const st=await api("/api/hw-packages/token",{clear:true});
   updateAuthUI(st);
+  broadcastProfileChange(st);
   $("tokenresult").textContent="Removed.";
+  $("adminTeachersSection").style.display="none";
   PKGS=[]; renderPkgs();
 };
 
@@ -494,19 +594,111 @@ function updateAuthUI(st){
   if(!st) return;
   STATUS=st;
   $("admintokenstate").textContent=st.admin_token_set?"Access code: saved":"Access code: not set";
-  $("orkeystate").textContent=st.openrouter_key_set?"OpenRouter key: saved":"OpenRouter key: not set";
-  $("teacheridstate").textContent=st.teacher_id?"Account: active":"Account: administrator or not set";
-  if(st.admin_token_set && $("activateBox")) $("activateBox").open=false;
+  $("orkeystate").textContent=st.openrouter_key_set?"Local OpenRouter key: saved":"OpenRouter key: managed by server";
+  $("teacheridstate").textContent=st.teacher_email
+    ? ("Signed in as "+st.teacher_email)
+    : (st.teacher_id?"Account: active":(st.admin_token_set?"Account: administrator":"Not signed in"));
+  if($("logoutBtn")) $("logoutBtn").style.display=st.admin_token_set?"":"none";
+  if(st.admin_token_set){
+    if($("signInBox")) $("signInBox").open=false;
+    if($("activateBox")) $("activateBox").open=false;
+  }
+  const sel=$("profileSelect");
+  if(sel && Array.isArray(st.grading_profiles)){
+    const cur=st.active_grading_profile||"default";
+    sel.innerHTML=st.grading_profiles.map(p=>{
+      const tag=p.email ? (p.label+" ("+p.email+")") : p.label;
+      return '<option value="'+esc(p.id)+'"'+(p.id===cur?" selected":"")+'>'+esc(tag)+'</option>';
+    }).join("");
+  }
+}
+if($("profileSelect")){
+  $("profileSelect").onchange=async ()=>{
+    const pid=$("profileSelect").value;
+    const st=await api("/api/hw-packages/profiles/switch",{profile_id:pid});
+    updateAuthUI(st);
+    broadcastProfileChange(st);
+    if($("profileNotice")) $("profileNotice").textContent="Switched profile.";
+    loadModel().catch(()=>{});
+    if(st.admin_token_set) await loadPkgs().catch(()=>{});
+    else { PKGS=[]; renderPkgs(); }
+  };
+}
+if($("newProfileBtn")){
+  $("newProfileBtn").onclick=async ()=>{
+    const name=prompt("Enter a name for the new grading profile (e.g. Spring 2027 or Administrator):");
+    if(!name || !name.trim()) return;
+    const st=await api("/api/hw-packages/profiles/switch",{profile_id:name.trim(),label:name.trim()});
+    updateAuthUI(st);
+    broadcastProfileChange(st);
+    if($("profileNotice")) $("profileNotice").textContent="Created and switched to "+name.trim()+".";
+    $("adminTeachersSection").style.display="none";
+    PKGS=[]; renderPkgs();
+  };
+}
+if($("logoutBtn")){
+  $("logoutBtn").onclick=async ()=>{
+    const st=await api("/api/hw-packages/logout",{});
+    updateAuthUI(st);
+    broadcastProfileChange(st);
+    if($("profileNotice")) $("profileNotice").textContent="Signed out.";
+    $("adminTeachersSection").style.display="none";
+    PKGS=[]; renderPkgs();
+  };
+}
+if($("loginBtn")){
+  $("loginBtn").onclick=async ()=>{
+    const email=$("login_email").value.trim(), pw=$("login_password").value;
+    if(!email || !pw){ $("loginresult").textContent="Enter both your UC email and password."; return; }
+    $("loginBtn").disabled=true; $("loginresult").textContent="Signing in…";
+    try{
+      const st=await api("/api/hw-packages/login",{email,password:pw,device_label:navigator.platform||"Desktop"});
+      $("login_password").value="";
+      updateAuthUI(st);
+      broadcastProfileChange(st);
+      $("loginresult").textContent="Signed in.";
+      loadModel().catch(()=>{});
+      await loadPkgs().catch(()=>{});
+    }catch(e){ $("loginresult").textContent="Error: "+(e.message||e); }
+    finally{ $("loginBtn").disabled=false; }
+  };
+}
+if($("completeResetBtn")){
+  $("completeResetBtn").onclick=async ()=>{
+    const email=$("reset_email").value.trim(), code=$("reset_code").value.trim(), pw=$("reset_new_pw").value;
+    if(!email || !code || pw.length<8){ $("resetresult").textContent="Enter your email, reset code, and a new password (at least 8 characters)."; return; }
+    $("completeResetBtn").disabled=true; $("resetresult").textContent="Updating password…";
+    try{
+      const st=await api("/api/hw-packages/reset-password",{email,reset_code:code,new_password:pw,device_label:navigator.platform||"Desktop"});
+      $("reset_code").value=""; $("reset_new_pw").value="";
+      updateAuthUI(st);
+      broadcastProfileChange(st);
+      $("resetresult").textContent="Password updated and signed in.";
+      loadModel().catch(()=>{});
+      await loadPkgs().catch(()=>{});
+    }catch(e){ $("resetresult").textContent="Error: "+(e.message||e); }
+    finally{ $("completeResetBtn").disabled=false; }
+  };
 }
 $("activateBtn").onclick=async ()=>{
   const invite=$("reg_invite").value.trim(), key=$("reg_orkey").value.trim(), label=$("reg_label").value.trim();
+  const email=$("reg_email")?$("reg_email").value.trim():"";
+  const password=$("reg_password")?$("reg_password").value:"";
   if(!invite || !key){ $("activateresult").textContent="Enter both the Invite Code and your OpenRouter API key."; return; }
+  if(email && password.length<8){ $("activateresult").textContent="Password must be at least 8 characters."; return; }
   $("activateBtn").disabled=true; $("activateresult").textContent="Activating…";
   try{
-    const st=await api("/api/hw-packages/register-teacher",{invite_code:invite,openrouter_api_key:key,label});
+    const st=await api("/api/hw-packages/register-teacher",{
+      invite_code:invite, openrouter_api_key:key, label,
+      email:email||undefined, password:password||undefined,
+      device_label:navigator.platform||"Desktop"
+    });
     $("reg_invite").value=""; $("reg_orkey").value="";
+    if($("reg_password")) $("reg_password").value="";
     updateAuthUI(st);
+    broadcastProfileChange(st);
     $("activateresult").textContent="Your account is ready.";
+    loadModel().catch(()=>{});
     await loadPkgs().catch(()=>{});
   }catch(e){ $("activateresult").textContent="Error: "+(e.message||e); }
   finally{ $("activateBtn").disabled=false; }
@@ -602,8 +794,13 @@ async function loadModel(){
     if(m.can_change){
       $("adminModelPanel").style.display="";
       $("adminModelSelect").innerHTML=(m.allowed_models||[]).map(x=>'<option value="'+esc(x)+'"'+(x===m.active_model?" selected":"")+">"+esc(fmtModelOpt(x,metaMap))+"</option>").join("");
+      if($("adminTeachersSection")){
+        $("adminTeachersSection").style.display="";
+        loadTeachers().catch(()=>{});
+      }
     }else{
       $("adminModelPanel").style.display="none";
+      if($("adminTeachersSection")) $("adminTeachersSection").style.display="none";
     }
     return m;
   }catch(_){ $("modelBadge").textContent="Grading model: unavailable"; return null; }
@@ -625,26 +822,132 @@ window.closePrevPkg=async pkg=>{
   $("postPublishBanner").innerHTML="";
   await loadPkgs();
 };
+let _CONFIRM_ACTION=null;
+function openConfirmModal(title, bodyText, okLabel, isDanger, onConfirm){
+  $("confirmTitle").textContent=title;
+  $("confirmBody").textContent=bodyText;
+  const ok=$("confirmOkBtn");
+  ok.textContent=okLabel||"Confirm";
+  ok.className=isDanger?"danger":"";
+  _CONFIRM_ACTION=onConfirm;
+  $("confirmBackdrop").classList.add("open");
+}
+function closeConfirmModal(){
+  _CONFIRM_ACTION=null;
+  $("confirmBackdrop").classList.remove("open");
+}
+if($("confirmCancelBtn")) $("confirmCancelBtn").onclick=closeConfirmModal;
+if($("confirmBackdrop")) $("confirmBackdrop").onclick=e=>{ if(e.target===$("confirmBackdrop")) closeConfirmModal(); };
+if($("confirmOkBtn")){
+  $("confirmOkBtn").onclick=async ()=>{
+    const fn=_CONFIRM_ACTION;
+    closeConfirmModal();
+    if(fn) await fn();
+  };
+}
+let TEACHERS=[];
+async function loadTeachers(){
+  if(!$("teachersList")) return;
+  TEACHERS=await api("/api/admin/teachers");
+  if(!Array.isArray(TEACHERS) || !TEACHERS.length){
+    $("teachersList").innerHTML='<tr><td colspan="5" class="mut">No instructor accounts have been activated yet.</td></tr>';
+    return;
+  }
+  const now=Date.now();
+  $("teachersList").innerHTML=TEACHERS.map((t, idx)=>{
+    const revoked=!!t.revoked_at;
+    const locked=!revoked && t.locked_until && Date.parse(t.locked_until)>now;
+    const badge=revoked
+      ? '<span class="badge bad">Revoked</span>'
+      : (locked ? '<span class="badge warn">Locked</span>' : '<span class="badge ok">Active</span>');
+    const acts=revoked
+      ? '<span class="mut">Account revoked</span>'
+      : ('<button type="button" class="secondary" onclick="confirmResetTeacher('+idx+')">Reset password</button> '+
+         '<button type="button" class="danger" onclick="confirmRevokeTeacher('+idx+')">Revoke</button>');
+    return '<tr><td><strong>'+esc(t.label||"(Unnamed)")+'</strong></td>'+
+      '<td>'+esc(t.email||"-")+'</td>'+
+      '<td>'+badge+'</td>'+
+      '<td>'+esc((t.created_at||"").replace("T"," ").replace(/\..*/,""))+'</td>'+
+      '<td>'+acts+'</td></tr>';
+  }).join("");
+}
+if($("refreshTeachersBtn")) $("refreshTeachersBtn").onclick=()=>{ loadTeachers().catch(()=>{}); };
+window.confirmRevokeTeacher=idx=>{
+  const t=TEACHERS[idx]; if(!t) return;
+  const tid=t.teacher_id, name=t.label||t.email||t.teacher_id;
+  openConfirmModal(
+    "Revoke instructor account?",
+    "Revoking "+name+" immediately signs them out on all devices and closes all of their open homework packages. Past student grades remain available until they expire.",
+    "Revoke account",
+    true,
+    async ()=>{
+      const r=await api("/api/admin/teachers/revoke",{teacher_id:tid});
+      $("resetCodeBanner").innerHTML='<div class="panel">Account revoked for <strong>'+esc(name)+'</strong>. Closed open packages: '+esc(r.closed_packages||0)+'.</div>';
+      await loadTeachers();
+      await loadPkgs().catch(()=>{});
+    }
+  );
+};
+window.confirmResetTeacher=idx=>{
+  const t=TEACHERS[idx]; if(!t) return;
+  const tid=t.teacher_id, name=t.label||t.email||t.teacher_id;
+  openConfirmModal(
+    "Create 24-hour password reset code?",
+    "This creates a single-use password reset code for "+name+" that expires in 24 hours. Share the code directly with the instructor.",
+    "Create reset code",
+    false,
+    async ()=>{
+      const r=await api("/api/admin/teachers/reset-password",{teacher_id:tid});
+      $("resetCodeBanner").innerHTML='<div class="panel" style="border-color:#94c49f;background:var(--ok-bg)">'+
+        '<strong>24-hour reset code for '+esc(name)+':</strong> <code class="hash" id="issuedResetCode">'+esc(r.reset_code)+'</code> '+
+        '<button type="button" class="secondary" onclick="copyResetCode(this)">Copy code</button>'+
+        '<div class="mut">Expires: '+esc((r.expires_at||"").replace("T"," ").replace(/\..*/,""))+' UTC · Single use only.</div></div>';
+      await loadTeachers();
+    }
+  );
+};
+window.copyResetCode=async btn=>{
+  const code=$("issuedResetCode")?$("issuedResetCode").textContent:"";
+  if(code && await writeClipboard(code)) flashCopied(btn, "Copy code");
+};
+
+const TRIAL_CASES=[
+  {id:"case1_mastered", title:"Example 1: Strong answer"},
+  {id:"case2_violation", title:"Example 2: Core misconception"},
+  {id:"case3_borderline", title:"Example 3: Partial answer"}
+];
 $("runTrialBtn").onclick=async ()=>{
   const text=$("new_pkg_text").value.trim();
   if(!text){ $("trialSummary").textContent="Paste or load a package first."; return; }
   $("runTrialBtn").disabled=true; $("publishPkgBtn").disabled=true;
-  $("trialSummary").textContent="Running the 3-case trial. This can take a short time.";
   $("trialResults").innerHTML="";
+  const cases=[];
+  let totalCost=0, textSha=null;
   try{
-    const r=await api("/api/hw-packages/trial-run",{text});
-    LAST_TRIAL=r; CURRENT_TEXT_SHA=r.text_sha256||null;
-    const c1=(r.cases||[])[0]||{completeness:0,accuracy:0};
-    $("trialSummary").innerHTML=(r.all_pass?'<span class="badge ok">All 3 passed</span>':'<span class="badge warn">Review needed</span>')+
-      ' · Trial cost: $'+Number(r.total_cost_usd||0).toFixed(4);
+    for(let i=0;i<TRIAL_CASES.length;i++){
+      const spec=TRIAL_CASES[i];
+      $("trialSummary").textContent="Running trial case "+(i+1)+" of "+TRIAL_CASES.length+" ("+spec.title+")…";
+      const c=await api("/api/hw-packages/trial-case",{text, case_id:spec.id});
+      cases.push(c);
+      totalCost+=Number(c.cost_usd||0);
+      if(c.text_sha256) textSha=c.text_sha256;
+      const ptsCount=Array.isArray(c.points)?c.points.length:Number(c.points||0);
+      $("trialResults").innerHTML=cases.map(item=>{
+        const pc=Array.isArray(item.points)?item.points.length:Number(item.points||0);
+        return '<div class="panel"><strong>'+esc(item.label||item.case_id)+'</strong> '+
+          '<span class="badge '+(item.passed?"ok":"bad")+'">'+(item.passed?"PASS":"CHECK")+'</span> '+
+          '· Completeness '+esc(item.completeness)+'/5 · Accuracy '+esc(item.accuracy)+'/5 '+
+          '· Points: '+esc(pc)+(item.has_probe?' · Follow-up question included':'')+
+          '<pre class="pkgtext" style="max-height:220px;margin-top:6px">'+esc(item.critique||"")+'</pre></div>';
+      }).join("");
+    }
+    const allPass=cases.every(c=>!!c.passed);
+    LAST_TRIAL={cases, all_pass:allPass, total_cost_usd:totalCost, text_sha256:textSha};
+    CURRENT_TEXT_SHA=textSha;
+    const c1=cases[0]||{completeness:0,accuracy:0};
+    $("trialSummary").innerHTML=(allPass?'<span class="badge ok">All 3 passed</span>':'<span class="badge warn">Review needed</span>')+
+      ' · Trial cost: $'+Number(totalCost||0).toFixed(4);
     $("publishPkgBtn").disabled=false;
-    $("trialResults").innerHTML=(r.cases||[]).map(c=>
-      '<div class="panel"><strong>'+esc(c.case)+'</strong> '+
-      '<span class="badge '+(c.pass?"ok":"bad")+'">'+(c.pass?"PASS":"CHECK")+'</span> '+
-      '· Completeness '+esc(c.completeness)+'/5 · Accuracy '+esc(c.accuracy)+'/5 '+
-      '· Points: '+esc(c.points)+(c.has_probe?' · Follow-up question included':'')+
-      '<pre class="pkgtext" style="max-height:220px;margin-top:6px">'+esc(c.critique||"")+'</pre></div>'
-    ).join("");
     if(c1.completeness<5 || c1.accuracy<5){
       $("trial_override_reason").placeholder="Required: reason for publishing anyway";
     }

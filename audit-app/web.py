@@ -1041,15 +1041,115 @@ def load_web_config():
         # so the Setup field shows the address actually in use.
         cfg["worker_base_url"] = DEFAULTS["worker_base_url"]
         save_web_config(cfg)
+    _ensure_grading_profiles(cfg)
     return cfg
 
 
-def save_web_config(cfg):
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+_CONFIG_LOCK = threading.Lock()
+
+
+class ProfileConflictError(ValueError):
+    def __init__(self, msg, active_profile, profile_version):
+        super().__init__(msg)
+        self.payload = {
+            "error": msg,
+            "code": "profile_conflict",
+            "active_grading_profile": active_profile,
+            "profile_version": profile_version,
+        }
+
+
+def _slug_profile_id(raw):
+    s = re.sub(r"[^a-z0-9_-]+", "-", str(raw or "").strip().lower()).strip("-")
+    return s[:48] or "default"
+
+
+def _ensure_grading_profiles(cfg):
+    profiles = cfg.get("grading_profiles")
+    if not isinstance(profiles, dict) or not profiles:
+        profiles = {
+            "default": {
+                "label": "Default",
+                "worker_base_url": cfg.get("worker_base_url") or DEFAULTS["worker_base_url"],
+                "teacher_id": cfg.get("teacher_id") or "",
+                "email": cfg.get("teacher_email") or "",
+                "grading_admin_token": cfg.get("grading_admin_token") or "",
+                "openrouter_api_key": cfg.get("openrouter_api_key") or "",
+            }
+        }
+        cfg["grading_profiles"] = profiles
+    active = str(cfg.get("active_grading_profile") or "default").strip() or "default"
+    if active not in profiles:
+        active = next(iter(profiles.keys()))
+    cfg["active_grading_profile"] = active
     try:
-        os.chmod(CONFIG_PATH, 0o600)
-    except OSError:
-        pass
+        ver = int(cfg.get("profile_version") or 1)
+    except (TypeError, ValueError):
+        ver = 1
+    cfg["profile_version"] = max(1, ver)
+    prof = profiles[active]
+    if not isinstance(prof, dict):
+        prof = {"label": active}
+        profiles[active] = prof
+    # Keep top-level credential keys strictly synced with the active profile.
+    cfg["grading_admin_token"] = prof.get("grading_admin_token") or ""
+    cfg["teacher_id"] = prof.get("teacher_id") or ""
+    cfg["teacher_email"] = prof.get("email") or ""
+    cfg["openrouter_api_key"] = prof.get("openrouter_api_key") or ""
+    return active, prof
+
+
+def _sync_active_profile_from_top(cfg, bump_version=False):
+    profiles = cfg.get("grading_profiles")
+    if not isinstance(profiles, dict) or not profiles:
+        _ensure_grading_profiles(cfg)
+        profiles = cfg["grading_profiles"]
+    active = cfg.get("active_grading_profile") or "default"
+    prof = profiles.setdefault(active, {"label": "Default" if active == "default" else active})
+    prof["worker_base_url"] = cfg.get("worker_base_url") or DEFAULTS["worker_base_url"]
+    prof["teacher_id"] = cfg.get("teacher_id") or ""
+    prof["email"] = cfg.get("teacher_email") or ""
+    prof["grading_admin_token"] = cfg.get("grading_admin_token") or ""
+    prof["openrouter_api_key"] = cfg.get("openrouter_api_key") or ""
+    if bump_version:
+        cfg["profile_version"] = int(cfg.get("profile_version") or 1) + 1
+    else:
+        cfg["profile_version"] = max(1, int(cfg.get("profile_version") or 1))
+
+
+def check_profile_guard(cfg, header_profile_id, header_profile_version):
+    active, _ = _ensure_grading_profiles(cfg)
+    cur_ver = int(cfg.get("profile_version") or 1)
+    if header_profile_id is not None and str(header_profile_id).strip():
+        if str(header_profile_id).strip() != active:
+            raise ProfileConflictError(
+                "Another tab switched the active grading profile. Refreshing to match the active profile.",
+                active,
+                cur_ver,
+            )
+    if header_profile_version is not None and str(header_profile_version).strip():
+        if str(header_profile_version).strip() != str(cur_ver):
+            raise ProfileConflictError(
+                "Another tab updated the grading profile. Refreshing to match the latest account state.",
+                active,
+                cur_ver,
+            )
+
+
+def save_web_config(cfg):
+    with _CONFIG_LOCK:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CONFIG_PATH.parent / f".{CONFIG_PATH.name}.tmp.{os.getpid()}.{threading.get_ident()}"
+        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, CONFIG_PATH)
+        try:
+            os.chmod(CONFIG_PATH, 0o600)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------- settings input
@@ -1268,6 +1368,20 @@ def public_status(cfg):
         "admin_token_set": bool(cfg.get("grading_admin_token")),
         "openrouter_key_set": bool(cfg.get("openrouter_api_key")),
         "teacher_id": cfg.get("teacher_id") or "",
+        "teacher_email": cfg.get("teacher_email") or "",
+        "active_grading_profile": cfg.get("active_grading_profile") or "default",
+        "profile_version": int(cfg.get("profile_version") or 1),
+        "grading_profiles": [
+            {
+                "id": pid,
+                "label": (p.get("label") or pid) if isinstance(p, dict) else pid,
+                "teacher_id": (p.get("teacher_id") or "") if isinstance(p, dict) else "",
+                "email": (p.get("email") or "") if isinstance(p, dict) else "",
+                "admin_token_set": bool(p.get("grading_admin_token")) if isinstance(p, dict) else False,
+                "openrouter_key_set": bool(p.get("openrouter_api_key")) if isinstance(p, dict) else False,
+            }
+            for pid, p in (cfg.get("grading_profiles") or {"default": {}}).items()
+        ],
         "worker_base_url": cfg["worker_base_url"],
         "course_id": cfg.get("course_id") or 0,
         "assignment_id": cfg.get("assignment_id") or 0,
@@ -1705,47 +1819,216 @@ def _http_post_json_raw(url, body, headers=None, timeout=60):
         raise ValueError(payload.get("error") or f"HTTP {exc.code}") from exc
 
 
-def hw_teacher_register(cfg, invite_code, openrouter_api_key, label="", post_fn=None):
-    """1-click colleague activation against hw-grading 2.18.0 POST /teachers/register.
+def hw_profile_switch(cfg, profile_id, label=None):
+    """Switch to a named grading profile, wiping any stale active credentials."""
+    _ensure_grading_profiles(cfg)
+    pid = _slug_profile_id(profile_id)
+    profiles = cfg["grading_profiles"]
+    if pid not in profiles:
+        profiles[pid] = {
+            "label": str(label or pid).strip()[:80] or pid,
+            "worker_base_url": cfg.get("worker_base_url") or DEFAULTS["worker_base_url"],
+            "teacher_id": "",
+            "email": "",
+            "grading_admin_token": "",
+            "openrouter_api_key": "",
+        }
+    elif label:
+        profiles[pid]["label"] = str(label).strip()[:80]
+    cfg["active_grading_profile"] = pid
+    prof = profiles[pid]
+    # Wipe stale credentials from previous profile and load target profile cleanly.
+    cfg["grading_admin_token"] = prof.get("grading_admin_token") or ""
+    cfg["teacher_id"] = prof.get("teacher_id") or ""
+    cfg["teacher_email"] = prof.get("email") or ""
+    cfg["openrouter_api_key"] = prof.get("openrouter_api_key") or ""
+    cfg["profile_version"] = int(cfg.get("profile_version") or 1) + 1
+    save_web_config(cfg)
+    log_activity("system", f"switched grading profile to {pid}")
+    return public_status(cfg)
 
-    Saves the minted personal admin_token, teacher_id, and local OpenRouter key
-    into cfg; never returns any secret value in the response."""
+
+def hw_profile_clear(cfg, profile_id=None):
+    """Wipe all saved credentials on the active (or named) grading profile."""
+    active, _ = _ensure_grading_profiles(cfg)
+    pid = _slug_profile_id(profile_id) if profile_id else active
+    prof = cfg["grading_profiles"].setdefault(pid, {"label": pid})
+    prof["grading_admin_token"] = ""
+    prof["teacher_id"] = ""
+    prof["email"] = ""
+    prof["openrouter_api_key"] = ""
+    if pid == active:
+        cfg["grading_admin_token"] = ""
+        cfg["teacher_id"] = ""
+        cfg["teacher_email"] = ""
+        cfg["openrouter_api_key"] = ""
+    cfg["profile_version"] = int(cfg.get("profile_version") or 1) + 1
+    save_web_config(cfg)
+    log_activity("system", f"cleared credentials for grading profile {pid}")
+    return public_status(cfg)
+
+
+def hw_profile_save_token(cfg, token=None, clear=False):
+    """Save or clear an existing access code (read-only reconnect: never clobbers Worker OpenRouter key)."""
+    _ensure_grading_profiles(cfg)
+    if clear:
+        return hw_profile_clear(cfg)
+    if not isinstance(token, str) or not token.strip():
+        raise ValueError(
+            "a blank field keeps the saved token — enter the "
+            "admin token to save it, or Remove to clear it")
+    # Wipe stale credentials from any prior account; never push a local key to Worker.
+    cfg["grading_admin_token"] = token.strip()
+    cfg["teacher_id"] = ""
+    cfg["teacher_email"] = ""
+    cfg["openrouter_api_key"] = ""
+    _sync_active_profile_from_top(cfg, bump_version=True)
+    save_web_config(cfg)
+    log_activity("system", "grading admin token saved (Packages page)")
+    return public_status(cfg)
+
+
+def hw_teacher_register(cfg, invite_code, openrouter_api_key, label="",
+                        email=None, password=None, device_label="", post_fn=None):
+    """1-click colleague activation against POST /teachers/register.
+
+    Saves the minted personal admin_token, teacher_id, email, and local OpenRouter key
+    into the active profile; never returns any secret value in the response."""
+    _ensure_grading_profiles(cfg)
     invite_code = str(invite_code or "").strip()
     openrouter_api_key = str(openrouter_api_key or "").strip()
     label = str(label or "").strip()[:80]
+    email_str = str(email or "").strip().lower()
+    password_str = str(password or "")
+    device_str = str(device_label or "").strip()[:80]
     if not invite_code:
         raise ValueError("Enter your Teacher Invite Code first.")
     if not openrouter_api_key:
         raise ValueError("Enter your OpenRouter API key first.")
+    if email_str and len(password_str) < 8:
+        raise ValueError("Password must be at least 8 characters.")
     base = (cfg.get("worker_base_url") or "").rstrip("/")
     if not base:
         raise ValueError("Worker base URL is not configured.")
+    payload = {
+        "invite_code": invite_code,
+        "openrouter_api_key": openrouter_api_key,
+        "label": label,
+    }
+    if email_str:
+        payload["email"] = email_str
+        payload["password"] = password_str
+    if device_str:
+        payload["device_label"] = device_str
     sender = post_fn or _http_post_json_raw
-    _status, resp = sender(
-        base + "/teachers/register",
-        {
-            "invite_code": invite_code,
-            "openrouter_api_key": openrouter_api_key,
-            "label": label,
-        },
-        {},
-    )
+    _status, resp = sender(base + "/teachers/register", payload, {})
     token = resp.get("admin_token")
     teacher_id = resp.get("teacher_id")
     if not token or not teacher_id:
         raise ValueError("Worker registration did not return a personal token.")
     cfg["grading_admin_token"] = token
     cfg["teacher_id"] = teacher_id
+    cfg["teacher_email"] = resp.get("email") or email_str
     cfg["openrouter_api_key"] = openrouter_api_key
+    _sync_active_profile_from_top(cfg, bump_version=True)
     save_web_config(cfg)
     log_activity("system", f"teacher account activated ({teacher_id})")
     return public_status(cfg)
 
 
+def hw_teacher_login(cfg, email, password, device_label="", post_fn=None):
+    """Sign in with UC email + password (read-only reconnect: never clobbers Worker OpenRouter key)."""
+    _ensure_grading_profiles(cfg)
+    email_str = str(email or "").strip().lower()
+    password_str = str(password or "")
+    if not email_str or not password_str:
+        raise ValueError("Enter both your email address and password.")
+    base = (cfg.get("worker_base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("Worker base URL is not configured.")
+    sender = post_fn or _http_post_json_raw
+    _status, resp = sender(
+        base + "/teachers/login",
+        {
+            "email": email_str,
+            "password": password_str,
+            "device_label": str(device_label or "").strip()[:80],
+        },
+        {},
+    )
+    token = resp.get("admin_token")
+    teacher_id = resp.get("teacher_id")
+    if not token or not teacher_id:
+        raise ValueError("Sign-in did not return an access token.")
+    cfg["grading_admin_token"] = token
+    cfg["teacher_id"] = teacher_id
+    cfg["teacher_email"] = resp.get("email") or email_str
+    # Wipe any stale local OpenRouter key; Worker already holds this teacher's encrypted key.
+    cfg["openrouter_api_key"] = ""
+    _sync_active_profile_from_top(cfg, bump_version=True)
+    save_web_config(cfg)
+    log_activity("system", f"teacher signed in ({teacher_id})")
+    return public_status(cfg)
+
+
+def hw_teacher_logout(cfg, post_fn=None):
+    """Revoke the current device token on the Worker and clear local credentials."""
+    _ensure_grading_profiles(cfg)
+    token = cfg.get("grading_admin_token") or ""
+    base = (cfg.get("worker_base_url") or "").rstrip("/")
+    if token and base:
+        try:
+            sender = post_fn or _http_post_json_raw
+            sender(base + "/teachers/logout", {}, {"X-Admin-Token": token})
+        except Exception:
+            pass
+    return hw_profile_clear(cfg)
+
+
+def hw_teacher_reset_password(cfg, email, reset_code, new_password, device_label="", post_fn=None):
+    """Complete a 24h single-use password reset and sign in cleanly."""
+    _ensure_grading_profiles(cfg)
+    email_str = str(email or "").strip().lower()
+    code_str = str(reset_code or "").strip()
+    pw_str = str(new_password or "")
+    if not email_str or not code_str:
+        raise ValueError("Enter your email address and reset code.")
+    if len(pw_str) < 8:
+        raise ValueError("New password must be at least 8 characters.")
+    base = (cfg.get("worker_base_url") or "").rstrip("/")
+    if not base:
+        raise ValueError("Worker base URL is not configured.")
+    sender = post_fn or _http_post_json_raw
+    _status, resp = sender(
+        base + "/teachers/reset-password",
+        {
+            "email": email_str,
+            "reset_code": code_str,
+            "new_password": pw_str,
+            "device_label": str(device_label or "").strip()[:80],
+        },
+        {},
+    )
+    token = resp.get("admin_token")
+    teacher_id = resp.get("teacher_id")
+    if not token or not teacher_id:
+        raise ValueError("Password reset did not return a new access token.")
+    cfg["grading_admin_token"] = token
+    cfg["teacher_id"] = teacher_id
+    cfg["teacher_email"] = resp.get("email") or email_str
+    cfg["openrouter_api_key"] = ""
+    _sync_active_profile_from_top(cfg, bump_version=True)
+    save_web_config(cfg)
+    log_activity("system", f"teacher password reset completed ({teacher_id})")
+    return public_status(cfg)
+
+
 def hw_teacher_update_key(cfg, openrouter_api_key=None, clear=False, post_fn=None):
     """Save or clear the local OpenRouter API key and sync to Worker when registered."""
+    _ensure_grading_profiles(cfg)
     if clear:
         cfg["openrouter_api_key"] = ""
+        _sync_active_profile_from_top(cfg, bump_version=True)
         save_web_config(cfg)
         log_activity("system", "OpenRouter API key removed (Packages page)")
         return public_status(cfg)
@@ -1761,9 +2044,45 @@ def hw_teacher_update_key(cfg, openrouter_api_key=None, clear=False, post_fn=Non
             {"X-Admin-Token": cfg["grading_admin_token"]},
         )
     cfg["openrouter_api_key"] = key
+    _sync_active_profile_from_top(cfg, bump_version=True)
     save_web_config(cfg)
     log_activity("system", "OpenRouter API key updated (Packages page)")
     return public_status(cfg)
+
+
+def hw_package_trial_case(cfg, pkg_text, case_id, model=None):
+    """Run 1 trial case via the Worker-proxied endpoint using the teacher's encrypted key."""
+    pkg_text = str(pkg_text or "").strip()
+    case_id = str(case_id or "").strip()
+    if not pkg_text:
+        raise ValueError("Package text is empty.")
+    if case_id not in ("case1_mastered", "case2_violation", "case3_borderline"):
+        raise ValueError("Invalid trial case.")
+    body = {"text": pkg_text, "case_id": case_id}
+    if model:
+        body["model"] = str(model).strip()
+    return worker_admin(cfg, "POST", "/admin/packages/trial-case", body)
+
+
+def hw_admin_teachers_list(cfg):
+    """Master-only: list all registered teachers from the Worker."""
+    return worker_admin(cfg, "GET", "/admin/teachers")
+
+
+def hw_admin_teacher_revoke(cfg, teacher_id):
+    """Master-only: revoke a teacher account and close their open packages."""
+    tid = str(teacher_id or "").strip()
+    if not tid:
+        raise ValueError("teacher_id is required.")
+    return worker_admin(cfg, "POST", f"/admin/teachers/{urllib.parse.quote(tid, safe='')}/revoke", {})
+
+
+def hw_admin_teacher_reset_password(cfg, teacher_id):
+    """Master-only: issue a 24h single-use password reset code for an active teacher."""
+    tid = str(teacher_id or "").strip()
+    if not tid:
+        raise ValueError("teacher_id is required.")
+    return worker_admin(cfg, "POST", f"/admin/teachers/{urllib.parse.quote(tid, safe='')}/reset-password", {})
 
 
 def hw_package_trial_openrouter(cfg, pkg_text, model=None, post_fn=None):

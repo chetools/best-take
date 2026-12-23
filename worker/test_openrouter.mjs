@@ -18,6 +18,7 @@ function createDb() {
     job_creation_counts: [],
     grading_telemetry: [],
     teachers: [],
+    teacher_tokens: [],
   };
 
   function resolveToken(tok, args, ptr) {
