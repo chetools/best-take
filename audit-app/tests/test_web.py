@@ -2083,7 +2083,7 @@ def main():
           ["grading_admin_token"] == "",
           "the saved admin token can be removed from this computer")
     status, out = call("GET", "/api/hw-packages")
-    check(status == 400 and "no grading admin token" in out["error"],
+    check(status == 400 and "Sign in or save an access code" in out["error"],
           "with no token saved, package management stops")
 
     # 9. v31: the parallel scan (the local-first views are
