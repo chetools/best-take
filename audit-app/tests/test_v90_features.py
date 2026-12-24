@@ -204,7 +204,7 @@ class TestAutoVideoAndTemplatesV90(unittest.TestCase):
             )
 
     def test_openrouter_model_catalog_includes_muse_ember_plain_label(self):
-        self.assertEqual(web.APP_VERSION, "v93")
+        self.assertEqual(web.APP_VERSION, "v94")
         self.assertEqual(web._OPENROUTER_ALLOWED_MODELS[0],
                          "meta/muse-ember-1.1")
         self.assertEqual(

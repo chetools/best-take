@@ -4335,13 +4335,13 @@ def main():
     # v84: the version is v84.
     # v87: the version is v87.
     # v88: the version is v88.
-    check(web.APP_VERSION == "v93", "v90: APP_VERSION is v93")
+    check(web.APP_VERSION == "v94", "v94: APP_VERSION is v94")
     status, st63 = call("GET", "/api/status")
-    check(status == 200 and st63.get("app_version") == "v93",
-          "v90: /api/status reports app_version v93")
+    check(status == 200 and st63.get("app_version") == "v94",
+          "v94: /api/status reports app_version v94")
     for _path63 in ("/", "/wall", "/cleanup", "/packages"):
         status, _pg63 = call("GET", _path63, raw=True)
-        check(status == 200 and b"v93" in _pg63
+        check(status == 200 and b"v94" in _pg63
               and b"appver" in _pg63,
               f"v76: {_path63} header shows the app version")
         check(b"/api/heartbeat" in _pg63
@@ -4539,7 +4539,7 @@ def main():
           "tracks play intent for stall resume, and keeps "
           "ended tiles out of the master average")
     status, st66 = call("GET", "/api/status")
-    check(st66.get("app_version") == "v93",
+    check(st66.get("app_version") == "v94",
           "v66: /api/status reports the app version")
     check(b"prompt-injection flags" in dash63
           and b"failed integrity checks" in dash63

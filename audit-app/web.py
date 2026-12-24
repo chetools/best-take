@@ -977,7 +977,7 @@ import audit  # noqa: E402
 import updater  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-APP_VERSION = "v93"
+APP_VERSION = "v94"
 CONFIG_PATH = Path(os.environ.get("TEACHER_AUDIT_CONFIG",
                                   HERE / "config.json"))
 
