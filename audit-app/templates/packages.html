@@ -45,6 +45,9 @@ th{white-space:nowrap;font-size:12px}
 .confirm-modal{background:var(--surface);border:1px solid var(--border);border-radius:10px;max-width:480px;width:100%;padding:18px 20px;box-shadow:0 18px 48px rgba(0,0,0,.35)}
 .confirm-modal h3{margin:0 0 8px;font-size:16px}
 .profile-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px}
+.account-status{font-size:13.5px;font-weight:600}
+.account-link{font-size:12.5px;color:var(--ink-2)}
+.student-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border:1px solid var(--border);border-radius:6px;padding:12px 14px;font-size:14px;line-height:1.55;min-height:72px}
 </style></head><body>
 <header><h1>Homework Packages: Teacher Audit <span class="appver">· @@APP_VERSION@@</span></h1>
 <p><a href="/">← Back to the dashboard</a> · Activate your grading account, test homework packages with your own OpenRouter key, publish versions, and post assignments to Canvas.</p></header>
@@ -52,16 +55,16 @@ th{white-space:nowrap;font-size:12px}
 <p id="spinner">Working…</p><p id="globalerr" class="err"></p>
 
 <section><h2>Your grading account</h2>
-<p class="mut">Each instructor has a personal grading account. Your OpenRouter key is kept private and is never shown again after you save it.</p>
+<p class="mut">Each instructor has a personal grading account. Only the last four characters of your OpenRouter key are shown, so you can tell which key is in use.</p>
 <div class="profile-bar">
-  <label style="margin:0;display:inline-flex;align-items:center;gap:6px">Profile:
-    <select id="profileSelect" style="width:auto;min-width:160px"></select>
+  <span id="accountStatus" class="account-status">Not signed in</span>
+  <label id="accountSwitcherWrap" style="margin:0;display:none;align-items:center;gap:6px">Account:
+    <select id="profileSelect" style="width:auto;min-width:200px"></select>
   </label>
-  <button type="button" class="secondary" id="newProfileBtn">+ New profile</button>
   <button type="button" class="secondary" id="logoutBtn" style="display:none">Sign out</button>
+  <a href="#" class="account-link" id="switchAddAccountLink">Switch or add account</a>
   <span id="profileNotice" class="mut"></span>
 </div>
-<p class="mut">Status: <span id="admintokenstate"></span> · <span id="orkeystate"></span> · <span id="teacheridstate"></span></p>
 <details id="signInBox" open>
   <summary style="cursor:pointer;font-weight:600;font-size:13.5px;margin-bottom:6px">Sign in with your UC email and password</summary>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:760px">
@@ -168,6 +171,15 @@ th{white-space:nowrap;font-size:12px}
 <label>Package text</label>
 <textarea id="new_pkg_text" rows="24" style="max-width:100%" placeholder="# Homework package&#10;&#10;## Homework description&#10;...&#10;&#10;## Lecture excerpts&#10;...&#10;&#10;## Grading guide&#10;..."></textarea>
 <p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+  <button type="button" class="secondary" id="unwrapBtn">Unwrap hard line breaks</button>
+  <span id="unwrapNotice" class="mut">Use this only if lines were broken in the middle of sentences, for example at about 60 characters. It joins those lines and keeps blank lines between paragraphs. Nothing changes unless you choose it.</span>
+</p>
+<div class="panel" id="studentPreviewPanel">
+  <h3 style="margin:0 0 6px">Student Preview</h3>
+  <p class="mut" style="margin:0 0 8px">This is the homework wording students will see. Check for lines broken in the middle of a sentence before you run the trial.</p>
+  <div id="studentPreview" class="student-preview"></div>
+</div>
+<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
   <button id="runTrialBtn">Run 3-case trial</button>
   <button id="publishPkgBtn" class="secondary" disabled>Publish &amp; open</button>
   <input type="text" id="trial_override_reason" placeholder="Reason for publishing anyway (only if the first example scores below 5/5)" style="max-width:300px">
@@ -207,7 +219,7 @@ if(PROFILE_CH){
     try{
       const st=await fetch("/api/status").then(r=>r.json());
       updateAuthUI(st);
-      if($("profileNotice")) $("profileNotice").textContent="Synced with another open tab.";
+      if($("profileNotice")) $("profileNotice").textContent="Updated from another open tab.";
       loadModel().catch(()=>{});
       if(st.admin_token_set) await loadPkgs().catch(()=>{});
       else { PKGS=[]; renderPkgs(); }
@@ -233,7 +245,7 @@ async function api(path, body){
         loadModel().catch(()=>{});
         if(fresh.admin_token_set) await loadPkgs().catch(()=>{});
       }catch(_){}
-      throw new Error(j.error||"Another tab changed the active profile. Please try again.");
+      throw new Error(j.error||"Another tab changed the account. Please try again.");
     }
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
     return j;
@@ -264,6 +276,56 @@ function placeErr(msg){
   } else if(el.parentNode!==errHome){ errHome.append(el); }
 }
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function studentPreviewText(text){
+  const clean=String(text??"").replace(/\r\n?/g,"\n");
+  const start=clean.match(/^##\s+Homework description\s*$/im);
+  if(!start) return clean.trim();
+  const rest=clean.slice(start.index+start[0].length);
+  const next=rest.match(/^##\s+/m);
+  return (next ? rest.slice(0,next.index) : rest).trim();
+}
+function isStructuralLine(line){
+  const t=String(line??"").trim();
+  if(!t) return true;
+  if(/^(\t| {4})/.test(line)) return true;
+  return /^#{1,6}\s/.test(t)
+    || /^([-*+]|\d+[.)])\s/.test(t)
+    || /^>/.test(t)
+    || /^\|/.test(t)
+    || /^(-{3,}|\*{3,}|_{3,}|={3,})$/.test(t)
+    || /^!?(\[[^\]]*\]\([^)]*\))\s*$/.test(t)
+    || /^(```|~~~)/.test(t);
+}
+function unwrapHardLineBreaks(text){
+  const lines=String(text??"").replace(/\r\n?/g,"\n").split("\n");
+  const out=[];
+  let inFence=false, joined=0;
+  for(const line of lines){
+    if(/^(```|~~~)/.test(line.trim())){
+      inFence=!inFence;
+      out.push(line);
+      continue;
+    }
+    if(inFence || isStructuralLine(line) || !out.length){
+      out.push(line);
+      continue;
+    }
+    const prev=out[out.length-1];
+    if(isStructuralLine(prev) || /(\s\s|\\)$/.test(prev)){
+      out.push(line);
+      continue;
+    }
+    out[out.length-1]=prev.replace(/\s+$/,"")+" "+line.trim();
+    joined++;
+  }
+  return {text:out.join("\n"), joined};
+}
+function updateStudentPreview(){
+  const box=$("studentPreview"), area=$("new_pkg_text");
+  if(!box || !area) return;
+  const preview=studentPreviewText(area.value);
+  box.textContent=preview || "Paste or load a package to preview the homework wording here.";
+}
 function statusBadge(s){
   const cls={open:"ok",trialled:"warn",draft:"",closed:"warn",retired:"bad"}[s]||"";
   const label={open:"Open",trialled:"Tested",draft:"Draft",closed:"Closed",retired:"Retired"}[s]||s;
@@ -322,7 +384,10 @@ function renderPkgs(){
         const n=items.length-1;
         acts.push('<button class="secondary" onclick="togglePkgBase(\''+esc(base)+'\')">'+(showAll?'Hide older':'Show '+n+' older version'+(n===1?'':'s'))+'</button>');
       }
-      rows.push("<tr><td><strong>"+esc(p.pkg)+"</strong></td><td>"+statusBadge(p.status)+"</td>"+
+      const billingOwner=p.billing_owner||(STATUS&&(STATUS.signed_in_as||STATUS.teacher_email))||"Administrator";
+      const billingKey=p.billing_key_label||(STATUS&&STATUS.openrouter_key_label)||"";
+      const billingText="Billed to: "+billingOwner+(billingKey==="Admin server key" ? " · Admin server key" : (billingKey ? " · OpenRouter key: "+billingKey : " · OpenRouter key: saved on the server"));
+      rows.push("<tr><td><strong>"+esc(p.pkg)+"</strong><div class=\"mut\">"+esc(billingText)+"</div></td><td>"+statusBadge(p.status)+"</td>"+
         "<td>"+(p.trial? esc(p.trial.completeness)+" / 5 completeness<br>"+esc(p.trial.accuracy)+" / 5 accuracy":"None yet")+"</td>"+
         "<td>"+esc(jobsText(p.jobs))+"</td>"+
         "<td>"+esc((p.created_at||"").replace("T"," ").replace(/\..*/,""))+"</td>"+
@@ -580,7 +645,7 @@ $("savetoken").onclick=async ()=>{
   if(st) await loadPkgs().catch(()=>{});
 };
 $("cleartoken").onclick=async ()=>{
-  if(!confirm("Remove the saved credentials for this profile? You will need to sign in or save an access code before managing packages.")) return;
+  if(!confirm("Remove the saved sign-in for this account? You will need to sign in or save an access code before managing packages.")) return;
   const st=await api("/api/hw-packages/token",{clear:true});
   updateAuthUI(st);
   broadcastProfileChange(st);
@@ -593,21 +658,34 @@ let LAST_TRIAL=null, DRAFT_DIRTY=false, CURRENT_TEXT_SHA=null;
 function updateAuthUI(st){
   if(!st) return;
   STATUS=st;
-  $("admintokenstate").textContent=st.admin_token_set?"Access code: saved":"Access code: not set";
-  $("orkeystate").textContent=st.openrouter_key_set?"Local OpenRouter key: saved":"OpenRouter key: managed by server";
-  $("teacheridstate").textContent=st.teacher_email
-    ? ("Signed in as "+st.teacher_email)
-    : (st.teacher_id?"Account: active":(st.admin_token_set?"Account: administrator":"Not signed in"));
+  const who=st.signed_in_as||st.teacher_email||(st.admin_token_set?"Administrator":"");
+  const keyLabel=st.openrouter_key_label||(st.openrouter_key_last4?("..."+st.openrouter_key_last4):"");
+  if($("accountStatus")){
+    if(!st.admin_token_set){
+      $("accountStatus").textContent="Not signed in";
+    }else if(keyLabel==="Admin server key"){
+      $("accountStatus").textContent="Signed in as "+who+" \u00b7 Admin server key";
+    }else if(keyLabel){
+      $("accountStatus").textContent="Signed in as "+who+" \u00b7 OpenRouter key: "+keyLabel;
+    }else{
+      $("accountStatus").textContent="Signed in as "+who+" \u00b7 OpenRouter key: saved on the server";
+    }
+  }
   if($("logoutBtn")) $("logoutBtn").style.display=st.admin_token_set?"":"none";
   if(st.admin_token_set){
     if($("signInBox")) $("signInBox").open=false;
     if($("activateBox")) $("activateBox").open=false;
   }
-  const sel=$("profileSelect");
-  if(sel && Array.isArray(st.grading_profiles)){
-    const cur=st.active_grading_profile||"default";
-    sel.innerHTML=st.grading_profiles.map(p=>{
-      const tag=p.email ? (p.label+" ("+p.email+")") : p.label;
+  const saved=Array.isArray(st.grading_profiles)
+    ? st.grading_profiles.filter(p=>p.admin_token_set) : [];
+  const wrap=$("accountSwitcherWrap"), sel=$("profileSelect");
+  if(wrap) wrap.style.display=saved.length>=2 ? "inline-flex" : "none";
+  if(sel){
+    const cur=st.active_grading_profile||"";
+    sel.innerHTML=saved.map(p=>{
+      const name=p.signed_in_as||p.email||p.label||p.id;
+      const key=p.openrouter_key_label||"";
+      const tag=key ? (name+" \u00b7 "+key) : name;
       return '<option value="'+esc(p.id)+'"'+(p.id===cur?" selected":"")+'>'+esc(tag)+'</option>';
     }).join("");
   }
@@ -618,22 +696,21 @@ if($("profileSelect")){
     const st=await api("/api/hw-packages/profiles/switch",{profile_id:pid});
     updateAuthUI(st);
     broadcastProfileChange(st);
-    if($("profileNotice")) $("profileNotice").textContent="Switched profile.";
+    if($("profileNotice")) $("profileNotice").textContent="Switched account.";
     loadModel().catch(()=>{});
     if(st.admin_token_set) await loadPkgs().catch(()=>{});
     else { PKGS=[]; renderPkgs(); }
   };
 }
-if($("newProfileBtn")){
-  $("newProfileBtn").onclick=async ()=>{
-    const name=prompt("Enter a name for the new grading profile (e.g. Spring 2027 or Administrator):");
-    if(!name || !name.trim()) return;
-    const st=await api("/api/hw-packages/profiles/switch",{profile_id:name.trim(),label:name.trim()});
-    updateAuthUI(st);
-    broadcastProfileChange(st);
-    if($("profileNotice")) $("profileNotice").textContent="Created and switched to "+name.trim()+".";
-    $("adminTeachersSection").style.display="none";
-    PKGS=[]; renderPkgs();
+if($("switchAddAccountLink")){
+  $("switchAddAccountLink").onclick=e=>{
+    e.preventDefault();
+    if($("signInBox")) $("signInBox").open=true;
+    if($("activateBox")) $("activateBox").open=true;
+    if($("profileNotice")) $("profileNotice").textContent="Sign in or activate below. The account you use now stays saved.";
+    const box=$("signInBox");
+    if(box && box.scrollIntoView) box.scrollIntoView({behavior:"smooth",block:"start"});
+    if($("login_email")) $("login_email").focus();
   };
 }
 if($("logoutBtn")){
@@ -720,6 +797,7 @@ $("new_pkg_file").onchange=async e=>{
     $("new_pkg_name").value=f.name.replace(/\.(md|txt)$/i,"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"");
   }
   LAST_TRIAL=null; DRAFT_DIRTY=true; $("publishPkgBtn").disabled=true; $("trialSummary").textContent="File loaded. Run the 3-case trial.";
+  updateStudentPreview();
 };
 window.newVersionPkg=async i=>{
   if(DRAFT_DIRTY && $("new_pkg_text").value.trim() && !confirm("Overwrite your unsaved draft edits with this package version?")) return;
@@ -736,6 +814,7 @@ window.newVersionPkg=async i=>{
   $("new_pkg_text").value=rec.text||"";
   LAST_TRIAL=null; DRAFT_DIRTY=false; $("publishPkgBtn").disabled=true;
   $("trialSummary").textContent="Loaded "+rec.pkg+". Edit it, then run the trial.";
+  updateStudentPreview();
   $("new_pkg_text").scrollIntoView({behavior:"smooth",block:"center"});
 };
 window.revisePkg=window.newVersionPkg;
@@ -751,6 +830,7 @@ async function sha256Hex(text){
 }
 $("new_pkg_text").addEventListener("input", async ()=>{
   DRAFT_DIRTY=true;
+  updateStudentPreview();
   CURRENT_TEXT_SHA=await sha256Hex($("new_pkg_text").value.trim());
   if(LAST_TRIAL && LAST_TRIAL.text_sha256){
     if(CURRENT_TEXT_SHA!==LAST_TRIAL.text_sha256){
@@ -763,6 +843,20 @@ $("new_pkg_text").addEventListener("input", async ()=>{
   }
 });
 $("new_pkg_name").addEventListener("input", ()=>{ DRAFT_DIRTY=true; });
+if($("unwrapBtn")){
+  $("unwrapBtn").onclick=()=>{
+    const area=$("new_pkg_text");
+    const result=unwrapHardLineBreaks(area.value);
+    if(!result.joined){
+      $("unwrapNotice").textContent="No hard line breaks were found to unwrap. Nothing changed.";
+      return;
+    }
+    area.value=result.text;
+    area.dispatchEvent(new Event("input",{bubbles:true}));
+    $("unwrapNotice").textContent="Joined "+result.joined+" wrapped line"+(result.joined===1?"":"s")+". Check the Student Preview, then run the trial again.";
+  };
+}
+updateStudentPreview();
 function fmtModelOpt(slug, metaMap){
   const info=metaMap&&metaMap[slug];
   return (info&&info.label)||slug;

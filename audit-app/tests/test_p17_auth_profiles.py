@@ -40,7 +40,7 @@ class TestP17AuthProfiles(unittest.TestCase):
             cfg, "INVITE", "sk-or-prof-a", "Prof A",
             email="ProfA@uc.edu", password="StrongPassword123!", post_fn=fake_reg,
         )
-        self.assertEqual(st1["active_grading_profile"], "default")
+        self.assertEqual(st1["active_grading_profile"], "profa-uc-edu")
         self.assertEqual(st1["teacher_id"], "t_prof_a")
         self.assertEqual(st1["teacher_email"], "profa@uc.edu")
         self.assertGreaterEqual(st1["profile_version"], 2)
@@ -62,8 +62,8 @@ class TestP17AuthProfiles(unittest.TestCase):
         self.assertEqual(reloaded["grading_admin_token"], "")
         self.assertEqual(reloaded["openrouter_api_key"], "")
 
-        # Switch back to default -> Prof A credentials restored
-        st3 = web.hw_profile_switch(reloaded, "default")
+        # Switch back to the named account -> Prof A credentials restored
+        st3 = web.hw_profile_switch(reloaded, "profa-uc-edu")
         self.assertEqual(st3["teacher_id"], "t_prof_a")
         self.assertTrue(st3["admin_token_set"])
         self.assertTrue(st3["openrouter_key_set"])
@@ -93,6 +93,7 @@ class TestP17AuthProfiles(unittest.TestCase):
             }
 
         st = web.hw_teacher_login(cfg, "new@uc.edu", "MyPassword123!", post_fn=fake_login)
+        self.assertEqual(st["active_grading_profile"], "new-uc-edu")
         self.assertEqual(called_urls, ["https://example.workers.dev/teachers/login"])
         self.assertEqual(st["teacher_id"], "t_new")
         self.assertFalse(st["openrouter_key_set"], "stale local OpenRouter key must be cleared on login")
@@ -100,6 +101,7 @@ class TestP17AuthProfiles(unittest.TestCase):
         # Saving an existing access code must also wipe stale teacher_id and local key without calling Worker
         cfg["openrouter_api_key"] = "sk-or-another-stale"
         st2 = web.hw_profile_save_token(cfg, "master-access-code")
+        self.assertEqual(st2["active_grading_profile"], "administrator")
         self.assertTrue(st2["admin_token_set"])
         self.assertFalse(st2["openrouter_key_set"])
         self.assertEqual(st2["teacher_id"], "")
@@ -107,7 +109,8 @@ class TestP17AuthProfiles(unittest.TestCase):
     def test_multitab_profile_guard_returns_http_409_and_admin_proxies(self):
         cfg = web.load_web_config()
         cfg["worker_base_url"] = "https://example.workers.dev"
-        web.hw_profile_save_token(cfg, "master-token")
+        saved = web.hw_profile_save_token(cfg, "master-token")
+        cur_profile = saved["active_grading_profile"]
         cur_ver = web.load_web_config()["profile_version"]
 
         orig_admin = web.worker_admin
@@ -146,7 +149,7 @@ class TestP17AuthProfiles(unittest.TestCase):
             code, data = post(
                 "/api/hw-packages/trial-case",
                 {"text": "# pkg", "case_id": "case1_mastered"},
-                {"X-Profile-Id": "default", "X-Profile-Version": str(cur_ver + 99)},
+                {"X-Profile-Id": cur_profile, "X-Profile-Version": str(cur_ver + 99)},
             )
             self.assertEqual(code, 409)
             self.assertEqual(data.get("code"), "profile_conflict")
@@ -156,7 +159,7 @@ class TestP17AuthProfiles(unittest.TestCase):
             code, data = post(
                 "/api/hw-packages/trial-case",
                 {"text": "# pkg", "case_id": "case1_mastered"},
-                {"X-Profile-Id": "default", "X-Profile-Version": str(cur_ver)},
+                {"X-Profile-Id": cur_profile, "X-Profile-Version": str(cur_ver)},
             )
             self.assertEqual(code, 200)
             self.assertEqual(data["case_id"], "case1_mastered")
@@ -165,7 +168,7 @@ class TestP17AuthProfiles(unittest.TestCase):
             code, data = post(
                 "/api/admin/teachers/reset-password",
                 {"teacher_id": "t_1"},
-                {"X-Profile-Id": "default", "X-Profile-Version": str(cur_ver)},
+                {"X-Profile-Id": cur_profile, "X-Profile-Version": str(cur_ver)},
             )
             self.assertEqual(code, 200)
             self.assertEqual(data["reset_code"], "abc123def456")
@@ -173,7 +176,7 @@ class TestP17AuthProfiles(unittest.TestCase):
             code, data = post(
                 "/api/admin/teachers/revoke",
                 {"teacher_id": "t_1"},
-                {"X-Profile-Id": "default", "X-Profile-Version": str(cur_ver)},
+                {"X-Profile-Id": cur_profile, "X-Profile-Version": str(cur_ver)},
             )
             self.assertEqual(code, 200)
             self.assertEqual(data["closed_packages"], 2)
