@@ -113,6 +113,11 @@ input[type=range]{accent-color:var(--accent-hi);cursor:pointer}
 #master .m-scrub-wrap{flex:1;min-width:120px;display:flex;align-items:center;gap:10px}
 #master input[type=range]{flex:1;height:22px;margin:0}
 #pctlabel{min-width:36px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink)}
+#playpause{min-width:104px;color:#fff}
+#playpause.is-play{background:#16A34A}
+#playpause.is-play:hover:not(:disabled){background:#15803D}
+#playpause.is-pause{background:#D97706}
+#playpause.is-pause:hover:not(:disabled){background:#B45309}
 #master .m-speed{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);white-space:nowrap}
 #master .m-speed select{min-height:30px;padding:3px 6px;font-size:12.5px}
 #master .m-sub{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;font-size:11.5px;color:var(--ink-3);flex-wrap:wrap}
@@ -353,8 +358,7 @@ html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!import
 </main>
 <div id="master">
   <div class="m-main">
-    <button id="playall">▶ Play all</button>
-    <button class="secondary" id="pauseall">⏸ Pause all</button>
+    <button type="button" id="playpause" class="is-play" aria-label="Play" title="Play (Space)"><span aria-hidden="true">▶</span><span>Play</span></button>
     <div class="m-scrub-wrap">
       <strong id="pctlabel">0%</strong>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Master scrub across all showing videos" title="Master scrub: moves every showing video to the same fraction of its length">
@@ -379,6 +383,11 @@ html.privacy-on input.priv::placeholder{color:#d4b76a!important;opacity:1!import
 <script>
 const $=id=>document.getElementById(id);
 let STUDENTS=[], page=0, zoomId=null, raf=null, MARKS={}, SCRUB=null, ZSCRUB=null;
+// userPaused: the teacher paused the single-student video on
+// purpose. While it is set, no timer, recovery path, scrub
+// preview, or re-render may start that video again. Only an
+// explicit play action clears it.
+let userPaused=false;
 // ---- Privacy toggle (v45): same stored choice and root
 // class as the dashboard (see there). Hides student names
 // and grades behind grey bars on the tiles, in the side
@@ -609,7 +618,7 @@ function desiredPlaying(v){
   // written by its play/pause paths and playAfterSeek).
   if(v.ended) return false;
   const id=tileIdOf(v);
-  if(id===null) return !!v._wantPlay;
+  if(id===null) return !!v._wantPlay && !(v===$("zv") && userPaused);
   if(WALLSTATE.pausedIds.has(id)) return false;
   return WALLSTATE.playing || WALLSTATE.playIds.has(id);
 }
@@ -617,7 +626,7 @@ function intentOn(v){
   // The desire check the deferred-play path consults when
   // it fires: a play a later pause has replaced does
   // not run.
-  return v===$("zv")? !!v._wantPlay : desiredPlaying(v);
+  return v===$("zv")? (!!v._wantPlay && !userPaused) : desiredPlaying(v);
 }
 function projectIntent(v){
   // Write the desired state onto the element's intent
@@ -1442,6 +1451,7 @@ function playAfterSeek(v){
   // from WALLSTATE. The deferred finish consults the
   // desire when it fires (intentOn), so a play a pause
   // has since replaced never runs.
+  if(v===$("zv") && userPaused){ v._wantPlay=false; v._autoplay=false; return; }
   if(v===$("zv")) v._wantPlay=true;
   if(!v.seeking){ const p=v.play(); if(p) p.catch(()=>{}); return; }
   // The wait is time-boxed (v60): a seek whose range fetch
@@ -1599,7 +1609,7 @@ function playTile(v){
   // The reconciler resumes a tile the state says should
   // play and never revives one it says should not; every
   // user pause action expresses itself in the state the
-  // same way (pauseall, hover leave, frame step,
+  // same way (Pause, hover leave, frame step,
   // toggle-all).
   const id=tileIdOf(v);
   if(id!==null){ WALLSTATE.playIds.add(id);
@@ -1656,7 +1666,7 @@ function effFrac(v){
 }
 function updateMaster(){
   if(typeof WALLSEEK!=="undefined" && WALLSEEK.isPreviewing()) return;
-  let vs=vids(); if(!vs.length) return;
+  let vs=vids(); syncWallPlayToggle(); if(!vs.length) return;
   // An ended tile sits at fraction 1; while others still
   // play it must not pin the master average (v66) — the
   // master position continues from the still-playing
@@ -1726,7 +1736,8 @@ function recoverErroredTile(v){
     // reload can reset the position), else the fraction
     // the tile is accounted at now.
     const f=(v._errFrac!==undefined) ? v._errFrac : effFrac(v);
-    const want=!v.paused || !!v._autoplay || !!v._wantPlay;
+    const want=(!v.paused || !!v._autoplay || !!v._wantPlay)
+      && !(v===$("zv") && userPaused);
     if(want){ v._wantPlay=true; v._autoplay=true; }
     v.load();
     if(f>0) seekFrac(v,f);
@@ -1833,7 +1844,8 @@ function reconcileTile(v, now){
         v._stallRetries=(v._stallRetries||0)+1;
         v._stallWindow=Math.min(30000, win*2);
         v._seekSince=now;
-        const wasPlaying=!v.paused || !!v._autoplay;
+        const wasPlaying=(!v.paused || !!v._autoplay)
+          && !(v===$("zv") && userPaused);
         if(wasPlaying) v._autoplay=true;
         // The deferred seek is registered BEFORE the
         // reload, so the target survives it: land()
@@ -1879,7 +1891,8 @@ function reconcileTile(v, now){
     // the whole wall stalled its seek. The zoom video's
     // open-time seek handler is dropped for the same
     // reason: its captured fraction is stale by now.
-    const wasPlaying=!v.paused || !!v._autoplay;
+    const wasPlaying=(!v.paused || !!v._autoplay)
+      && !(v===$("zv") && userPaused);
     if(wasPlaying) v._autoplay=true;
     if(v===$("zv")) v.onloadedmetadata=null;
     v.load();
@@ -1980,11 +1993,15 @@ function reconcileTile(v, now){
 // zoom video is reconciled while the zoom view is open,
 // the wall's tiles otherwise.
 setInterval(()=>{
-  if(zoomId){ const zv=$("zv");
-    if(zv && zv.getAttribute("src")) reconcileWall([zv]); }
-  else reconcileWall();
+  if(zoomId){
+    // Single-student view: the wall tiles are not reconciled
+    // here, and a video the teacher paused is left alone.
+    // Recovery still runs while that video should be playing.
+    if(!userPaused){ const zv=$("zv");
+      if(zv && zv.getAttribute("src")) reconcileWall([zv]); } }
+  else { reconcileWall(); syncWallPlayToggle(); }
 }, 1000);
-function loop(){ updateMaster(); if(zoomId){ syncZoomTranscript(); syncZBar(); } else { syncHoverTranscript(); } raf=requestAnimationFrame(loop); }
+function loop(){ if(zoomId){ syncZoomTranscript(); syncZBar(); } else { updateMaster(); syncHoverTranscript(); } raf=requestAnimationFrame(loop); }
 function syncZBar(){
   if(typeof ZSEEK!=="undefined" && ZSEEK.isPreviewing()) return;
   // The zoom position bar lives in the page layout under the video
@@ -2056,6 +2073,9 @@ $("zseek").addEventListener("change",e=>{ ZSEEK.flush(); e.target.blur(); });
 // = the whole take), and the position bar follows through
 // syncZBar. The left button is untouched.
 function seekZoomFrac(f,scrub){
+  // Seeking, including releasing a filmstrip scrub preview,
+  // only moves the position. It never clears userPaused and
+  // never starts a paused video.
   const zv=$("zv"); if(!zv.duration) return;
   const t=Math.min(1,Math.max(0,f))*zv.duration;
   if(scrub){ assignScrubSeek(zv, t, true); }
@@ -2181,28 +2201,76 @@ $("zv").addEventListener("mousedown",e=>{
   document.body.style.cursor="ew-resize";
 });
 $("zvwrap").addEventListener("contextmenu",e=>e.preventDefault());
+function pauseZoom(){
+  // The one pause path for the single-student video: record
+  // the teacher's choice first, then pause, so every timer
+  // and recovery path that runs afterwards sees the choice.
+  userPaused=true;
+  const zv=$("zv");
+  zv._wantPlay=false; zv._autoplay=false; zv.pause();
+  syncZBar();
+}
+function playZoom(){
+  // The one play path for the single-student video. This is
+  // the only action that clears userPaused.
+  userPaused=false;
+  const zv=$("zv");
+  claimAudio(zv); zv.muted=false; zv._wantPlay=true;
+  playAfterSeek(zv);
+  syncZBar();
+}
+function toggleZoom(){
+  const zv=$("zv");
+  if(!zv.paused || (zv._wantPlay && !userPaused && !zv.ended)) pauseZoom();
+  else playZoom();
+}
+function syncWallPlayToggle(){
+  // One button for the wall. It offers Pause whenever any
+  // showing video is playing, so one click pauses them all
+  // even when some are already paused. Otherwise it offers
+  // Play.
+  const btn=$("playpause"); if(!btn) return;
+  const anyPlaying=vids().some(v=>!v.paused && !v.ended);
+  const state=anyPlaying? "pause" : "play";
+  if(btn.dataset.state===state) return;
+  btn.dataset.state=state;
+  btn.classList.toggle("is-pause", anyPlaying);
+  btn.classList.toggle("is-play", !anyPlaying);
+  btn.innerHTML=anyPlaying
+    ? '<span aria-hidden="true">⏸</span><span>Pause</span>'
+    : '<span aria-hidden="true">▶</span><span>Play</span>';
+  btn.setAttribute("aria-label", anyPlaying? "Pause" : "Play");
+  btn.title=(anyPlaying? "Pause" : "Play")+" (Space)";
+}
 function playAll(){
-  // Play all (v69): the wall-level intent goes on and the
-  // per-tile pauses are cleared — Play all means every
-  // showing tile — then each tile is given its head start
-  // through playTile, which also re-expresses the intent
-  // per tile. The reconciler holds the state from here.
+  // Play (v69): the wall-level intent goes on and the
+  // per-tile pauses are cleared, so every showing tile
+  // plays. Each tile is given its head start through
+  // playTile, which also re-expresses the intent per tile.
+  // The reconciler holds the state from here.
   WALLSTATE.playing=true; WALLSTATE.pausedIds.clear();
   saveWallState();
   vids().forEach(v=>playTile(v));
+  syncWallPlayToggle();
 }
 function pauseAll(){
-  // Pause all (v69): the wall-level intent goes off and
-  // the per-tile plays are cleared, the elements pause at
-  // once, and the registers are projected — the
-  // reconciler holds the pause from here (its rule 4
-  // pauses any tile found playing against the state).
+  // Pause (v69): the wall-level intent goes off and the
+  // per-tile plays are cleared, the elements pause at
+  // once, and the registers are projected. The reconciler
+  // holds the pause from here (its rule 4 pauses any tile
+  // found playing against the state).
   WALLSTATE.playing=false; WALLSTATE.playIds.clear();
   saveWallState();
   vids().forEach(v=>{ v._autoplay=false; v.pause(); projectIntent(v); });
+  syncWallPlayToggle();
 }
-$("playall").onclick=playAll;
-$("pauseall").onclick=pauseAll;
+function toggleAll(){
+  // The wall button and Space share this choice: pause when
+  // any showing video is playing, play when none is.
+  const vs=vids(); if(!vs.length) return;
+  if(vs.some(v=>!v.paused)) pauseAll(); else playAll();
+}
+$("playpause").onclick=toggleAll;
 // The speed is desired state (v69): the select starts at
 // the persisted speed when it names one of its options,
 // and a change is stored as well as applied.
@@ -2289,12 +2357,6 @@ window.addEventListener("blur",()=>{
 // The right button is a scrub control on the wall, so its menu is
 // suppressed there (it still works everywhere else in the app).
 $("grid").addEventListener("contextmenu",e=>e.preventDefault());
-function toggleAll(){
-  // Space toggles the wall (v69: through the same named
-  // state changes as the Play/Pause all buttons).
-  const vs=vids(); if(!vs.length) return;
-  if(vs.some(v=>!v.paused)) pauseAll(); else playAll();
-}
 function stepFrac(d){
   const vs=vids(); if(!vs.length) return;
   const f=vs.reduce((a,v)=>a+frac(v),0)/vs.length;
@@ -2340,9 +2402,9 @@ document.addEventListener("keydown",e=>{
   if(!seekBar && t.matches("input,select,textarea")) return;
   if(zoomId){
     const zv=$("zv");
-    if(e.code==="Space"){ e.preventDefault(); if(zv.paused) zv.play(); else zv.pause(); }
-    else if(e.key==="ArrowRight"){ e.preventDefault(); zv.pause(); zv.currentTime+=1/ZFPS; }
-    else if(e.key==="ArrowLeft"){ e.preventDefault(); zv.pause(); zv.currentTime-=1/ZFPS; }
+    if(e.code==="Space"){ e.preventDefault(); toggleZoom(); }
+    else if(e.key==="ArrowRight"){ e.preventDefault(); pauseZoom(); zv.currentTime+=1/ZFPS; }
+    else if(e.key==="ArrowLeft"){ e.preventDefault(); pauseZoom(); zv.currentTime-=1/ZFPS; }
     else if(e.key==="m"||e.key==="M"){ addMark(); }
     else if(e.key==="Escape"){ $("backbtn").click(); }
     return;
@@ -2384,6 +2446,7 @@ function openZoom(id, opts){
     vids().forEach(v=>{ v._autoplay=false; v.pause(); });
   }
   zoomId=id;
+  userPaused=!playing;
   // Browser history (v61): opening the zoom view pushes a
   // history entry, so the browser's Back button closes the
   // zoom view and returns to the wall — the same close as
@@ -2414,17 +2477,18 @@ function openZoom(id, opts){
     if(zv.getAttribute("src")!==s.video_url) zv.src=s.video_url;
     claimAudio(zv); zv.muted=false;
     const startAt=()=>{ zv.currentTime=f*(zv.duration||0);
-      if(playing){ playAfterSeek(zv); } };
+      if(!userPaused && (playing || zv._wantPlay)){ playAfterSeek(zv); }
+      else { zv._wantPlay=false; zv._autoplay=false; zv.pause(); } };
     zv.onloadedmetadata=startAt;
     if(zv.readyState>=1) startAt();
     ZFPS=30; zFpsDone=false; $("fpsinfo").textContent="";
-    zv.onplay=()=>{ claimAudio(zv); measureFps(); };
+    zv.onplay=()=>{ if(userPaused){ zv._wantPlay=false; zv.pause(); return; } claimAudio(zv); measureFps(); };
   } else {
     // No downloaded video (v33): the zoom still opens — student
     // card, critique and transcript as usual — with the tile's
     // no-video presentation and its download button where the
     // player would be. A focus deep link lands here too.
-    zv.pause();
+    userPaused=true; zv._wantPlay=false; zv._autoplay=false; zv.pause();
     if(!znv){ znv=document.createElement("div"); znv.id="znovideo";
       $("zoomvid").appendChild(znv); }
     znv.style.display="";
@@ -2479,7 +2543,7 @@ function openZoom(id, opts){
   $("ztrans").innerHTML=
     (s.transcript||[]).map((c,i)=>'<div class="chunk" data-i="'+i+'" data-t="'+c.t+'"><span class="t">'+fmt(c.t)+'</span>'+transcriptHtml(c.text)+"</div>").join("");
   document.querySelectorAll("#ztrans .chunk").forEach(ch=>ch.onclick=()=>{
-    $("zv").currentTime=parseFloat(ch.dataset.t); $("zv").play(); });
+    $("zv").currentTime=parseFloat(ch.dataset.t); playZoom(); });
   syncZoomMarksPanel(Boolean(opts && opts.openMarks));
   renderMarks();
   requestAnimationFrame(layoutPanels);
@@ -2520,7 +2584,7 @@ async function switchStudent(dir){
   const i=playable.findIndex(x=>x.id===zoomId);
   const nxt=playable[(i+dir+playable.length)%playable.length];
   const zv=$("zv");
-  openZoom(nxt.id,{frac:frac(zv),playing:!zv.paused});
+  openZoom(nxt.id,{frac:frac(zv),playing:!zv.paused || (!userPaused && !!zv._wantPlay)});
 }
 function layoutPanels(){
   // Each zoom panel (marks / critique / transcript) shares the
@@ -2691,8 +2755,8 @@ function syncZoomTranscript(){
 $("markbtn").onclick=addMark;
 $("prevstu").onclick=()=>switchStudent(-1);
 $("nextstu").onclick=()=>switchStudent(1);
-$("zplay").onclick=()=>{ const zv=$("zv"); if(zv.paused){ claimAudio(zv); zv.muted=false; zv.play(); } else zv.pause(); };
-$("zv").addEventListener("click",()=>{ const zv=$("zv"); if(zv.paused){ claimAudio(zv); zv.muted=false; zv.play(); } else zv.pause(); });
+$("zplay").onclick=toggleZoom;
+$("zv").addEventListener("click",toggleZoom);
 $("zseek").addEventListener("input",e=>{ ZSEEK.push(e.target.value/1000); });
 $("zmute").onclick=()=>{ const zv=$("zv"); zv.muted=!zv.muted; if(!zv.muted) claimAudio(zv); syncZBar(); };
 $("zfull").onclick=()=>{ const el=$("zoomvid"); if(el.requestFullscreen) el.requestFullscreen(); };
@@ -2938,7 +3002,8 @@ function closeZoom(){
   const f=(!ATT.on && zv.duration && isFinite(zv.duration)
            && zv.currentTime>0)
     ? zv.currentTime/zv.duration : WALLSTATE.frac;
-  const wasPlaying=!zv.paused, id=zoomId;
+  const wasPlaying=!zv.paused && !userPaused, id=zoomId;
+  userPaused=false; zv._wantPlay=false; zv._autoplay=false;
   zv.pause(); zv.removeAttribute("src"); zv.load();
   zoomId=null; $("zoom").style.display="none"; $("wall").style.display="block"; $("master").style.display="block";
   if(WALLDIRTY){
