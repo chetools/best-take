@@ -2619,8 +2619,6 @@ async function loadHomework() {
     box.textContent = '';
     for (const block of homework.split(/\n\s*\n/)) {
       const para = document.createElement('p');
-      para.style.whiteSpace = 'pre-wrap';
-      para.style.margin = '4px 0';
       para.textContent = block;
       box.appendChild(para);
     }
