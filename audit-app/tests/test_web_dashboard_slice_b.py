@@ -45,8 +45,13 @@ class Helpers(unittest.TestCase):
             self.assertLess(page.index(f'id="{bid}"'), adv, bid)
         drawer = page[adv:adv_end]
         self.assertIn('id="rddo"', drawer)
-        self.assertNotIn('id="fltbar"', drawer)
-        self.assertGreater(page.index('id="fltbar"'), adv_end)
+        # P20: the top filter row is gone; count/reset sit in
+        # the single-row actions toolbar below the drawer.
+        self.assertNotIn('id="fltbar"', page)
+        self.assertNotIn('id="fattempts"', page)
+        self.assertNotIn('id="fltchips"', page)
+        self.assertGreater(page.index('id="selbar2"'), adv_end)
+        self.assertIn('id="thflt_attempt"', page)
         self.assertIn("badgepop", page)
         self.assertIn("/api/badge-help?key=", page)
 
