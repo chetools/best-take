@@ -2644,7 +2644,8 @@ from canvas import (  # noqa: E402,F401
     fetch_assignment_for, fetch_submissions_web, fetch_submissions_for,
     fetch_submissions_for_history, fetch_bytes_web,
     merge_besttake_link_block, create_canvas_assignment,
-    update_canvas_assignment,
+    update_canvas_assignment, update_canvas_grades_bulk,
+    fetch_canvas_progress,
 )
 
 # ------------------------------------------------- history cache
@@ -5186,12 +5187,22 @@ def build_gradebook_rows(cfg, course_id=None, assignment_id=None):
         # difference. gradebook_csv_text writes named fields
         # only, so these never reach the CSV.
         student_score = grades_total(_check.get("estimated_grades"))
+        _old_raw = sub.get("score")
+        if _old_raw is None:
+            _old_raw = sub.get("entered_grade")
+        if _old_raw is None:
+            _g = sub.get("grade")
+            try:
+                _old_raw = float(_g) if _g not in (None, "") else None
+            except (TypeError, ValueError):
+                _old_raw = None
+        old_score = _old_raw if _old_raw is not None else ""
         rows.append({
             "Student": student, "ID": uid,
             "SIS User ID": rmap.get("sis_user_id", ""),
             "SIS Login ID": rmap.get("sis_login_id", ""),
             "Section": rmap.get("section", ""),
-            "score": score, "source": source or "",
+            "score": score, "old_score": old_score, "excused": bool(sub.get("excused")), "late": bool(sub.get("late")), "source": source or "",
             "student_score": student_score,
             "pkg": _pkg, "expected_pkg": exp,
             "pkg_mismatch": mismatch,
@@ -5205,7 +5216,10 @@ def build_gradebook_rows(cfg, course_id=None, assignment_id=None):
     header = ["Student", "ID", "SIS User ID", "SIS Login ID", "Section",
               f"{name} ({assignment_id})"]
     return {"header": header, "points_possible": points,
-            "assignment_name": name, "rows": rows, "warnings": warnings}
+            "assignment_name": name, "rows": rows,
+            "warnings": warnings,
+            "grading_type": assignment.get("grading_type"),
+            "post_manually": assignment.get("post_manually")}
 
 
 def _csv_safe(value):
@@ -5280,6 +5294,141 @@ def gradebook_course_zip(cfg, course_id):
         raise ValueError("no active assignments remaining to export "
                          "in this course")
     return buf.getvalue(), f"Grades-course-{course_id}.zip", written
+
+
+# ---------------------------------------------------------------- canvas push
+
+_PUSH_TOKENS = {}
+
+
+def _num_or_none(value):
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def build_canvas_push_plan(cfg, course_id, assignment_id):
+    """Old vs new grade diff for one assignment, for the review modal.
+
+    Rows whose new grade is blank or equal to the grade now in Canvas
+    are left out and counted. A row is ticked by default only when it
+    is a new grade for a student who has no Canvas grade yet and is
+    not excused: downgrades, grades that replace a Canvas grade, and
+    excused students all start unticked. A deleted assignment raises
+    _CanvasAssignmentGone from build_gradebook_rows (404 or 410)."""
+    import secrets as _secrets
+    built = build_gradebook_rows(cfg, course_id, assignment_id)
+    rows, omitted = [], 0
+    for r in built["rows"]:
+        new = _num_or_none(r.get("score"))
+        old = _num_or_none(r.get("old_score"))
+        if new is None or (old is not None and new == old):
+            omitted += 1
+            continue
+        downgrade = old is not None and new < old
+        overwrite = old is not None
+        excused = bool(r.get("excused"))
+        rows.append({
+            "Student": r["Student"], "ID": r["ID"],
+            "Section": r.get("Section", ""),
+            "old_score": r.get("old_score", ""),
+            "new_score": r.get("score", ""),
+            "downgrade": downgrade, "overwrite": overwrite,
+            "excused": excused,
+            "checked": (not downgrade and not overwrite and not excused),
+        })
+    warnings = list(built.get("warnings") or [])
+    if _num_or_none(built.get("points_possible")) == 0:
+        warnings.append(
+            "Points possible is 0 for this assignment. Canvas cannot "
+            "accept a numeric grade here, so check the assignment "
+            "settings in Canvas before pushing.")
+    gt = built.get("grading_type")
+    if gt and gt != "points":
+        warnings.append(
+            f"This assignment uses the {gt} grading type, not points. "
+            "Check each new grade before pushing.")
+    if built.get("post_manually"):
+        warnings.append(
+            "Posting policy: this assignment is set to post grades "
+            "manually, so pushed grades stay hidden until you post "
+            "them in Canvas.")
+    else:
+        warnings.append(
+            "Posting policy: this assignment may post grades "
+            "automatically, so students may see a pushed grade right "
+            "away.")
+    warnings.append(
+        "Late policy: a pushed grade replaces the grade now in "
+        "Canvas, including any late penalty already applied there.")
+    token = _secrets.token_hex(16)
+    _PUSH_TOKENS[(str(course_id), str(assignment_id))] = token
+    return {"assignment_name": built.get("assignment_name"),
+            "points_possible": built.get("points_possible"),
+            "rows": rows, "omitted_unchanged_or_blank": omitted,
+            "warnings": warnings, "confirm_token": token}
+
+
+def push_grades_to_canvas(cfg, course_id, assignment_id, user_ids,
+                          confirm_token):
+    """Push the ticked grades from a review plan to Canvas.
+
+    The confirm token must match the token the current plan issued
+    for this assignment (the localhost guard in server.py covers the
+    request origin; this token ties the push to the reviewed diff).
+    Before any Canvas write, a dated backup of this assignment's
+    gradebook CSV and JSON is saved under the gradebook backups
+    folder. After the push, the Canvas Progress object is polled to
+    a finished state and the grades are read back and compared."""
+    key = (str(course_id), str(assignment_id))
+    expected = _PUSH_TOKENS.get(key)
+    if not expected or not confirm_token or str(confirm_token) != expected:
+        raise ValueError(
+            "the review has expired or does not match this "
+            "assignment; open Review and Push again")
+    plan = build_canvas_push_plan(cfg, course_id, assignment_id)
+    wanted = {str(u) for u in (user_ids or [])}
+    grades = {str(r["ID"]): r["new_score"] for r in plan["rows"]
+              if str(r["ID"]) in wanted}
+    if not grades:
+        raise ValueError("no grades were ticked for pushing")
+    built = build_gradebook_rows(cfg, course_id, assignment_id)
+    out_dir = audit.data_dir(cfg) / "gradebook" / "backups"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = f"Grades-{course_id}-{assignment_id}-{stamp}"
+    (out_dir / f"{base}.csv").write_text(
+        gradebook_csv_text(built), encoding="utf-8")
+    (out_dir / f"{base}.json").write_text(
+        json.dumps(built, indent=2, default=str), encoding="utf-8")
+    progress = update_canvas_grades_bulk(
+        cfg, course_id, assignment_id, grades)
+    state, polls = None, 0
+    if isinstance(progress, dict) and (progress.get("url")
+                                       or progress.get("id")):
+        for _ in range(30):
+            polls += 1
+            cur = fetch_canvas_progress(cfg, progress)
+            state = cur.get("workflow_state") or cur.get("state")
+            if state in ("completed", "failed"):
+                break
+            time.sleep(0.2)
+    after = build_gradebook_rows(cfg, course_id, assignment_id)
+    by_id = {str(r["ID"]): r for r in after["rows"]}
+    verified, mismatched = [], []
+    for uid, score in grades.items():
+        got = _num_or_none(by_id.get(uid, {}).get("old_score"))
+        if got is not None and got == float(score):
+            verified.append(uid)
+        else:
+            mismatched.append(uid)
+    _PUSH_TOKENS.pop(key, None)
+    return {"pushed": sorted(grades), "verified": verified,
+            "mismatched": mismatched, "progress_state": state,
+            "progress_polls": polls, "backup": base}
 
 
 # ---------------------------------------------------------------- cleanup

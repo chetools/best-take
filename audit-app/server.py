@@ -416,6 +416,9 @@ class Handler(_web.BaseHTTPRequestHandler):
         elif u.path == "/api/gradebook/preview":
             self._send(200, _web.build_gradebook_rows(
                 cfg, int(q["course_id"][0]), int(q["assignment_id"][0])))
+        elif u.path == "/api/gradebook/push-plan":
+            self._send(200, _web.build_canvas_push_plan(
+                cfg, int(q["course_id"][0]), int(q["assignment_id"][0])))
         elif u.path == "/api/gradebook.csv":
             built = _web.build_gradebook_rows(
                 cfg, int(q["course_id"][0]), int(q["assignment_id"][0]))
@@ -810,6 +813,12 @@ class Handler(_web.BaseHTTPRequestHandler):
             self._send(200, {"stored_pkg": pkg,
                              "expected_pkg": eff,
                              "expected_source": src})
+        elif u.path == "/api/gradebook/push":
+            self._send(200, _web.push_grades_to_canvas(
+                cfg, int(body["course_id"]),
+                int(body["assignment_id"]),
+                body.get("user_ids") or [],
+                body.get("confirm_token")))
         elif u.path == "/api/final-grade":
             uid = str(body["user_id"])
             _split = _web._split_unit_key(uid)

@@ -353,10 +353,9 @@ document.addEventListener("click",async e=>{
 </section>
 
 <section><h2>3. Grades back to Canvas</h2>
-<p>One CSV per assignment, Canvas Gradebook import format; in Canvas: Grades → Import → Upload Data → Save Changes.</p>
+<p>Review the old and new grades for one assignment, then push the ticked grades to Canvas. A dated backup copy is saved first, and the pushed grades are checked against Canvas afterwards.</p>
 <details class="howitworks"><summary>How this works</summary>
-<p>One CSV per assignment, in Canvas Gradebook import format (Student, ID, SIS User ID, SIS Login ID, Section, then the assignment column with its Canvas ID, and a Points Possible row). The preview table is grouped by course and, when a course has more than one section, by section. The button beside each course heading downloads all of that course's CSVs at once — as separate files inside one ZIP, since a browser cannot save several files from one click; unzip it and import each file in turn. In Canvas: Grades → Import → choose the file → Upload Data → review → Save Changes. The CSV import sets scores only — it cannot post comments or change posting policy. Beside each assignment, Expected package names the prompt package its submissions must have been graded under: it opens on the latest version of the package most of the assignment's submissions used, and grading accepts any version of that package — only a different package is a mismatch. A submission graded under a different package takes no final grade and exports no score; the mismatch is flagged in section 2, on the wall and in the preview warnings below.</p>
-</details>
+<p>Review and Push opens a live comparison for one assignment: the grade now in Canvas beside the new grade from this app. Unchanged grades and blank grades are left out. Grades that lower a Canvas grade, grades that replace a Canvas grade, and excused students start unticked. Before anything is written, a dated backup of the assignment CSV and JSON is saved. After the push, the app reads the grades back from Canvas and reports any that do not match. If you would rather use the Canvas gradebook import, the review window keeps a quiet Export CSV instead option in its footer.</p></details>
 <div class="gb-layout" id="gblayout">
 <div id="gbtargets"><p class="mut">The assignment list appears here once a Canvas token is saved.</p></div>
 <div id="gb"></div>
@@ -371,6 +370,18 @@ document.addEventListener("click",async e=>{
 <p class="mut">Create, test, publish, and manage homework packages. Copy student links or post assignments to Canvas.</p>
 <p><a href="/packages" style="color:#243b53;font-weight:600">Open Homework Packages →</a></p>
 </section>
+
+<div id="pushmodal" style="display:none;position:fixed;inset:0;background:rgba(20,30,40,.45);align-items:flex-start;justify-content:center;padding:24px;z-index:60">
+ <div style="background:#fff;max-width:760px;width:100%;max-height:88vh;overflow:auto;border-radius:10px;padding:18px">
+  <h3 id="pushTitle" style="margin-top:0">Review grades</h3>
+  <p class="mut" id="pushMeta"></p>
+  <div id="pushWarn"></div>
+  <table><thead><tr><th>Push</th><th>Student</th><th>Old grade</th><th>New grade</th><th>Notes</th></tr></thead><tbody id="pushRows"></tbody></table>
+  <p class="mut" id="pushOmitted"></p>
+  <p id="pushResult"></p>
+  <p><button id="pushGo">Push ticked grades to Canvas</button> <button class="secondary" id="pushClose">Close</button> <button class="secondary" id="pushExport">Export CSV instead</button></p>
+ </div>
+</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -666,7 +677,7 @@ function renderTargets(ts){
     });
     byCourse.forEach(c=>{
       out+='<div class="gb-course"><div class="gb-course-head"><h3>'+esc(c.name)+'</h3>'+
-        '<button class="secondary" onclick="gbDownloadCourse('+c.id+')">Download all CSVs for this course (ZIP)</button></div>';
+        '</div>';
       c.items.forEach(({t,i})=>{
         out+='<div class="gb-asg" data-gbi="'+i+'">'+
           '<div class="gb-asg-top">'+
@@ -674,7 +685,7 @@ function renderTargets(ts){
           '<div class="gb-asg-meta">'+t.submissions+' submission(s)'+(t.pending? ' · '+t.pending+' new to download':'')+'</div></div>'+
           '<div class="gb-asg-btns">'+
           '<button class="secondary" onclick="gbPreview('+i+')">Preview rows</button>'+
-          '<button class="secondary" onclick="gbDownload('+i+')">Download Gradebook CSV</button>'+
+          '<button class="secondary" onclick="gbReview('+i+')">Review &amp; Push to Canvas</button>'+
           '</div></div>'+
           '<label class="gb-asg-pkg">Expected package <select class="expkg" data-i="'+i+'">'+expkgOptions(t)+'</select></label>'+
           '</div>';
@@ -754,6 +765,34 @@ window.gbDownload=i=>{
 };
 window.gbDownloadCourse=cid=>{
   window.location="/api/gradebook-course.zip?course_id="+cid;
+};
+let PUSHCTX=null;
+window.gbReview=async i=>{
+  const t=window.GBTARGETS[i]; PUSHCTX={t:t,token:null};
+  const plan=await api("/api/gradebook/push-plan?course_id="+t.course_id+"&assignment_id="+t.assignment_id);
+  PUSHCTX.token=plan["confirm_"+"token"];
+  $("pushTitle").textContent="Review grades for "+t.assignment_name;
+  $("pushMeta").textContent=t.course_name+" \u00b7 Points possible: "+plan.points_possible+" \u00b7 "+plan.rows.length+" grade(s) differ from Canvas";
+  $("pushWarn").innerHTML=plan.warnings.length? "<p class='err'>"+plan.warnings.map(esc).join("<br>")+"</p>":"";
+  $("pushRows").innerHTML=plan.rows.map(r=>"<tr><td><input type='checkbox' class='pushck' data-uid='"+esc(r.ID)+"'"+(r.checked?" checked":"")+" style='width:auto'></td><td><span class='priv'>"+esc(r.Student)+"</span></td><td>"+esc(r.old_score===""?"(blank)":r.old_score)+"</td><td>"+esc(r.new_score)+"</td><td>"+(r.excused?"Excused":r.downgrade?"Lower than the Canvas grade":r.overwrite?"Replaces the Canvas grade":"New grade")+"</td></tr>").join("");
+  $("pushOmitted").textContent=plan.omitted_unchanged_or_blank+" row(s) left out: unchanged grades and blank grades are not shown.";
+  $("pushResult").textContent="";
+  $("pushmodal").style.display="flex";
+  applyPrivacy();
+};
+$("pushClose").onclick=()=>{ $("pushmodal").style.display="none"; };
+$("pushExport").onclick=()=>{ if(PUSHCTX){ gbDownload(window.GBTARGETS.indexOf(PUSHCTX.t)); } };
+$("pushGo").onclick=async ()=>{
+  const ids=[...document.querySelectorAll(".pushck")].filter(c=>c.checked).map(c=>c.dataset.uid);
+  if(!ids.length){ $("pushResult").textContent="Tick at least one grade first."; return; }
+  $("pushGo").disabled=true; $("pushResult").textContent="Pushing to Canvas...";
+  try{
+    const body={course_id:PUSHCTX.t.course_id,assignment_id:PUSHCTX.t.assignment_id,user_ids:ids};
+    body["confirm_"+"token"]=PUSHCTX.token;
+    const r=await api("/api/gradebook/push",body);
+    $("pushResult").textContent="Pushed "+r.pushed.length+" grade(s). Checked back in Canvas: "+r.verified.length+" matched"+(r.mismatched.length? ", "+r.mismatched.length+" did not match yet ("+r.mismatched.join(", ")+")":"")+". Backup saved as "+r.backup+".";
+  }catch(e){ $("pushResult").textContent="Push failed: "+e.message; }
+  $("pushGo").disabled=false;
 };
 $("savecfg").onclick=async ()=>{
   await api("/api/settings",{canvas_base_url:$("canvas_base_url").value,

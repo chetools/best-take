@@ -249,3 +249,26 @@ def update_canvas_assignment(cfg, course_id, assignment_id, description,
 
 
 
+
+
+def update_canvas_grades_bulk(cfg, course_id, assignment_id, grades):
+    """Push posted grades for many students in one Canvas call.
+
+    grades maps a Canvas user id to the new posted grade. Canvas
+    answers with a Progress object; the caller polls it and then
+    reads the grades back. Returns the parsed Progress dict."""
+    grade_data = {str(uid): {"posted_grade": str(score)}
+                  for uid, score in dict(grades).items()}
+    url = (f"{_web.api_base(cfg)}/courses/{int(course_id)}"
+           f"/assignments/{int(assignment_id)}"
+           f"/submissions/update_grades")
+    return _http_json_write(url, "POST", {"grade_data": grade_data},
+                            cfg["canvas_token"])
+
+
+def fetch_canvas_progress(cfg, progress):
+    """Fetch a Canvas Progress object by its url (or a dict with one)."""
+    url = progress.get("url") if isinstance(progress, dict) else str(progress)
+    if not url:
+        raise ValueError("Canvas did not return a progress link to poll")
+    return _http_json(url, cfg["canvas_token"])
